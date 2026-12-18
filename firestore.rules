@@ -1,0 +1,61 @@
+rules_version = '2';
+// قواعد أمان قاعدة بيانات مركز التأهيل:
+// لا يقرأ أو يكتب أي شيء إلا موظف له حساب دخول مفعَّل أنشأه مدير النظام أو الاستقبال.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function memPath() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+    function mem() { return get(memPath()).data; }
+    function staff() { return signed() && exists(memPath()) && mem().active == true; }
+    function manager() { return staff() && mem().role in ['مدير', 'استقبال']; }
+    function isAdmin() { return staff() && mem().role == 'مدير'; }
+    function metaPath() { return /databases/$(database)/documents/meta/state; }
+    function notSetUp() { return signed() && !exists(metaPath()); }
+
+    // رقم آخر نسخة من قاعدة البيانات + مكان آخر لقطة كاملة
+    match /meta/state {
+      allow read: if staff();
+      allow create: if staff() && request.resource.data.v == 0;
+      allow update: if staff()
+        && request.resource.data.v is int
+        && request.resource.data.v >= resource.data.v
+        && (request.resource.data.v == resource.data.v
+            || existsAfter(/databases/$(database)/documents/log/$(string(request.resource.data.v))));
+    }
+
+    // سجل التغييرات: يُضاف بالترتيب فقط ولا يُعدَّل
+    match /log/{id} {
+      allow read: if staff();
+      allow create: if staff()
+        && request.resource.data.v is int
+        && id == string(request.resource.data.v)
+        && request.resource.data.v > get(metaPath()).data.v
+        && request.resource.data.v <= getAfter(metaPath()).data.v;
+      allow delete: if staff() && resource.data.v <= get(metaPath()).data.floor;
+    }
+
+    // لقطات كاملة مضغوطة من قاعدة البيانات
+    match /snap/{id} {
+      allow read, create: if staff();
+      allow delete: if staff();
+    }
+
+    // ربط حساب الدخول بمستخدم النظام ودوره
+    match /members/{a} {
+      allow get: if signed() && (request.auth.uid == a || staff());
+      allow list: if staff();
+      allow create: if (notSetUp() && request.auth.uid == a && request.resource.data.role == 'مدير')
+        || (manager() && (request.resource.data.role != 'مدير' || isAdmin()));
+      allow update: if manager() && a != request.auth.uid
+        && (request.resource.data.role != 'مدير' || isAdmin())
+        && (resource.data.role != 'مدير' || isAdmin());
+    }
+
+    // اسم المستخدم ← بريد الدخول الداخلي (لا يكشف أي بيانات)
+    match /logins/{un} {
+      allow get: if true;
+      allow create, update: if notSetUp() || manager();
+      allow delete: if manager();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+@import url(fonts/cairo.css);
+/* خط Cairo: يُستخدم من الجهاز إن كان مثبتًا، ثم من static/fonts/Cairo.ttf (للعمل بدون إنترنت)، ثم من Google Fonts عند توفر الإنترنت */
+:root{--ff:"Cairo","Segoe UI",Tahoma,system-ui,sans-serif}
+html,body,button,input,select,textarea{font-family:var(--ff)}
+/* شارة الوحدة الطبية بلونها */
+.uc{display:inline-flex;align-items:center;gap:5px;padding:1px 10px;border-radius:99px;background:color-mix(in srgb,var(--uc) 16%,transparent);border:1px solid color-mix(in srgb,var(--uc) 50%,transparent);font-weight:600;line-height:1.5;max-width:100%}

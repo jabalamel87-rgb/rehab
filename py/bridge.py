@@ -18,6 +18,8 @@ def _load_server(src):
     global S
     os.environ["RC_DB"] = DB_PATH
     src = src.replace('c.execute("pragma journal_mode=wal")', 'c.execute("pragma journal_mode=delete")')
+    src = src.replace("تسجيل الحضور الذاتي متاح من داخل المركز فقط (شبكة الواي فاي الخاصة بالمركز).",
+                      "لتسجيل حضورك امسح رمز QR المعروض على شاشة المركز.")
     m = types.ModuleType("server"); m.__file__ = "/app/server.py"
     sys.modules["server"] = m
     exec(compile(src, "server.py", "exec"), m.__dict__)
@@ -36,6 +38,7 @@ def _load_server(src):
         r = S.conn().execute("select * from users where id=? and active=1", (CUR[0],)).fetchone()
         return dict(r) if r else None
     S.H.auth = _auth
+    S.lan_ip = lambda ip: ip == "center"              # «داخل المركز» = مسح رمز الحضور المتغير المعروض على شاشة المركز
 
 
 def _c():
@@ -163,21 +166,26 @@ class _Req:
     pass
 
 
-def call(method, path, body, uid):
-    """ينفّذ طلب API كما لو وصل للخادم. يُرجع JSON: {status, type, body(نص) أو b64}."""
-    CUR[0] = uid or None
-    raw = (body or "").encode()
+def _mk(method, path, raw, ip="127.0.0.1", extra=None):
     h = S.H.__new__(S.H)
     st = {"code": 0, "hdr": []}
     h.send_response = lambda code, msg=None: st.__setitem__("code", code)
     h.send_header = lambda k, v: st["hdr"].append((k, v))
     h.end_headers = lambda: None
     h.path = path; h.command = method; h.request_version = "HTTP/1.1"
-    h.headers = {"Content-Length": str(len(raw)), "Content-Type": "application/json", "X-Act": "1"}
+    h.headers = {"Content-Length": str(len(raw)), "Content-Type": "application/json", "X-Act": "1", **(extra or {})}
     h.rfile = io.BytesIO(raw); h.wfile = io.BytesIO()
-    h.client_address = ("127.0.0.1", 0)
+    h.client_address = (ip, 0)
     h.server = types.SimpleNamespace(tls=True)
     h.close_connection = True
+    return h, st
+
+
+def call(method, path, body, uid):
+    """ينفّذ طلب API كما لو وصل للخادم. يُرجع JSON: {status, type, body(نص) أو b64}."""
+    CUR[0] = uid or None
+    raw = (body or "").encode()
+    h, st = _mk(method, path, raw)
     so = sys.stdout; sys.stdout = io.StringIO()
     try:
         if path == "/api/_pwdone":
@@ -254,3 +262,48 @@ def export_db():
     """نسخة متسقة من قاعدة البيانات (بلا جداول الجلسات المحلية)."""
     c = _c(); c.execute("delete from sessions"); c.execute("delete from psessions"); c.execute("delete from _chg")
     with open(DB_PATH, "rb") as f: return f.read()
+
+
+# ------------------------------------------------------------ شاشة العرض وبوابة المريض (ينشرها جهاز موظف مفتوح)
+def display_pub():
+    import secrets
+    c = _c(); st = S.getdoc(c, "settings", "display") or {}
+    if not st.get("key"):
+        st["key"] = secrets.token_urlsafe(18)
+        c.execute("insert or replace into docs values('settings','display',?)", (json.dumps(st),))
+    return json.dumps({"key": st["key"], "data": S.display_data(c)}, ensure_ascii=False)
+
+
+def portal_login(phone, key):
+    c = _c(); k2 = ("ph", S.norm_phone(phone))
+    if S.plocked(k2, 5): return json.dumps({"status": 429, "error": "محاولات كثيرة. حاول بعد 15 دقيقة."}, ensure_ascii=False)
+    pid = S.portal_find(c, phone, key)
+    if not pid:
+        S.pfail(k2, 5); S.audit(c, None, "portal_failed", k2[1])
+        return json.dumps({"status": 401, "error": "البيانات غير مطابقة. أدخل رقم الهاتف المسجل في المركز والاسم أو رقم الملف."}, ensure_ascii=False)
+    S.PFAIL.pop(k2, None)
+    S.audit(c, {"id": pid, "name": (S.getdoc(c, "patients", pid) or {}).get("name", ""), "role": "مريض"}, "portal_login", pid)
+    return json.dumps({"status": 200, "pid": pid})
+
+
+def portal_data(pid):
+    return json.dumps(S.portal_data(_c(), pid, "center"), ensure_ascii=False)
+
+
+def portal_act(pid, path, body, cin_ok):
+    """إجراء من بوابة المريض (حضور ذاتي / تقييم / تأكيد الأجهزة) بنفس منطق الخادم."""
+    import hashlib, secrets, time as _t
+    tok = secrets.token_urlsafe(16); hh = hashlib.sha256(tok.encode()).hexdigest()
+    c = _c(); c.execute("insert into psessions values(?,?,?)", (hh, pid, _t.time() + 600))
+    raw = (body or "{}").encode()
+    h, st = _mk("POST", path, raw, "center" if cin_ok else "0.0.0.0", {"Cookie": "rp=" + tok})
+    so = sys.stdout; sys.stdout = io.StringIO()
+    try:
+        b = json.loads(body or "{}")
+        if not isinstance(b, dict): b = {}
+        try: h.portal(_c(), "POST", path, b)
+        except (ValueError, KeyError, TypeError): S.H.err(h, 400, "طلب غير صحيح.")
+    finally:
+        sys.stdout = so
+        _c().execute("delete from psessions where tok=?", (hh,))
+    return json.dumps({"status": st["code"], "body": h.wfile.getvalue().decode("utf-8", "replace")}, ensure_ascii=False)

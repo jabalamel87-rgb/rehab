@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap"><link rel="stylesheet" href="font.css"><script src="units.js"></script>
+<title>شاشة الانتظار</title>
+<style>
+:root{--g:#275f48;--bg:#f7f7f5;--wt:#e8a33d;--wtb:#fdf1d8;--ok:#2fae78;--okb:#dff5ea;--tx:#1d2724;--mut:#6b7774}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--ff,"Segoe UI",Tahoma,sans-serif);display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 16px;background:var(--g);color:#fff;box-shadow:0 4px 14px #0003;flex:none}
+.moh{height:clamp(30px,3vw,46px);width:auto;background:#fff;border-radius:12px;padding:3px 6px;flex:none}.br{display:flex;align-items:center;gap:12px;min-width:0}.lg{width:clamp(30px,3vw,46px);height:clamp(30px,3vw,46px);border-radius:50%;background:#fff;flex:none}
+header h1{margin:0;font-size:clamp(.85rem,1.4vw,1.25rem);line-height:1.3;font-weight:800}header small{display:block;opacity:.85;font-size:clamp(.62rem,.8vw,.8rem)}
+.hr{display:flex;align-items:center;gap:14px;font-weight:700;font-size:clamp(.9rem,1.3vw,1.2rem)}
+#hol{display:none;background:#e0524d;color:#fff;border-radius:99px;padding:4px 16px;font-size:clamp(.8rem,1.2vw,1.1rem)}
+#clock{direction:ltr}#snd{background:#ffffff26;color:#fff;border:0;border-radius:10px;padding:5px 14px;font:inherit;font-size:.65em;cursor:pointer}
+#calls{display:flex;flex-wrap:wrap;gap:6px;padding:6px 16px 0;flex:none}
+.call{background:var(--ok);color:#fff;border-radius:10px;padding:3px 14px;font-size:clamp(.9rem,1.3vw,1.25rem);font-weight:800}
+.call.cc{background:#c95f00;animation:fl 1s ease-in-out infinite}.card.cl{background:#fff3d6;border-color:#f0a020;animation:fl3 1.2s ease-in-out infinite}@keyframes fl3{50%{background:#ffe0a0}}
+.call.new{animation:fl 1s ease-in-out 8}@keyframes fl{50%{background:#f5b800;color:#000;transform:scale(1.04)}}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1.7fr 1fr;gap:12px;padding:8px 16px 8px}
+@media(max-width:760px){main{grid-template-columns:1fr;overflow:auto}body{overflow:auto}.col{min-height:60vh}}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0}
+.ch{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex:none}
+.ch i{width:8px;height:22px;border-radius:5px;background:var(--c)}.ch h2{margin:0;font-size:clamp(.95rem,1.4vw,1.3rem);font-weight:800}
+.ch b{margin-inline-start:auto;min-width:32px;text-align:center;border-radius:99px;background:var(--cb);color:var(--c);padding:0 10px;font-size:clamp(.85rem,1.2vw,1.1rem)}
+.box{flex:1;min-height:0;border:2px dashed #d3d6d2;border-radius:16px;padding:8px;display:grid;gap:8px;align-content:start;overflow:hidden}
+.card{background:#fff;border:1px solid #e3e6e2;border-inline-start:6px solid var(--u,var(--c));border-radius:12px;padding:0 12px;box-shadow:0 1px 5px #0000000d;display:flex;align-items:center;gap:10px;min-height:0;overflow:hidden}
+.card.new{animation:fl2 1s ease-in-out 8}@keyframes fl2{50%{background:#e3f8ec}}
+.no{flex:none;width:calc(var(--ch,64px)*.56);height:calc(var(--ch,64px)*.56);border-radius:50%;background:var(--cb);color:var(--c);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:calc(var(--ch,64px)*.28)}
+.inf{flex:1;min-width:0}.nm{font-size:calc(var(--ch,64px)*.31);font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{display:flex;flex-wrap:nowrap;gap:2px 12px;color:var(--mut);font-size:calc(var(--ch,64px)*.2);margin-top:1px;overflow:hidden;white-space:nowrap}.sub span{line-height:1.3;flex:none}.sub .uc{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.sub .uc{font-size:.95em;color:var(--tx)}
+.eta{flex:none;border-radius:99px;background:var(--cb);color:var(--c);font-weight:700;padding:1px 9px;font-size:calc(var(--ch,64px)*.2);white-space:nowrap}
+.emp{grid-row:1;align-self:center;text-align:center;color:var(--mut);font-size:1rem;padding:30px 0}.box.e{align-content:center}
+.pg{display:flex;justify-content:center;gap:6px;margin-top:4px;flex:none;min-height:8px}.pg i{width:8px;height:8px;border-radius:50%;background:#c8ccc8}.pg i.on{background:var(--g)}
+#msg{display:none;text-align:center;padding:10px;font-size:1.2rem;color:#a33;flex:none}
+#cr{flex:none;text-align:center;padding:2px 16px 4px;color:var(--mut);font-size:clamp(.6rem,.8vw,.8rem);letter-spacing:.2px}#cr b{color:var(--g);font-weight:700}
+#pair{position:fixed;inset:0;background:var(--bg,#f4f6f4);z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:20px}#pair img{width:110px;height:110px;border-radius:50%;background:#fff}#pair h2{margin:0;font-size:clamp(1.4rem,3vw,2.4rem)}#pair .pc{font-size:clamp(4rem,14vw,10rem);font-weight:800;letter-spacing:.18em;direction:ltr;color:#1f6f54;background:#fff;border-radius:24px;padding:.1em .45em;box-shadow:0 4px 24px #0002}#pair p{margin:0;font-size:clamp(1rem,2vw,1.6rem);color:#555;max-width:900px;line-height:1.7}
+</style><script src="qr.js"></script><script src="pubfetch.js"></script></head><body>
+<div id="pair"><img src="logo-192.png" alt=""><h2>ربط شاشة الانتظار</h2><div class="pc" id="pcode">····</div><p>من جهاز المدير أو الاستقبال: افتح النظام ← <b>شاشة الانتظار</b> ← <b>ربط شاشة جديدة</b> ثم أدخل هذا الرمز واختر الوحدة.</p><p id="pst" style="font-size:1rem"></p></div>
+<header><div class="br"><img src="logo-192.png" class="lg" alt=""><div><h1 id="ct"></h1><small>شاشة الانتظار — تحديث فوري كل 4 ثوانٍ</small></div></div>
+<div class="hr"><span id="hol">🌴 عطلة رسمية — الخدمة تعود في أول يوم دوام</span><span id="clock"></span><button id="snd">🔔 تفعيل الصوت</button></div><img src="moh-256.png" class="moh" alt="شعار وزارة الصحة العراقية"></header>
+<div id="calls"></div><div id="msg"></div>
+<main>
+ <section class="col" style="--c:var(--wt);--cb:var(--wtb)"><div class="ch"><i></i><h2>قائمة الانتظار</h2><b id="nw">0</b></div><div class="box" id="bw"></div><div class="pg" id="pw"></div></section>
+ <section class="col" style="--c:var(--ok);--cb:var(--okb)"><div class="ch"><i></i><h2>يتم معالجته الآن</h2><b id="nr">0</b></div><div class="box" id="br"></div><div class="pg" id="pr"></div></section>
+</main>
+<footer id="cr">فكرة وتصميم وتنفيذ <b>سيف الباوي</b></footer>
+<script>
+const q=new URLSearchParams(location.search);
+let SV={};try{if(q.get("reset")){localStorage.removeItem("rc_disp");history.replaceState(null,"",location.pathname)}SV=JSON.parse(localStorage.getItem("rc_disp")||"{}")||{}}catch(e){SV={}}
+let key=q.get("key")||SV.key||"",UN=q.has("key")?(q.get("unit")||""):(SV.unit||""),ROT=Math.max(5,+q.get("rotate")||+SV.rotate||10);
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let data=null,page=0,prev=null,snd=null;
+$("snd").onclick=()=>{try{snd=new (window.AudioContext||window.webkitAudioContext)();$("snd").style.display="none";beep()}catch(e){}};
+function beep(){if(!snd)return;[660,880].forEach((f,i)=>{const o=snd.createOscillator(),g=snd.createGain();o.frequency.value=f;o.connect(g);g.connect(snd.destination);g.gain.setValueAtTime(.25,snd.currentTime+i*.28);g.gain.exponentialRampToValueAtTime(.001,snd.currentTime+i*.28+.25);o.start(snd.currentTime+i*.28);o.stop(snd.currentTime+i*.28+.26)})}
+setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit"})},1000);
+function lists(){const W=[],R=[];data.units.forEach(u=>{if(UN&&u.unit!==UN)return;u.therapists.forEach(t=>{
+  t.waiting.forEach(w=>W.push({label:w.label,eta:w.eta,called:w.called||0,at:w.at||0,th:t.name,unit:u.unit,leave:t.status==="إجازة",away:t.away||""}));
+  (t.running||[]).forEach(r=>R.push({label:r.label,min:r.min,th:t.name,unit:u.unit}))})});
+  W.sort((a,b)=>a.at-b.at);return{W,R}}
+const card=(x,i,run,fresh)=>`<div class="card${fresh?" new":""}${x.called?" cl":""}" style="--u:${uColor(x.unit)}"><div class="no">${run?"▶":i+1}</div><div class="inf"><div class="nm">${esc(x.label)}</div><div class="sub"><span>👤 ${esc(x.th)}</span>${x.away?`<span>⏸ ${esc(x.away)}</span>`:""}${uChip(x.unit)}</div></div><div class="eta">${run?esc(x.min)+" د":x.called?"📣 تفضّل":(x.eta?"≈ "+x.eta+" د":"التالي")}</div></div>`;
+function dims(box){const H=box.clientHeight-16,W=box.clientWidth-16,minW=W<500?W:290;return{H,W,cols:Math.max(1,Math.floor((W+8)/(minW+8)))}}
+function pickCh(box,n){const{H,cols}=dims(box);for(const c of [72,64,58,52]){const rows=Math.max(1,Math.floor((H+8)/(c+8)));if(rows*cols>=n)return c}return 50}
+function fill(box,pg,items,run,pageNo,fresh,ch){
+  const{H,W,cols}=dims(box);
+  const rows=Math.max(1,Math.floor((H+8)/(ch+8))),size=rows*cols,pages=Math.max(1,Math.ceil(items.length/size));
+  const p=pageNo%pages;box.style.setProperty("--ch",ch+"px");box.style.gridTemplateColumns=`repeat(${cols},1fr)`;box.style.gridAutoRows=ch+"px";box.classList.toggle("e",!items.length);
+  box.innerHTML=items.length?items.slice(p*size,(p+1)*size).map((x,i)=>card(x,p*size+i,run,fresh(x))).join(""):`<div class="emp" style="grid-column:1/-1">${run?"لا توجد جلسات فعّالة الآن":"لا يوجد منتظرون حاليًا"}</div>`;
+  $(pg).innerHTML=pages>1?Array.from({length:pages},(_,i)=>`<i class="${i===p?"on":""}"></i>`).join(""):"";return pages}
+let pagesMax=1;
+function render(){
+  if(!data)return;
+  $("ct").textContent=data.center+(UN?" — "+UN:"");$("hol").textContent=data.closed?"🚫 المركز معطّل اليوم — "+data.closed:"🌴 عطلة رسمية — الخدمة تعود في أول يوم دوام";$("hol").style.display=data.work?"none":"inline-block";
+  const{W,R}=lists();$("nw").textContent=W.length;$("nr").textContent=R.length;
+  $("calls").innerHTML=W.filter(w=>w.called).map(w=>`<div class="call cc">📣 ${esc(w.label)} ← تفضّل إلى المعالج ${esc(w.th)}</div>`).join("")+R.filter(r=>r.min<=3).map(r=>`<div class="call${prev&&!prev.has(r.th+"|"+r.label)?" new":""}">▶ ${esc(r.label)} ← ${esc(r.th)}</div>`).join("");
+  const fresh=x=>prev&&!prev.has(x.th+"|"+x.label);
+  const ch=Math.min(pickCh($("bw"),W.length),pickCh($("br"),R.length)),a=fill($("bw"),"pw",W,false,page,()=>false,ch),b=fill($("br"),"pr",R,true,page,fresh,ch);pagesMax=Math.max(a,b);
+  prev=new Set(R.map(r=>r.th+"|"+r.label));
+}
+async function tick(){
+  try{
+    const r=await fetch("/api/display?key="+encodeURIComponent(key),{cache:"no-store"});
+    if(r.status===403&&!q.has("key")){try{localStorage.removeItem("rc_disp")}catch(e){}key="";data=null;startPair();return}
+    if(!r.ok){$("msg").textContent=r.status===403?"رابط الشاشة غير صحيح. اطلب الرابط الصحيح من المدير.":"تعذر الاتصال بالخادم…";$("msg").style.display="block";return}
+    const d=await r.json();const old=data&&new Set(lists().R.map(x=>x.th+"|"+x.label));const oldC=data&&new Set(lists().W.filter(x=>x.called).map(x=>x.th+"|"+x.label+"|"+x.called));
+    data=d;$("msg").style.display="none";
+    const nw=lists().R.map(x=>x.th+"|"+x.label);if(old&&nw.some(x=>!old.has(x)))beep();
+    const ck=lists().W.filter(x=>x.called).map(x=>x.th+"|"+x.label+"|"+x.called);if(oldC&&ck.some(x=>!oldC.has(x)))beep();
+    if(old)prev=old;render();
+  }catch(e){$("msg").textContent="تعذر الاتصال بالخادم…";$("msg").style.display="block"}
+}
+let pairId="",pairT=0;
+async function startPair(){
+  $("pair").style.display="flex";clearInterval(pairT);
+  try{const r=await fetch("/api/display/pair/new",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json();if(!r.ok)throw 0;pairId=j.id;$("pcode").textContent=j.code;$("pst").textContent="بانتظار الربط…";
+    pairT=setInterval(async()=>{try{const p=await(await fetch("/api/display/pair/poll?id="+encodeURIComponent(pairId),{cache:"no-store"})).json();
+      if(p.gone){startPair();return}
+      if(p.ready){clearInterval(pairT);try{localStorage.setItem("rc_disp",JSON.stringify({key:p.key,unit:p.unit||"",rotate:p.rotate||10}))}catch(e){}
+        key=p.key;UN=p.unit||"";ROT=Math.max(5,+p.rotate||10);$("pair").style.display="none";data=null;tick()}}catch(e){}},2000)
+  }catch(e){$("pst").textContent="تعذر الاتصال بالخادم… إعادة المحاولة";setTimeout(startPair,5000)}
+}
+if(key){tick()}else startPair();
+setInterval(()=>{if(key)tick()},4000);
+setInterval(()=>{if(data&&pagesMax>1){page=(page+1)%pagesMax;render()}},ROT*1000);
+addEventListener("resize",render);
+</script></body></html>

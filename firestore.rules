@@ -51,6 +51,42 @@ service cloud.firestore {
         && (resource.data.role != 'مدير' || isAdmin());
     }
 
+    // الجهاز المناوب ورمز الحضور الذاتي المتغير
+    match /meta/lease { allow read, write: if staff(); }
+    match /meta/cin { allow read, write: if staff(); }
+
+    // ما ينشره الجهاز المناوب لشاشة العرض وبوابة المريض: يُقرأ فقط بمعرّف سري (لا يمكن سرد القائمة)
+    match /pub/{id} {
+      allow get: if true;
+      allow list, write: if staff();
+    }
+    // جلسات بوابة المريض
+    match /psess/{id} { allow read, write: if staff(); }
+
+    // ربط شاشة جديدة برمز من 4 أرقام
+    match /pair/{id} {
+      allow get: if true;
+      allow create: if request.resource.data.keys().hasOnly(['code', 'at'])
+        && request.resource.data.code is string && request.resource.data.code.size() == 4
+        && request.resource.data.at is int;
+      allow list, update, delete: if staff();
+    }
+
+    // طلبات المرضى (دخول البوابة، الحضور الذاتي، التقييم): يعالجها الجهاز المناوب
+    match /inbox/{id} {
+      allow get: if true;
+      allow create: if request.resource.data.keys().hasOnly(['t', 'phone', 'key', 'tok', 'p', 'b', 'cin', 'at'])
+        && request.resource.data.t in ['login', 'act', 'logout']
+        && request.resource.data.at is int
+        && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30))
+        && (!('key' in request.resource.data) || (request.resource.data.key is string && request.resource.data.key.size() <= 120))
+        && (!('tok' in request.resource.data) || (request.resource.data.tok is string && request.resource.data.tok.size() <= 40))
+        && (!('p' in request.resource.data) || request.resource.data.p in ['checkin', 'rate', 'devconfirm'])
+        && (!('b' in request.resource.data) || (request.resource.data.b is string && request.resource.data.b.size() <= 4000))
+        && (!('cin' in request.resource.data) || (request.resource.data.cin is string && request.resource.data.cin.size() <= 10));
+      allow list, update, delete: if staff();
+    }
+
     // اسم المستخدم ← بريد الدخول الداخلي (لا يكشف أي بيانات)
     match /logins/{un} {
       allow get: if true;

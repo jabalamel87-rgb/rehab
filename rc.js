@@ -1,5 +1,7 @@
 // واجهة النظام مع المحرّك المحلي (بدل الاتصال بخادم المركز). تحافظ على نفس الواجهات التي تستخدمها index.html.
 import * as E from "./engine.js";
+import * as F from "./vendor/firebase.js";
+import * as L from "./leader.js";
 
 let LASTIN = Date.now();
 ["pointerdown", "keydown", "touchstart", "wheel"].forEach(ev => addEventListener(ev, () => { LASTIN = Date.now() }, { passive: true, capture: true }));
@@ -14,6 +16,16 @@ const J = async (m, u, b) => {
     if (nw.length < 8) { const e = new Error("كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف."); e.status = 400; throw e; }
     await E.changePassword(String((b || {}).old || ""), nw);
     return J("POST", "/api/_pwdone", {});
+  }
+  if (u === "/api/display/pair" && m === "POST") {
+    // ربط شاشة: الشاشة تعرض رمزًا من 4 أرقام، ونعطيها هنا رابطها السري
+    const st = await J("GET", "/api/display/settings");
+    const code = String((b || {}).code || "").trim();
+    const q = await F.getDocs(F.query(F.collection(E.db, "pair"), F.where("code", "==", code)));
+    const hit = q.docs.find(d => !d.data().key && Date.now() - (d.data().at || 0) < 15 * 60000);
+    if (!hit) { const e = new Error("الرمز غير صحيح أو انتهت صلاحيته. اطلب من الشاشة رمزًا جديدًا (حدّث الصفحة)."); e.status = 404; throw e; }
+    await F.updateDoc(hit.ref, { key: st.key, unit: String((b || {}).unit || "").slice(0, 80), rotate: Math.max(5, Math.min(120, +((b || {}).rotate) || 10)) });
+    return { ok: true };
   }
   if (u === "/api/logout" && m === "POST") { await E.signOutAll(); localStorage.removeItem(EXPK); return {}; }
   let before = null;
@@ -178,6 +190,7 @@ if (window.__rcBoot) window.__rcBoot(window.__RC);
     const mem = await E.memberOf(user);
     if (!mem || !mem.active) { await E.signOutAll(); login("هذا الحساب غير فعّال. راجع مدير النظام."); readyRes(); return }
     await E.start(mem);
+    L.start();
     await info();
     ME = JSON.parse((await E.request("GET", "/api/me")).body || "null");
     if (!ME || ME.error) { await E.signOutAll(); login("الحساب غير موجود في النظام."); readyRes(); return }

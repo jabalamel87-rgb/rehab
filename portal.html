@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="favicon.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="portal.webmanifest"><meta name="theme-color" content="#0f7b7b"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="بوابة المريض">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap"><link rel="stylesheet" href="font.css"><script src="units.js"></script>
+<title>بوابة المريض — مركز الإمام الحسين (ع) للتأهيل الطبي والأطراف الصناعية</title><script src="pubfetch.js"></script><script src="qr.js"></script>
+<style>
+:root{--bg:#f3f7f8;--card:#fff;--tx:#17252b;--mut:#5d6f77;--pr:#0f7b7b;--pr2:#dff2f1;--bd:#d9e3e6;--dg:#c0392b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1719;--card:#172326;--tx:#e6f0f2;--mut:#93a8af;--pr:#3cc3c0;--pr2:#17383a;--bd:#2a3b40;--dg:#ff7b6b;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--ff,"Segoe UI",Tahoma,sans-serif);line-height:1.7;padding-bottom:env(safe-area-inset-bottom,0)}
+header{background:var(--pr);color:#fff;padding:calc(14px + env(safe-area-inset-top,0)) 16px 14px}.ph{display:flex;align-items:center;gap:12px}.lg{width:56px;height:56px;border-radius:50%;background:#fff;flex:none}header h1{margin:0;font-size:1rem;line-height:1.4}header p{margin:2px 0 0;opacity:.9;font-size:.9rem}
+main{max-width:520px;margin:0 auto;padding:14px}.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.85rem;color:var(--mut);margin-top:10px}input{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:11px;font:inherit}
+button{border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;background:var(--pr);color:#fff;cursor:pointer;margin-top:12px}button.o{background:var(--pr2);color:var(--pr)}
+.big{font-size:1.25rem;font-weight:700}.m{color:var(--mut);font-size:.88rem}.err{color:var(--dg);margin-top:8px}
+.ok{background:#e3f6e6;color:#1d6b2c}.wt{background:#fff1d6;color:#8a5a00}.rn{background:#dff2f1;color:#0f7b7b}.pill{display:inline-block;padding:2px 12px;border-radius:99px;font-size:.82rem}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--bd)}#qr{background:#fff;display:inline-block;padding:8px;border-radius:10px}
+.pw{display:flex;align-items:center;justify-content:space-between;margin-top:12px}.pn{display:flex;flex-direction:column;line-height:1.35}.pn b{font-size:1.15rem;font-weight:800}.pn span{font-size:.85rem;opacity:.85}
+header button.ib{background:#ffffff26;color:#fff;margin:0;padding:8px 11px;border-radius:12px;display:inline-flex}.ic{display:block}
+.tti{font-size:1.8rem;font-weight:800;margin:6px 0 14px}.hubg{display:grid;grid-template-columns:1fr;gap:12px}
+.hc{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--bd);border-radius:22px;padding:14px;cursor:pointer;text-align:start;font:inherit;color:inherit;font-weight:400;box-shadow:0 2px 8px #0000000d;min-width:0;margin:0;width:100%}
+.hc .ci{flex:none;width:52px;height:52px;border-radius:50%;background:var(--pr2);color:var(--pr);display:flex;align-items:center;justify-content:center;position:relative}
+.hc .ci i{position:absolute;top:-4px;inset-inline-start:-4px;background:#c95f00;color:#fff;font-style:normal;font-size:.75rem;border-radius:99px;min-width:20px;padding:0 5px;text-align:center}
+.hc .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.hc .tx small{font-size:.76rem;color:var(--mut)}.hc .tx b{font-size:1.1rem}.hc .tx em{font-style:normal;font-size:.82rem;color:var(--mut)}
+.hc.big{padding:20px 18px;background:linear-gradient(135deg,#43956b,var(--pr));color:#fff;border:0;box-shadow:0 8px 20px #0f766e40}
+.hc.big .ci{width:68px;height:68px;background:#ffffff33;color:#fff}.hc.big .tx b{font-size:1.45rem}.hc.big .tx small,.hc.big .tx em{color:#ffffffe0;font-size:.92rem}.hc.big .bz{color:#ffe066}
+.bk{background:none;color:var(--pr);padding:4px 0 10px;margin:0;font-size:.95rem}
+button[data-da]{background:#fff;color:var(--tx);border:2px solid var(--bd)}button[data-da].on{background:var(--pr);color:#fff;border-color:var(--pr)}
+.stars{display:flex;gap:4px;justify-content:flex-start;margin:4px 0}.stars button{margin:0;padding:0 4px;background:none;color:#c9ced0;font-size:2.1rem;line-height:1.2}.stars button.on{color:#f0a500}.stars.sm button{font-size:1.4rem}textarea{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:10px;font:inherit}
+</style></head><body>
+<header><div class="ph"><img src="logo-192.png" class="lg" alt="شعار المركز"><div><h1 id="ct">مركز الإمام الحسين (ع) للتأهيل الطبي والأطراف الصناعية</h1><p id="sub">بوابة المريض — اطّلع على مواعيدك ودورك في الانتظار</p></div></div>
+<div class="pw" id="pwho" style="display:none"><div class="pn"><b id="pnm"></b><span id="prl"></span></div><button class="ib" id="lo" title="تسجيل الخروج" aria-label="تسجيل الخروج"></button></div></header>
+<main id="app"></main>
+<script>
+const ICO={"cal": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/>", "note": "<path d=\"M5 3h11l3 3v15H5zM9 9h6M9 13h6M9 17h4\"/>", "chart": "<path d=\"M4 20V10M10 20V4M16 20v-7M22 20H2\"/>", "star": "<path d=\"M12 2l3 7 7 .6-5.3 4.7 1.6 7.2L12 17.8 5.7 21.5l1.6-7.2L2 9.6 9 9z\"/>", "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "list": "<path d=\"M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M10 6h11M10 12h11M10 18h11\"/>", "out": "<path d=\"M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9\"/>", "bolt": "<path d=\"M13 2L4 14h7l-1 8 9-12h-7z\"/>"};const svg=(k,s)=>`<svg class="ic" viewBox="0 0 24 24" width="${s||24}" height="${s||24}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICO[k]}</svg>`;
+let PV="";const CIN=!!new URLSearchParams(location.search).get("cin");let CINDONE=0,CINDONE0=0;
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const J=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined,credentials:"same-origin"});let d={};try{d=await r.json()}catch(e){}if(!r.ok){const e=new Error(d.error||"تعذر تنفيذ الطلب");e.status=r.status;throw e}return d};
+const fd=d=>new Date(d+"T00:00").toLocaleDateString("ar",{weekday:"long",day:"numeric",month:"long"});
+const TS={improved:["تحسّن","#1d6b2c"],stable:["ثبات","#8a5a00"],worse:["يحتاج متابعة","#c0392b"]};
+function progBlock(d){
+  const P=d.progress||{},tr=Object.entries(P.trend||{}).filter(([k])=>k!=="goal"),g=(P.trend||{}).goal;
+  if(!tr.length&&!g&&!(P.recs||[]).length)return"";
+  return`<div class="card"><div class="big">تقدّم حالتك</div>
+  ${d.goal?`<div class="m">الهدف: ${esc(d.goal)}</div>`:""}
+  ${g?`<div style="background:var(--pr2);border-radius:8px;height:12px;margin:8px 0 2px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100,g.last)}%;background:var(--pr)"></i></div><div class="m">تحقّق ${g.last}% من الهدف</div>`:""}
+  ${tr.map(([k,v])=>{const t=TS[v.state];return`<div class="row"><span>${esc(v.label)}</span><span>${v.first} ← <b>${v.last}</b> <b style="color:${t[1]}">${t[0]}</b></span></div>`}).join("")}
+  ${P.rate!=null?`<div class="row"><span>التزامك بالحضور</span><b>${P.rate}%</b></div>`:""}
+  ${(P.recs||[]).length?`<div class="big" style="font-size:1rem;margin-top:10px">ما ننصحك به</div>`+P.recs.map(r=>`<div class="row" style="display:block"><span class="pill rn">${esc(r.kind)}</span> <small style="opacity:.7">${r.at?new Date(r.at).toLocaleDateString("ar"):""}</small><div style="white-space:pre-wrap;margin-top:4px">${esc(r.text)}</div></div>`).join(""):""}
+  </div>`;
+}
+const RD={},RQ=[["respect","الاحترام وحسن التعامل"],["explain","الشرح والتوضيح"],["punctual","الالتزام بالموعد"]];
+function starRow(id,k,sm){const v=(RD[id]||{})[k]||0;return`<div class="stars${sm?" sm":""}" data-id="${esc(id)}" data-k="${k}">${[1,2,3,4,5].map(n=>`<button type="button" data-v="${n}" aria-label="${n}" class="${n<=v?"on":""}">★</button>`).join("")}</div>`}
+function rateBlock(d){
+  return(d.rate||[]).map(r=>{const D=RD[r.id]||{};return`<div class="card" data-rc="${esc(r.id)}"><div class="big">قيّم جلستك</div><div class="m">جلسة ${fd(r.date)} مع ${esc(r.therapist)} — متاح للتقييم ${r.hours_left} ساعة. تقييمك سري ويساعدنا على تحسين الخدمة.</div>
+  <div style="margin-top:6px"><b>التقييم العام</b>${starRow(r.id,"stars")}</div>
+  ${RQ.map(([k,l])=>`<div class="row" style="display:block;border:0;padding:2px 0"><span class="m">${l}</span>${starRow(r.id,k,1)}</div>`).join("")}
+  <label>ملاحظتك (اختياري)</label><textarea rows="2" maxlength="500" data-rt="${esc(r.id)}">${esc(D.comment||"")}</textarea>
+  <button data-rs="${esc(r.id)}">إرسال التقييم</button><div class="err" data-re="${esc(r.id)}"></div></div>`}).join("");
+}
+const DA={};
+function devBlock(d){
+  return(d.devask||[]).map(r=>`<div class="card" data-dc="${esc(r.id)}"><div class="big">تأكيد العلاج بالأجهزة</div><div class="m">جلسة ${fd(r.date)} — هل استُخدمت معك الأجهزة التالية فعلًا؟ إجابتك سرية وتساعدنا على ضمان جودة العلاج.</div>
+  ${r.devices.map(n=>{const v=(DA[r.id]||{})[n];return`<div class="row" style="display:block;border:0;padding:6px 0"><b>${esc(n)}</b><div style="display:flex;gap:8px;margin-top:4px"><button type="button" data-da="${esc(r.id)}" data-n="${esc(n)}" data-v="1" class="${v===true?"on":""}" style="flex:1">نعم، استُخدم</button><button type="button" data-da="${esc(r.id)}" data-n="${esc(n)}" data-v="0" class="${v===false?"on":""}" style="flex:1">لا، لم يُستخدم</button></div></div>`}).join("")}
+  <button data-ds="${esc(r.id)}">إرسال</button><div class="err" data-de="${esc(r.id)}"></div></div>`).join("")}
+function bindRate(){
+  document.querySelectorAll("[data-da]").forEach(b=>b.onclick=()=>{const id=b.dataset.da;(DA[id]=DA[id]||{})[b.dataset.n]=b.dataset.v==="1";document.querySelectorAll(`[data-da="${id}"][data-n="${b.dataset.n}"]`).forEach(x=>x.classList.toggle("on",x===b))});
+  document.querySelectorAll("[data-ds]").forEach(b=>b.onclick=async()=>{const id=b.dataset.ds,er=document.querySelector(`[data-de="${id}"]`);try{await J("POST","/api/portal/devconfirm",{id,answers:DA[id]||{}});delete DA[id];load()}catch(e){er.textContent=e.message==="أجب عن كل جهاز."?e.message:e.message}});
+  document.querySelectorAll(".stars button").forEach(b=>b.onclick=()=>{const w=b.parentNode,id=w.dataset.id,k=w.dataset.k,v=+b.dataset.v;(RD[id]=RD[id]||{})[k]=v;w.querySelectorAll("button").forEach(x=>x.classList.toggle("on",+x.dataset.v<=v))});
+  document.querySelectorAll("[data-rt]").forEach(t=>t.oninput=()=>{(RD[t.dataset.rt]=RD[t.dataset.rt]||{}).comment=t.value});
+  document.querySelectorAll("[data-rs]").forEach(b=>b.onclick=async()=>{const id=b.dataset.rs,D=RD[id]||{},er=document.querySelector(`[data-re="${id}"]`);
+    if(!D.stars){er.textContent="اختر عدد النجوم للتقييم العام.";return}
+    try{await J("POST","/api/portal/rate",{id,stars:D.stars,q:{respect:D.respect,explain:D.explain,punctual:D.punctual},comment:D.comment||""});delete RD[id];if(document.activeElement)document.activeElement.blur();load()}catch(e){er.textContent=e.message}});
+}
+let timer=null;
+function login(msg){
+  clearInterval(timer);$("pwho").style.display="none";PV="";
+  $("app").innerHTML=`<div class="card"><div class="big">تسجيل الدخول</div><div class="m">أدخل رقم الهاتف المسجل في المركز، والاسم الكامل أو رقم الملف.</div>
+  <label>رقم الهاتف</label><input id="ph" type="tel" inputmode="tel" dir="ltr" autocomplete="tel"><label>الاسم الكامل أو رقم الملف</label><input id="ky" autocomplete="off">
+  <button id="go">دخول</button><div class="err" id="er">${esc(msg||"")}</div></div>`;
+  const go=async()=>{try{await J("POST","/api/portal/login",{phone:$("ph").value,key:$("ky").value});load()}catch(e){$("er").textContent=e.message}};
+  $("go").onclick=go;$("ky").onkeydown=e=>{if(e.key==="Enter")go()};
+}
+async function load(){
+  try{
+    const d=await J("GET","/api/portal/me"),t=d.today;if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.rt!==undefined)return;$("ct").textContent=d.center;$("sub").textContent=d.name+" — ملف رقم "+d.fileNo;
+    let st;
+    if(!t.work)st=t.closed?`<span class="pill">المركز معطّل اليوم</span><div>${esc(t.closed)} — لا جلسات اليوم، وجلساتك القادمة كما هي.</div>`:'<span class="pill">عطلة رسمية</span><div>لا جلسات اليوم (أيام الدوام: الأحد إلى الخميس).</div>';
+    else if(t.status==="waiting"&&t.called)st=`<span class="pill wt" style="background:#c95f00;color:#fff">📣 تم استدعاؤك</span><div class="big">تفضّل الآن إلى المعالج ${esc(t.therapist||"")}</div>`;
+    else if(t.status==="waiting")st=`<span class="pill wt">بانتظار دورك</span><div class="big">دورك رقم ${t.position||"—"}</div><div>${t.eta?"الانتظار التقريبي: "+t.eta+" دقيقة":"أنت التالي"} — المعالج: ${esc(t.therapist)}</div>`;
+    else if(t.status==="running")st=`<span class="pill rn">جلستك جارية</span><div>المعالج: ${esc(t.therapist)}</div>`;
+    else if(t.status==="done")st='<span class="pill ok">انتهت جلسة اليوم ✅</span><div>نتمنى لك الشفاء العاجل.</div>';
+    else st=t.scheduled?'<span class="pill wt">لديك جلسة اليوم</span><div>'+(t.cin?"اضغط الزر أدناه لتسجيل حضورك واستلام رمز الدور.":"توجه إلى الاستقبال لتسجيل حضورك واستلام رمز الدور.")+'</div>':'<span class="pill">لا توجد جلسة لك اليوم</span>';
+    const stl={done:"✅ منجزة",att:"حضرت",absent:"❌ لم تحضر",pending:"⏳",closed:"🚫 عطلة (لا تُحتسب)"};
+    const cinH=t.cin?`<div style="margin-top:10px"><button id="cinb" style="width:100%;font-size:1.15rem;padding:16px">✅ سجّل حضوري الآن</button><div class="m" style="margin-top:6px">بضغطك تؤكد وجودك داخل المركز. يظهر لك رمزك ودورك فورًا.</div><div class="err" id="cine"></div></div>`:(t.work&&t.status==="none"&&t.cinWhy?`<div class="m" style="margin-top:8px;color:var(--dg)">${esc(t.cinWhy)}</div>`:"");
+    const todayH=`<div class="card"><div class="big">اليوم</div>${st}${cinH}${t.qr&&t.status!=="done"?`<div style="text-align:center;margin-top:10px"><div id="qr"></div><div class="m">رمز الحضور: <b dir="ltr">${esc(t.code)}</b> — أبرزه للمعالج</div></div>`:""}</div>`;
+    const planH=`<div class="card"><div class="big">خطتك العلاجية</div><div class="row"><span>الوحدة</span>${uChip(d.unit)}</div><div class="row"><span>المعالج</span><b>${esc(d.therapist||"—")}</b></div><div class="row"><span>الجلسات أسبوعيًا</span><b>${esc(d.weekly||"—")}</b></div>${d.exam_due?`<div class="row"><span>موعد الفحص الدوري</span><b>${fd(d.exam_due)}</b></div>`:""}</div>`;
+    const rateH=devBlock(d)+rateBlock(d),progH=progBlock(d),nr=(d.rate||[]).length+(d.devask||[]).length;
+    const upH=`<div class="card"><div class="big">جلساتك القادمة</div>${d.upcoming.length?d.upcoming.map(x=>`<div class="row"><span>${fd(x)}</span>${x===new Date().toISOString().slice(0,10)?'<span class="pill wt">اليوم</span>':""}</div>`).join(""):'<div class="m">لا توجد جلسات مجدولة. سيحدد معالجك مواعيدك.</div>'}</div>`;
+    const hiH=`<div class="card"><div class="big">آخر الجلسات</div>${d.history.length?d.history.map(h=>`<div class="row"><span>${fd(h.date)}</span><span>${stl[h.status]}</span></div>`).join(""):'<div class="m">لا سجل بعد.</div>'}</div>`;
+    const tsub=!t.work?(t.closed?"المركز معطّل اليوم":"عطلة رسمية"):t.status==="waiting"&&t.called?"📣 تم استدعاؤك":t.status==="waiting"?"دورك رقم "+(t.position||"—"):t.status==="running"?"جلستك جارية":t.status==="done"?"انتهت جلسة اليوم ✅":t.scheduled?"لديك جلسة اليوم":"لا جلسة اليوم";
+    const C=[["today","cal","جلسة اليوم","حالة دورك ورمز الحضور",tsub,todayH],["plan","note","خطتي العلاجية","الوحدة والمعالج والمواعيد",d.therapist||"",planH]];
+    if(progH)C.push(["prog","chart","تقدّم حالتي","التطور والتوصيات","",progH]);
+    if(nr)C.push(["rate","star","قيّم جلستك","رأيك يهمّنا",nr+" بانتظار ردّك",rateH,nr]);
+    C.push(["up","clock","جلساتي القادمة","المواعيد المجدولة",d.upcoming.length?d.upcoming.length+" جلسة":"",upH],["hist","list","سجل الجلسات","آخر الجلسات","",hiH]);
+    if(CIN&&!CINDONE0){CINDONE0=1;PV="today"}
+    if(PV&&!C.some(c=>c[0]===PV))PV="";
+    $("pwho").style.display="flex";$("pnm").textContent=d.name;$("prl").textContent="مريض — ملف رقم "+d.fileNo;$("lo").innerHTML=svg("out",22);$("sub").textContent="بوابة المريض";
+    $("app").innerHTML=(PV?"":`<h2 class="tti">لوحة تحكم المريض</h2>${t.cin?`<div class="card" style="border:2px solid var(--pr)"><div class="big">حان وقت حضورك</div>${cinH}</div>`:""}<div class="hubg">${C.map((c,i)=>`<button class="hc${i===0?" big":""}" data-pv="${c[0]}"><span class="ci">${svg(c[1],i===0?34:26)}${c[6]?`<i>${c[6]}</i>`:""}</span><span class="tx"><small>${c[3]}</small><b>${c[2]}</b>${c[4]?`<em>${esc(c[4])}</em>`:""}</span>${i===0?`<span class="bz">${svg("bolt",34)}</span>`:""}</button>`).join("")}</div><div class="m" style="margin-top:14px">لحمايتك تنتهي الجلسة تلقائيًا بعد 30 دقيقة.</div>`)
+      +(PV?`<button class="bk" data-pb>→ لوحة التحكم</button>`+C.find(c=>c[0]===PV)[5]:"");
+    bindRate();
+    const cb=$("cinb");if(cb){const run=async()=>{cb.disabled=true;try{await J("POST","/api/portal/checkin");load()}catch(e){cb.disabled=false;const x=$("cine");if(x)x.textContent=e.message}};cb.onclick=run;if(CIN&&!CINDONE){CINDONE=1;run()}}
+    if(t.qr&&t.status!=="done")try{drawQR($("qr"),t.qr,220)}catch(e){}
+    clearInterval(timer);timer=setInterval(load,10000);setTimeout(pwaAsk,2500);
+  }catch(e){login(e.status===401&&timer?"انتهت الجلسة. سجّل الدخول من جديد.":"")}
+}
+$("lo").onclick=async()=>{try{await J("POST","/api/portal/logout")}catch(e){}login()};
+document.addEventListener("click",e=>{const c=e.target.closest("[data-pv]"),b=e.target.closest("[data-pb]");if(c){PV=c.dataset.pv;load();window.scrollTo(0,0)}else if(b){PV="";load();window.scrollTo(0,0)}});
+J("GET","/api/portal/me").then(load).catch(()=>login());
+/* تثبيت النظام على الشاشة الرئيسية */
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+let BIP=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();BIP=e;pwaAsk()});
+window.addEventListener("appinstalled",()=>{BIP=null;const b=document.getElementById("pwab");if(b)b.remove();try{localStorage.setItem("ppwa_done","1")}catch(e){}});
+function pwaAsk(force){
+  const sa=matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(sa||document.getElementById("pwab"))return;
+  let nx=0,dn="";try{nx=+localStorage.getItem("ppwa_next")||0;dn=localStorage.getItem("ppwa_done")||""}catch(e){}
+  if(!force&&(dn||Date.now()<nx))return;
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  const how=BIP?"":ios?'<div class="m" style="margin-top:6px">اضغط زر المشاركة <b>⬆️</b> في أسفل Safari، ثم اختر <b>«إضافة إلى الشاشة الرئيسية»</b>.</div>':'<div class="m" style="margin-top:6px">افتح قائمة المتصفح <b>⋮</b> ثم اختر <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b>.</div>';
+  const b=document.createElement("div");b.id="pwab";b.className="card";b.style.cssText="position:fixed;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:50;margin:0;border:2px solid var(--pr,#0f7b7b);box-shadow:0 8px 28px rgba(0,0,0,.25)";
+  b.innerHTML='<b>📲 ثبّت البوابة على شاشتك الرئيسية</b><div class="m">تُفتح البوابة كتطبيق بأيقونة المركز دون البحث عن الرابط.</div>'+how+'<div class="act" style="margin-top:8px">'+(BIP?'<button class="p" id="ppwa_go">تثبيت الآن</button>':"")+'<button id="ppwa_later">لاحقًا</button><button id="ppwa_never">لا تذكّرني</button></div>';
+  document.body.appendChild(b);
+  const off=d=>{b.remove();try{localStorage.setItem("ppwa_next",String(Date.now()+d*86400000))}catch(e){}};
+  $("ppwa_later").onclick=()=>off(3);$("ppwa_never").onclick=()=>{b.remove();try{localStorage.setItem("ppwa_done","1")}catch(e){}};
+  const g=$("ppwa_go");if(g)g.onclick=async()=>{try{BIP.prompt();const r=await BIP.userChoice;if(r.outcome==="accepted"){b.remove();try{localStorage.setItem("ppwa_done","1")}catch(e){}}else off(3)}catch(e){off(3)}BIP=null};
+}
+</script></body></html>

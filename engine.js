@@ -182,12 +182,12 @@ async function commit(by) {
   return true;
 }
 
-// تنفيذ طلب API محليًا ثم مزامنته
-export function request(method, path, body) {
+// تنفيذ عملية بايثون محليًا ثم مزامنة تغييراتها (يُعاد تنفيذها إن سبقنا جهاز آخر)
+export function run(fn) {
   return locked(async () => {
     if (!B || V < 0) { const e = new Error("النظام لم يكتمل تحميله بعد."); e.status = 503; throw e; }
     for (let i = 0; i < 5; i++) {
-      const r = JSON.parse(B.call(method, path, body === undefined ? "" : JSON.stringify(body), UID || ""));
+      const r = fn(B);
       try {
         const changed = await commit();
         if (changed) setTimeout(kick, 0);
@@ -201,6 +201,11 @@ export function request(method, path, body) {
     }
     const e = new Error("ازدحام في الحفظ؛ أعد المحاولة."); e.status = 409; throw e;
   });
+}
+
+// تنفيذ طلب API محليًا ثم مزامنته
+export function request(method, path, body) {
+  return run(B => JSON.parse(B.call(method, path, body === undefined ? "" : JSON.stringify(body), UID || "")));
 }
 
 // المهام المجدولة للخادم الأصلي: تعمل على الأجهزة المفتوحة (تتزامن تلقائيًا فلا تتكرر)

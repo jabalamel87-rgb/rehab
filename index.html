@@ -1520,9 +1520,9 @@ $("tv").onclick=async()=>{try{showDisp(await RC.api("GET","/api/display/settings
 $("mpd").onclick=async()=>{try{showDisp(await RC.api("GET","/api/display/settings"));$("ddlg").showModal()}catch(e){alert(e.message)}};
 $("dclose").onclick=()=>$("ddlg").close();
 function showDisp(s){
-  const o=location.origin,dl=`${o}/display?key=${s.key}`,pl=`${o}/portal`;
+  const o=location.href.replace(/[?#].*$/,"").replace(/[^/]*$/,"").replace(/\/$/,""),dl=`${o}/display.html?key=${s.key}`,pl=`${o}/portal.html`;
   $("dbody").innerHTML=`<h3 style="margin-top:0">📺 شاشة صالة الانتظار</h3>
-  <div style="background:var(--pr2);border-radius:12px;padding:12px;margin-bottom:12px"><b>🔗 ربط شاشة جديدة (الأسهل للتلفاز)</b><div class="m" style="margin:4px 0 8px">على متصفح الشاشة اكتب <b dir="ltr">${esc(location.host)}/d</b> فيظهر رمز من 4 أرقام، ثم أدخله هنا واختر ما تعرضه الشاشة. تبقى الشاشة مربوطة حتى بعد إطفائها.</div>
+  <div style="background:var(--pr2);border-radius:12px;padding:12px;margin-bottom:12px"><b>🔗 ربط شاشة جديدة (الأسهل للتلفاز)</b><div class="m" style="margin:4px 0 8px">على متصفح الشاشة اكتب <b dir="ltr">${esc(o.replace(/^https?:\/\//,""))}/display.html</b> فيظهر رمز من 4 أرقام، ثم أدخله هنا واختر ما تعرضه الشاشة. تبقى الشاشة مربوطة حتى بعد إطفائها.</div>
   <div class="bar" style="margin:0"><input id="pcodeIn" inputmode="numeric" maxlength="4" placeholder="الرمز" dir="ltr" style="flex:none;width:90px;text-align:center;font-size:1.2rem;letter-spacing:.2em"><select id="punit" style="flex:1 1 170px;min-width:170px"><option value="">كل الوحدات</option>${UNITS.map(u=>`<option>${esc(u)}</option>`).join("")}</select><input id="prot" type="number" min="5" max="120" value="10" title="ثواني تبديل الصفحات" style="width:70px"><button id="pgo">ربط</button></div><div class="m" id="pmsg"></div></div>
   <div class="m">افتح الرابط على شاشة الصالة بوضع ملء الشاشة (F11). الرابط سرّي، ومن يملكه يرى الطابور فقط.</div>
   <input readonly dir="ltr" value="${esc(dl)}" onclick="this.select()" style="margin:8px 0"><div class="act"><button id="dcopy">نسخ الرابط</button><button id="dopen">فتح الشاشة</button>${role==="مدير"?'<button class="d" id="dregen">تغيير الرابط</button>':""}</div>
@@ -1873,12 +1873,12 @@ async function showBk(b){
     <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="hr_on" style="width:auto"> تفعيل المزامنة</label>
     <div class="g" style="margin-top:6px"><div class="f"><label>عنوان دوامي</label><input id="hr_url" dir="ltr" placeholder="http://127.0.0.1:8090"></div><div class="f"><label>مفتاح المزامنة <span id="hr_hk" class="m"></span></label><input id="hr_key" dir="ltr" type="password" placeholder="من ملف data/sync-key.txt في دوامي"></div></div>
     <div class="act" style="margin-top:6px;align-items:center;flex-wrap:wrap"><button id="hr_s">حفظ</button><button id="hr_t" class="s">اختبار الاتصال</button><button id="hr_l" class="s">🧩 ربط الموظفين</button><button id="hr_n" class="s">مزامنة الآن</button><span id="hr_m" class="m"></span></div><div class="m" id="hr_st" style="margin-top:6px"></div></div>`);
-  $("bkbody").insertAdjacentHTML("beforeend",`<div class="card" style="margin-top:12px"><b>📲 تسجيل الحضور الذاتي للمريض</b><div class="m">يسجّل المريض حضوره من بوابته أو بمسح رمز QR ثابت مطبوع، لأصحاب الجلسات المجدولة اليوم ومن شبكة المركز فقط. غيرهم يُحوَّلون للاستقبال.</div>
+  $("bkbody").insertAdjacentHTML("beforeend",`<div class="card" style="margin-top:12px"><b>📲 تسجيل الحضور الذاتي للمريض</b><div class="m">يسجّل المريض حضوره بمسح رمز QR يتغير كل 10 دقائق، يظهر على شاشة صالة الانتظار أو على جهاز عند المدخل، لأصحاب الجلسات المجدولة اليوم فقط. غيرهم يُحوَّلون للاستقبال.</div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="sc_on" style="width:auto"> مفعّل</label>
-    <div class="act" style="margin-top:6px;align-items:center;flex-wrap:wrap"><button id="sc_s">حفظ</button><button id="sc_p" class="s">🖨 طباعة رمز الحضور</button><span id="sc_m" class="m"></span></div></div>`);
+    <div class="act" style="margin-top:6px;align-items:center;flex-wrap:wrap"><button id="sc_s">حفظ</button><button id="sc_p" class="s">📲 عرض رمز الحضور (لجهاز عند المدخل)</button><span id="sc_m" class="m"></span></div></div>`);
   RC.api("GET","/api/selfcin").then(r=>{$("sc_on").checked=r.on}).catch(()=>{});
   $("sc_s").onclick=async()=>{try{await RC.api("POST","/api/selfcin",{on:$("sc_on").checked});msg($("sc_m"),"✅ حُفظ")}catch(e){msg($("sc_m"),"❌ "+e.message,1)}};
-  $("sc_p").onclick=()=>window.open("/cinqr?o="+encodeURIComponent(location.origin),"_blank");
+  $("sc_p").onclick=async()=>{try{const s=await RC.api("GET","/api/display/settings");window.open("cinqr.html?key="+encodeURIComponent(s.key),"_blank")}catch(e){alert(e.message)}};
   const hrLoad=async()=>{try{const r=await RC.api("GET","/api/hrsync");$("hr_on").checked=r.on;$("hr_url").value=r.url||"";$("hr_hk").textContent=r.hasKey?"(محفوظ)":"";const s=r.status||{};const lk=(r.proposals||[]).filter(p=>p.state==="linked").length,tot=(r.proposals||[]).length;
     $("hr_st").textContent=(s.at?(s.ok?"✅ آخر مزامنة ":"⚠️ آخر محاولة ")+new Date(s.at).toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit"})+(s.ok?" — إجازات "+((s.counts||{}).leaves||0)+" · زمنية "+((s.counts||{}).timed||0)+" · عطل "+((s.counts||{}).closures||0)+" (تغيّرات الدورة الأخيرة)":" — "+(s.err||"")):"لم تجرِ مزامنة بعد.")+" · المربوطون: "+lk+" من "+tot;return r}catch(e){return null}};
   hrLoad();

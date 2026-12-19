@@ -256,7 +256,7 @@ body.hasnav{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 <div id="mbk"></div>
 <div id="mtb" class="rtb"><button data-t="lv" class="on">🟢 المباشر</button><button data-t="al" id="mpb2">🚩 التنبيهات</button><button data-t="pf">🏆 الأداء</button><button data-t="ad">⚙️ الإدارة</button></div>
 <div id="mlive" class="rpane" data-t="lv"></div>
-<div id="mad" class="card rpane" data-t="ad" style="display:none"><b>إدارة الرقابة</b><div class="m">أدوات الإعداد والسجلات والنسخ الاحتياطي.</div><div class="act" style="margin-top:10px"><button id="mps">⚙️ حدود التنبيه</button><button id="mpa">📜 سجل النشاط</button><button id="mpd">📺 الشاشة والبوابة</button><button id="mpl">📋 قوائم الخطة العلاجية</button><button id="mdv">🧪 رقابة الأجهزة العلاجية</button><button id="mpk">💾 النسخ الاحتياطي</button></div></div>
+<div id="mad" class="card rpane" data-t="ad" style="display:none"><b>إدارة الرقابة</b><div class="m">أدوات الإعداد والسجلات والنسخ الاحتياطي.</div><div class="act" style="margin-top:10px"><button id="mps">⚙️ حدود التنبيه</button><button id="mpa">📜 سجل النشاط</button><button id="mpd">📺 الشاشة والبوابة</button><button id="mplb">📋 قوائم الخطة العلاجية</button><button id="mdv">🧪 رقابة الأجهزة العلاجية</button><button id="mpk">💾 النسخ الاحتياطي</button></div></div>
 <div class="bar" id="mbar" style="margin-top:6px;display:none"><select id="mpp"><option value="today">اليوم</option><option value="week">هذا الأسبوع</option><option value="month">هذا الشهر</option><option value="30" selected>آخر 30 يومًا</option><option value="year">هذه السنة</option><option value="custom">فترة مخصصة</option></select>
 <input id="mpf" type="date"><input id="mpt" type="date"><button class="p" id="mpb">عرض</button></div>
 <div id="mpm" class="m"></div><div id="mpo"></div>
@@ -1593,7 +1593,7 @@ function drawPL(){const d=PLLS||{lists:PLL,sug:[]},sg=d.sug||[];
   $("plbody").innerHTML=(sg.length?`<div class="card" style="margin:0 0 10px"><b>اقتراحات بانتظار الاعتماد (${sg.length})</b><div class="m">كتبها الموظفون ولم تكن في القوائم. اعتمدها لتدخل القائمة الرسمية أو ارفضها.</div>${sg.map((x,i)=>`<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="flex:1"><b>${esc(PLN[x.k]||x.k)}:</b> ${esc(x.v)} <span class="m">(×${x.n||1}${x.by?" · "+esc(x.by):""})</span></span><button data-psa="${i}" class="p">اعتماد</button><button data-psr="${i}">رفض</button></div>`).join("")}</div>`:'<div class="m" style="margin-bottom:8px">لا توجد اقتراحات بانتظار الاعتماد.</div>')+
   PLK.map(k=>`<div class="f"><label>${PLN[k]}</label><textarea data-pl="${k}" rows="${k==="dev"?4:6}" style="width:100%">${esc((d.lists[k]||[]).join("\n"))}</textarea></div>`).join("")+'<div class="m">اكتب كل عنصر في سطر. حذف عنصر من القائمة لا يغيّر خطط المرضى الحالية.</div>'}
 async function plPost(b){try{const d=await RC.api("POST","/api/plan/lists",b);PLL=d.lists;PLLS=d;drawPL();return true}catch(e){alert(e.message)}}
-$("mpl").onclick=async()=>{await loadPL();drawPL();$("pldlg").showModal()};
+$("mplb").onclick=async()=>{await loadPL();drawPL();$("pldlg").showModal()};
 $("plclose").onclick=()=>$("pldlg").close();
 $("plsave").onclick=async()=>{const l={};document.querySelectorAll("[data-pl]").forEach(t=>l[t.dataset.pl]=t.value.split("\n").map(s=>s.trim()).filter(Boolean));if(await plPost({lists:l})){$("plsave").textContent="تم الحفظ ✓";setTimeout(()=>$("plsave").textContent="حفظ القوائم",1500)}};
 $("plbody").addEventListener("click",e=>{const a=e.target.closest("[data-psa]"),r=e.target.closest("[data-psr]"),sg=(PLLS&&PLLS.sug)||[];

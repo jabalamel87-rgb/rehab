@@ -93,5 +93,70 @@ service cloud.firestore {
       allow create, update: if notSetUp() || manager();
       allow delete: if manager();
     }
+      // ================================================================
+    // نظام دوامي للموارد البشرية (مجموعات منفصلة تبدأ بـ hr_)
+    // ================================================================
+    function hrMemPath() { return /databases/$(database)/documents/hr_members/$(request.auth.uid); }
+    function hrMem() { return get(hrMemPath()).data; }
+    function hrUser() { return signed() && exists(hrMemPath()) && hrMem().active == true; }
+    function hrFull() { return hrUser() && hrMem().role in ['admin', 'hr', 'manager']; }
+    function hrAdmin() { return hrUser() && hrMem().role == 'admin'; }
+    function hrMetaPath() { return /databases/$(database)/documents/hr_meta/state; }
+    function hrNotSetUp() { return signed() && !exists(hrMetaPath()); }
+
+    match /hr_meta/state {
+      allow read: if hrFull();
+      allow create: if hrFull() && request.resource.data.v == 0;
+      allow update: if hrFull()
+        && request.resource.data.v is int
+        && request.resource.data.v >= resource.data.v
+        && (request.resource.data.v == resource.data.v
+            || existsAfter(/databases/$(database)/documents/hr_log/$(string(request.resource.data.v))));
+    }
+    match /hr_log/{id} {
+      allow read: if hrFull();
+      allow create: if hrFull()
+        && request.resource.data.v is int
+        && id == string(request.resource.data.v)
+        && request.resource.data.v > get(hrMetaPath()).data.v
+        && request.resource.data.v <= getAfter(hrMetaPath()).data.v;
+      allow delete: if hrFull() && resource.data.v <= get(hrMetaPath()).data.floor;
+    }
+    match /hr_snap/{id} { allow read, create, delete: if hrFull(); }
+    match /hr_files/{id} { allow read, create, delete: if hrFull(); }
+    match /hr_meta/lease { allow read, write: if hrFull(); }
+
+    // ربط حساب الدخول بمستخدم النظام ودوره (يديره مدير الموارد البشرية فقط)
+    match /hr_members/{a} {
+      allow get: if signed() && (request.auth.uid == a || hrFull());
+      allow list: if hrFull();
+      allow create: if (hrNotSetUp() && request.auth.uid == a && request.resource.data.role == 'admin') || hrAdmin();
+      allow update: if hrAdmin() && a != request.auth.uid;
+    }
+    // اسم المستخدم ← بريد الدخول الداخلي (لا يكشف أي بيانات)
+    match /hr_logins/{un} {
+      allow get: if true;
+      allow create, update: if hrNotSetUp() || hrAdmin();
+      allow delete: if hrAdmin();
+    }
+    // بيانات كل موظف (الخدمة الذاتية): لا يقرؤها إلا صاحبها وأجهزة الموارد البشرية
+    match /hr_pub/{uid} {
+      allow get: if hrFull() || (hrUser() && hrMem().uid == uid);
+      allow list, write: if hrFull();
+    }
+    // طلبات الموظفين: يعالجها الجهاز المناوب
+    match /hr_inbox/{id} {
+      allow create: if hrUser()
+        && request.resource.data.keys().hasOnly(['by', 't', 'm', 'p', 'b', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.t == 'api'
+        && request.resource.data.p is string && request.resource.data.p.size() <= 200
+        && request.resource.data.b is string && request.resource.data.b.size() <= 200000
+        && request.resource.data.at is int;
+      allow get: if hrFull() || (signed() && resource.data.by == request.auth.uid);
+      allow delete: if hrFull() || (signed() && resource.data.by == request.auth.uid
+        && (!('claim' in resource.data) || ('res' in resource.data)));
+      allow list, update: if hrFull();
+    }
   }
 }

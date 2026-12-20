@@ -1,0 +1,861 @@
+# -*- coding: utf-8 -*-
+"""
+نظام إدارة الموارد البشرية
+مركز الإمام الحسين (ع) للتأهيل الطبي والأطراف الصناعية
+
+يعمل محلياً على حاسبة الخادم في المركز (Windows 10 أو Linux) ولا يحتاج إنترنت.
+يعتمد فقط على مكتبات Python القياسية (لا حاجة لتثبيت أي حزمة).
+
+التشغيل:  python server.py        ثم افتح  http://localhost:8090
+من بقية أجهزة الشبكة:  http://<عنوان-الخادم>:8090
+"""
+import base64, hashlib, hmac, json, os, secrets, shutil, sqlite3, sys, threading, time, uuid
+from datetime import datetime, date
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http import cookies
+from urllib.parse import urlparse, parse_qs
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE, "data", "hr.db")
+BACKUP_DIR = os.path.join(BASE, "backups")
+ARCH_DIR = os.path.join(BASE, "data", "archive")   # ملفات الأرشيف الإلكتروني (خارج قاعدة البيانات)
+ARCH_MAX = 25 * 1024 * 1024
+PUBLIC = os.path.join(BASE, "public")
+PORT = int(os.environ.get("HR_PORT", "8090"))
+SESSION_HOURS = 12
+IDLE_MIN = int(os.environ.get("HR_IDLE_MIN", "10"))  # خروج تلقائي بعد خمول (دقائق) — 0 = معطّل
+
+# الصلاحيات: من يكتب في أي مجموعة بيانات
+WRITE = {
+    "employees":  {"admin", "hr"},
+    "departments": {"admin"},
+    "attendance": {"admin", "hr", "employee", "head", "manager"},  # الموظف: الإجابة عن استفسار البصمة فقط
+    "leaves":     {"admin", "hr", "employee", "head", "manager"},   # الموظف ومسؤول الوحدة والمدير: طلب لأنفسهم فقط
+    "documents":  {"admin", "hr"},
+    "letters":    {"admin", "hr"},   # الكتب الرسمية الصادرة
+    "parties":    {"admin", "hr"},   # قائمة جهات المخاطبة
+    "promotions": {"admin", "hr"},
+    "closures":   {"admin"},
+    "exemptions": {"admin", "hr"},
+    "duties":     {"admin", "hr"},
+    "settings":   {"admin"},
+}
+COLLECTIONS = list(WRITE.keys())
+# أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
+ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports"]
+COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
+             "leaves": "leaves", "promotions": "promotions", "documents": "documents",
+             "letters": "documents", "parties": "documents"}
+# الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
+EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle"},
+                      "attendance": {"bioId"}}
+# الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
+HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
+SELF_ROLES = {"employee", "head", "manager"}
+SELF_LEAVE_FIELDS = {"id", "type", "from", "to", "hours", "time", "birth", "twins", "committee", "report", "addr", "sub",
+                     "reason", "days", "pay", "split", "history", "byHR"}
+VALID_ROLES = ("admin", "hr", "employee", "head", "manager")
+
+
+def next_seq(con, field, year, sep):
+    n = 0
+    for r in con.execute("SELECT data FROM records WHERE coll='leaves'"):
+        v = str(json.loads(r["data"]).get(field) or "")
+        try:
+            if sep == "-" and v.startswith(year + "-"):
+                n = max(n, int(v.split("-")[1] or 0))
+            if sep == "/" and v.endswith("/" + year):
+                n = max(n, int(v.split("/")[0] or 0))
+        except ValueError:
+            pass  # رقم مرجعي مكتوب يدويًا بصيغة غير رقمية: يُتجاهل
+    return n + 1
+
+
+PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties"}  # تُصفّى للموظف
+
+lock = threading.RLock()
+sessions = {}  # token -> {user, exp}
+FAILS = {}     # (ip, user) -> [عدد المحاولات الفاشلة، وقت أول فشل]
+
+
+def purge_sessions():
+    t = time.time()
+    for k in [k for k, v in sessions.items() if v["exp"] < t]:
+        sessions.pop(k, None)
+
+
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ---------------- مزامنة نظام إدارة المرضى (قراءة فقط + استلام أوقات العودة) ----------------
+SYNC_KEY_PATH = os.path.join(BASE, "data", "sync-key.txt")
+
+
+def sync_key():
+    os.makedirs(os.path.dirname(SYNC_KEY_PATH), exist_ok=True)
+    if not os.path.exists(SYNC_KEY_PATH):
+        with open(SYNC_KEY_PATH, "w", encoding="utf-8") as f:
+            f.write(secrets.token_hex(16))
+    with open(SYNC_KEY_PATH, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def sync_ok(handler):
+    k = handler.headers.get("X-Sync-Key", "")
+    return bool(k) and hmac.compare_digest(k, sync_key())
+
+
+SYNC_LEAVE_STATUS = ("approved", "referred", "awaiting_report", "open_hourly")
+
+
+def sync_export():
+    """لقطة للقراءة فقط يسحبها نظام إدارة المرضى: الإجازات المعتمدة والمفتوحة والواجبات والعطل."""
+    d0 = datetime.now().date()
+    lo = (d0.fromordinal(d0.toordinal() - 3)).isoformat()
+    out = {"now": now(), "today": d0.isoformat()}
+    with db() as con:
+        def rows(coll):
+            return [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll=?", (coll,))]
+        out["employees"] = [{k: e.get(k) for k in ("id", "empNo", "name", "jobTitle", "deptId", "status")} for e in rows("employees")]
+        out["departments"] = rows("departments")
+        MED = ("sick", "longsick", "maternity", "childcare", "iddah")   # أسباب طبية/شخصية لا تُصدَّر
+        out["leaves"] = [{**{k: l.get(k) for k in ("id", "ref", "empId", "type", "from", "to", "hours", "time", "status", "reason", "fromInquiry", "fromOpen")}, **({"reason": ""} if l.get("type") in MED else {})}
+                         for l in rows("leaves") if (l.get("status") in SYNC_LEAVE_STATUS or (l.get("status") == "pending_paper" and l.get("type") == "hourly" and l.get("fromOpen"))) and (l.get("status") == "awaiting_report" or (l.get("to") or l.get("from") or "") >= lo)]
+        out["duties"] = [{k: x.get(k) for k in ("id", "empId", "mode", "from", "to", "leaveAt", "place", "purpose")}
+                         for x in rows("duties") if (x.get("to") or x.get("from") or "") >= lo]
+        out["closures"] = [{k: x.get(k) for k in ("id", "date", "reason", "kind")} for x in rows("closures") if (x.get("date") or "") >= lo]
+    return out
+
+
+def db():
+    con = sqlite3.connect(DB_PATH, timeout=15)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode(), 120000).hex()
+    return salt, h
+
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    with db() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS records(
+            coll TEXT NOT NULL, id TEXT NOT NULL, emp_id TEXT,
+            data TEXT NOT NULL, updated TEXT, PRIMARY KEY(coll, id));
+        CREATE INDEX IF NOT EXISTS ix_emp ON records(coll, emp_id);
+        CREATE TABLE IF NOT EXISTS users(
+            id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT,
+            role TEXT NOT NULL, emp_id TEXT, salt TEXT, hash TEXT,
+            active INTEGER DEFAULT 1, must_change INTEGER DEFAULT 0, created TEXT);
+        CREATE TABLE IF NOT EXISTS audit(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, user TEXT, action TEXT, detail TEXT);
+        """)
+        try:
+            con.execute("ALTER TABLE users ADD COLUMN perms TEXT")
+        except sqlite3.OperationalError:
+            pass
+        if not con.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            salt, h = hash_pw("admin123")
+            con.execute("INSERT INTO users(id,username,name,role,emp_id,salt,hash,active,must_change,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (uuid.uuid4().hex, "admin", "مدير الموارد البشرية", "admin", None,
+                         salt, h, 1, 1, now()))
+        if not con.execute("SELECT 1 FROM records WHERE coll='settings'").fetchone():
+            seed_path = os.path.join(BASE, "seed.json")
+            if os.path.exists(seed_path):
+                with open(seed_path, encoding="utf-8") as f:
+                    seed = json.load(f)
+                for coll, items in seed.items():
+                    for it in items:
+                        con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)",
+                                    (coll, it["id"], it.get("empId"), json.dumps(it, ensure_ascii=False), now()))
+                # حسابات تجريبية للموظفين المعلَّمين بحساب
+                for it in seed.get("employees", []):
+                    if it.get("demoUser"):
+                        salt, h = hash_pw("1234")
+                        con.execute("INSERT OR IGNORE INTO users(id,username,name,role,emp_id,salt,hash,active,must_change,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                    (uuid.uuid4().hex, it["empNo"], it["name"], it["demoUser"], it["id"],
+                                     salt, h, 1, 0, now()))
+                        if it.get("demoPerms"):
+                            con.execute("UPDATE users SET perms=? WHERE username=?", (json.dumps(it["demoPerms"]), it["empNo"]))
+
+
+# ---------------- الأرشيف الإلكتروني ----------------
+ARCH_SIG = {"pdf": b"%PDF", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "png": b"\x89PNG", "webp": b"RIFF",
+            "docx": b"PK\x03\x04", "xlsx": b"PK\x03\x04", "doc": b"\xd0\xcf\x11\xe0", "xls": b"\xd0\xcf\x11\xe0"}
+ARCH_MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+             "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+             "doc": "application/msword", "xls": "application/vnd.ms-excel"}
+ARCH_INLINE = {"pdf", "jpg", "jpeg", "png", "webp"}
+ARCH_KINDS = ("out", "in", "emp")
+
+
+def arch_ok(u):
+    return u["role"] == "admin" or (u["role"] == "hr" and "documents" in user_perms(u))
+
+
+def arch_path(rel):
+    fp = os.path.normpath(os.path.join(ARCH_DIR, rel))
+    if os.path.commonpath([fp, os.path.normpath(ARCH_DIR)]) != os.path.normpath(ARCH_DIR):
+        return None
+    return fp
+
+
+def audit(con, user, action, detail=""):
+    con.execute("INSERT INTO audit(at,user,action,detail) VALUES(?,?,?,?)",
+                (now(), user, action, detail[:500]))
+
+
+def user_perms(u):
+    if u["role"] == "admin":
+        return list(ALL_PERMS)
+    if u["role"] != "hr":
+        return []
+    try:
+        p = json.loads(u["perms"]) if u["perms"] else None
+    except Exception:
+        p = None
+    return [x for x in p if x in ALL_PERMS] if isinstance(p, list) else list(ALL_PERMS)
+
+
+def clean_perms(p):
+    return json.dumps([x for x in (p or []) if x in ALL_PERMS])
+
+
+def user_public(u):
+    return {"id": u["id"], "username": u["username"], "name": u["name"], "role": u["role"], "perms": user_perms(u),
+            "empId": u["emp_id"], "active": bool(u["active"]), "mustChange": bool(u["must_change"]),
+            "created": u["created"]}
+
+
+# ---------------- النسخ الاحتياطي ----------------
+def do_backup(tag="auto"):
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    name = f"hr-{datetime.now().strftime('%Y-%m-%d_%H%M')}-{tag}.db"
+    dst = os.path.join(BACKUP_DIR, name)
+    with lock:
+        src = sqlite3.connect(DB_PATH)
+        out = sqlite3.connect(dst)
+        src.backup(out)
+        out.close(); src.close()
+    files = sorted(f for f in os.listdir(BACKUP_DIR) if f.endswith("-auto.db"))
+    for old in files[:-30]:  # الاحتفاظ بآخر 30 نسخة تلقائية
+        try: os.remove(os.path.join(BACKUP_DIR, old))
+        except OSError: pass
+    return name
+
+
+def backup_loop():
+    done_day = None
+    while True:
+        try:
+            with db() as con:
+                r = con.execute("SELECT data FROM records WHERE coll='settings' AND id='main'").fetchone()
+            st = json.loads(r["data"]) if r else {}
+            bt = st.get("backupTime", "13:30")
+            today = date.today().isoformat()
+            if done_day != today and datetime.now().strftime("%H:%M") >= bt:
+                do_backup("auto")
+                done_day = today
+        except Exception as e:
+            print("backup error:", e)
+        time.sleep(60)
+
+
+# ---------------- الخادم ----------------
+MIME = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg",
+        ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2", ".ico": "image/x-icon"}
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "HR/1.0"
+
+    def log_message(self, fmt, *a):
+        pass
+
+    # --- أدوات ---
+    def send_json(self, obj, code=200, extra=None):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def err(self, msg, code=400):
+        self.send_json({"error": msg}, code)
+
+    def body(self, limit=20_000_000):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > limit:
+            raise ValueError("bad length")
+        raw = self.rfile.read(n) if n else b"{}"
+        return json.loads(raw.decode("utf-8") or "{}")
+
+    def current_user(self):
+        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        tok = c.get("hrsid")
+        if not tok:
+            return None
+        s = sessions.get(tok.value)
+        now = time.time()
+        if not s or s["exp"] < now:
+            return None
+        if IDLE_MIN and now - s.get("last", now) > IDLE_MIN * 60:
+            sessions.pop(tok.value, None)
+            return None
+        if urlparse(self.path).path != "/api/stamp":  # الفحص الدوري التلقائي لا يمدّد الجلسة
+            s["last"] = now
+        with db() as con:
+            u = con.execute("SELECT * FROM users WHERE id=? AND active=1", (s["uid"],)).fetchone()
+        return u
+
+    # --- GET ---
+    def do_GET(self):
+        p = urlparse(self.path).path
+        if p.startswith("/api/"):
+            return self.api_get(p)
+        if p == "/":
+            p = "/index.html"
+        if p == "/favicon.ico":
+            self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers(); return
+        fp = os.path.normpath(os.path.join(PUBLIC, p.lstrip("/")))
+        if os.path.commonpath([fp, PUBLIC]) != PUBLIC or not os.path.isfile(fp):
+            if os.path.splitext(p)[1]:  # ملف غير موجود (خط أو صورة) — لا تُرجع الصفحة الرئيسية بدلاً منه
+                self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
+            fp = os.path.join(PUBLIC, "index.html")
+        with open(fp, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", MIME.get(os.path.splitext(fp)[1], "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def api_get(self, p):
+        if p == "/api/sync/export":
+            if not sync_ok(self):
+                return self.err("مفتاح المزامنة غير صحيح", 403)
+            return self.send_json(sync_export())
+        u = self.current_user()
+        if p == "/api/me":
+            return self.send_json({"user": user_public(u) if u else None})
+        if not u:
+            return self.err("يرجى تسجيل الدخول", 401)
+        if p == "/api/stamp":   # بصمة التغيير: تُستعمل للتحديث اللحظي بين الأدوار دون تحميل كل البيانات
+            with db() as con:
+                r = con.execute("SELECT COUNT(*) n, MAX(updated) t, SUM(LENGTH(data)) z FROM records").fetchone()
+            return self.send_json({"stamp": f"{r['n']}|{r['t']}|{r['z']}"})
+        if p == "/api/data":
+            out = {}
+            with db() as con:
+                dept_ids = None
+                if u["role"] == "head" and u["emp_id"]:
+                    me = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (u["emp_id"],)).fetchone()
+                    dept = json.loads(me["data"]).get("deptId") if me else None
+                    dept_ids = {json.loads(r["data"])["id"] for r in con.execute("SELECT data FROM records WHERE coll='employees'")
+                                if json.loads(r["data"]).get("deptId") == dept}
+                for c in COLLECTIONS:
+                    if c in ("letters", "parties") and (u["role"] not in ("admin", "hr") or (u["role"] == "hr" and "documents" not in user_perms(u))):
+                        out[c] = []   # الكتب الرسمية لا تُعرض إلا لمن يملك صلاحيتها
+                        continue
+                    if u["role"] == "head" and c in ("employees", "leaves"):
+                        key = "id" if c == "employees" else "empId"
+                        rows = [r for r in con.execute("SELECT data FROM records WHERE coll=?", (c,))
+                                if json.loads(r["data"]).get(key) in (dept_ids or {u["emp_id"]})]
+                    elif u["role"] == "employee" and c in ("employees", "leaves") and u["emp_id"]:
+                        # بياناته كاملة + بيانات مختصرة عن زملاء وحدته (لاختيار البديل ومعرفة المجازين)
+                        allr = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll=?", (c,))]
+                        me = next((x for x in (allr if c == "employees" else []) if x["id"] == u["emp_id"]), None)
+                        if c == "employees":
+                            dept = me.get("deptId") if me else None
+                            out[c] = [x if x["id"] == u["emp_id"] else {k: x.get(k) for k in ("id", "name", "jobTitle", "deptId", "status", "gender")}
+                                      for x in allr if x["id"] == u["emp_id"] or (dept and x.get("deptId") == dept)]
+                            mates = {x["id"] for x in out[c]}
+                        else:
+                            out[c] = [x if x.get("empId") == u["emp_id"] else {k: x.get(k) for k in ("id", "empId", "type", "from", "to", "status")}
+                                      for x in allr if x.get("empId") in mates]
+                        continue
+                    elif u["role"] in ("employee", "head") and c in PERSONAL:
+                        if c == "employees":
+                            rows = con.execute("SELECT data FROM records WHERE coll=? AND id=?", (c, u["emp_id"]))
+                        else:
+                            rows = con.execute("SELECT data FROM records WHERE coll=? AND emp_id=?", (c, u["emp_id"]))
+                    else:
+                        rows = con.execute("SELECT data FROM records WHERE coll=?", (c,))
+                    out[c] = [json.loads(r["data"]) for r in rows]
+            with db() as con3:
+                out["archive"] = [json.loads(r["data"]) for r in con3.execute("SELECT data FROM records WHERE coll='archive'")] if arch_ok(u) else []
+            out["settings"] = out["settings"][0] if out["settings"] else {}
+            with db() as con2:
+                out["syncret"] = [json.loads(r["data"]) for r in con2.execute("SELECT data FROM records WHERE coll='syncret'")] if u["role"] in ("admin", "hr") else []
+            return self.send_json(out)
+        if p.startswith("/api/archive/file/"):
+            if not arch_ok(u):
+                return self.err("ليست لديك صلاحية الأرشيف", 403)
+            rid = p.rsplit("/", 1)[-1]
+            with db() as con:
+                r = con.execute("SELECT data FROM records WHERE coll='archive' AND id=?", (rid,)).fetchone()
+                if not r:
+                    return self.err("الملف غير موجود", 404)
+                a = json.loads(r["data"])
+                fp = arch_path(a.get("file", ""))
+                if not fp or not os.path.isfile(fp):
+                    return self.err("ملف الأرشيف مفقود من المجلد (راجع مجلد data/archive)", 404)
+                dl = parse_qs(urlparse(self.path).query).get("dl") == ["1"]
+                audit(con, u["username"], "تنزيل من الأرشيف" if dl else "فتح من الأرشيف", f"{a.get('title') or a.get('orig')} ({a.get('kind')})")
+            with open(fp, "rb") as f:
+                blob = f.read()
+            ext = a.get("ext", "")
+            from urllib.parse import quote
+            disp = "attachment" if (dl or ext not in ARCH_INLINE) else "inline"
+            self.send_response(200)
+            self.send_header("Content-Type", ARCH_MIME.get(ext, "application/octet-stream"))
+            self.send_header("Content-Disposition", f"{disp}; filename*=UTF-8''{quote(a.get('orig') or rid + '.' + ext)}")
+            self.send_header("Content-Length", str(len(blob)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            return self.wfile.write(blob)
+        if p == "/api/sync/key":
+            if u["role"] != "admin":
+                return self.err("للمدير فقط", 403)
+            return self.send_json({"key": sync_key()})
+        if p == "/api/users":
+            if u["role"] != "admin":
+                return self.err("غير مسموح", 403)
+            with db() as con:
+                rows = con.execute("SELECT * FROM users ORDER BY created").fetchall()
+            return self.send_json([user_public(r) for r in rows])
+        if p == "/api/audit":
+            if u["role"] != "admin":
+                return self.err("غير مسموح", 403)
+            with db() as con:
+                rows = con.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300").fetchall()
+            return self.send_json([dict(r) for r in rows])
+        if p == "/api/backups":
+            if u["role"] != "admin":
+                return self.err("غير مسموح", 403)
+            files = sorted(os.listdir(BACKUP_DIR), reverse=True) if os.path.isdir(BACKUP_DIR) else []
+            return self.send_json([{"name": f, "size": os.path.getsize(os.path.join(BACKUP_DIR, f))} for f in files])
+        if p == "/api/backup/download":
+            if u["role"] != "admin":
+                return self.err("غير مسموح", 403)
+            name = do_backup("manual")
+            with open(os.path.join(BACKUP_DIR, name), "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
+        return self.err("غير موجود", 404)
+
+    # --- POST/PUT/DELETE ---
+    def do_POST(self):
+        self.mutate("POST")
+
+    def do_PUT(self):
+        self.mutate("PUT")
+
+    def do_DELETE(self):
+        self.mutate("DELETE")
+
+    def mutate(self, method):
+        p = urlparse(self.path).path
+        try:
+            data = self.body(45_000_000 if p.startswith("/api/archive/") else 20_000_000) if method != "DELETE" else {}
+        except Exception:
+            return self.err("بيانات غير صالحة")
+        if not isinstance(data, dict):
+            return self.err("بيانات غير صالحة")
+
+        if p == "/api/sync/ack" and method == "POST":
+            if not sync_ok(self):
+                return self.err("مفتاح المزامنة غير صحيح", 403)
+            n = 0
+            with lock, db() as con:
+                for r in (data.get("returns") or [])[:200]:
+                    lid = str((r or {}).get("leaveId") or "")
+                    if not lid or not con.execute("SELECT 1 FROM records WHERE coll='leaves' AND id=?", (lid,)).fetchone():
+                        continue
+                    it = {"id": lid, "leaveId": lid, "at": str(r.get("at") or "")[:19], "by": str(r.get("by") or "")[:80], "recvAt": now()}
+                    con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("syncret", lid, None, json.dumps(it, ensure_ascii=False), now()))
+                    n += 1
+            return self.send_json({"ok": True, "saved": n})
+
+        if p == "/api/login" and method == "POST":
+            fk = (self.client_address[0], str(data.get("username", "")).strip())
+            f = FAILS.get(fk)
+            if f and time.time() - f[1] > 300:
+                FAILS.pop(fk, None); f = None
+            if f and f[0] >= 8:
+                return self.err("محاولات كثيرة خاطئة؛ انتظر 5 دقائق ثم أعد المحاولة", 429)
+            with db() as con:
+                u = con.execute("SELECT * FROM users WHERE username=? AND active=1",
+                                (str(data.get("username", "")).strip(),)).fetchone()
+                if not u or not hmac.compare_digest(hash_pw(str(data.get("password", "")), u["salt"])[1], u["hash"]):
+                    time.sleep(0.6)
+                    f = FAILS.setdefault(fk, [0, time.time()]); f[0] += 1
+                    return self.err("اسم المستخدم أو كلمة المرور غير صحيحة", 401)
+                audit(con, u["username"], "تسجيل دخول")
+            FAILS.pop(fk, None)
+            purge_sessions()
+            tok = secrets.token_urlsafe(32)
+            sessions[tok] = {"uid": u["id"], "exp": time.time() + SESSION_HOURS * 3600, "last": time.time()}
+            return self.send_json({"user": user_public(u)},
+                                  extra={"Set-Cookie": f"hrsid={tok}; HttpOnly; Path=/; SameSite=Strict"})
+
+        u = self.current_user()
+        if not u:
+            return self.err("يرجى تسجيل الدخول", 401)
+        role, uname = u["role"], u["username"]
+
+        if p == "/api/logout":
+            c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+            if c.get("hrsid"):
+                sessions.pop(c["hrsid"].value, None)
+            return self.send_json({"ok": True}, extra={"Set-Cookie": "hrsid=; Path=/; Max-Age=0"})
+
+        if p == "/api/password":
+            if len(str(data.get("new", ""))) < 6:
+                return self.err("كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل")
+            if not hmac.compare_digest(hash_pw(str(data.get("old", "")), u["salt"])[1], u["hash"]):
+                return self.err("كلمة المرور الحالية غير صحيحة")
+            salt, h = hash_pw(str(data["new"]))
+            with db() as con:
+                con.execute("UPDATE users SET salt=?, hash=?, must_change=0 WHERE id=?", (salt, h, u["id"]))
+                audit(con, uname, "تغيير كلمة المرور")
+            cur = cookies.SimpleCookie(self.headers.get("Cookie", "")).get("hrsid")
+            for k in [k for k, v in sessions.items() if v["uid"] == u["id"] and (not cur or k != cur.value)]:
+                sessions.pop(k, None)
+            return self.send_json({"ok": True})
+
+        # إدارة المستخدمين (المدير فقط)
+        if p.startswith("/api/users"):
+            if role != "admin":
+                return self.err("غير مسموح", 403)
+            parts = p.split("/")
+            with db() as con:
+                if method == "POST":
+                    un = str(data.get("username", "")).strip()
+                    if not un or len(str(data.get("password", ""))) < 4:
+                        return self.err("أدخل اسم مستخدم وكلمة مرور (4 أحرف على الأقل)")
+                    if data.get("role") not in VALID_ROLES:
+                        return self.err("صلاحية غير صالحة")
+                    if con.execute("SELECT 1 FROM users WHERE username=?", (un,)).fetchone():
+                        return self.err("اسم المستخدم مستخدم مسبقاً")
+                    salt, h = hash_pw(str(data["password"]))
+                    con.execute("INSERT INTO users(id,username,name,role,emp_id,salt,hash,active,must_change,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                (uuid.uuid4().hex, un, data.get("name"), data["role"], data.get("empId"),
+                                 salt, h, 1, 1, now()))
+                    if data.get("role") == "hr":  # بدون أقسام حتى يحددها المدير
+                        con.execute("UPDATE users SET perms=? WHERE username=?", (clean_perms(data.get("perms") if isinstance(data.get("perms"), list) else []), un))
+                    audit(con, uname, "إنشاء مستخدم", un)
+                    return self.send_json({"ok": True})
+                uid = parts[3] if len(parts) > 3 else ""
+                target = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+                if not target:
+                    return self.err("المستخدم غير موجود", 404)
+                if method == "DELETE":
+                    if target["id"] == u["id"]:
+                        return self.err("لا يمكنك حذف حسابك")
+                    con.execute("DELETE FROM users WHERE id=?", (uid,))
+                    audit(con, uname, "حذف مستخدم", target["username"])
+                    return self.send_json({"ok": True})
+                if "role" in data and data["role"] in VALID_ROLES:
+                    con.execute("UPDATE users SET role=? WHERE id=?", (data["role"], uid))
+                if isinstance(data.get("perms"), list):
+                    con.execute("UPDATE users SET perms=? WHERE id=?", (clean_perms(data["perms"]), uid))
+                if "active" in data:
+                    if target["id"] == u["id"] and not data["active"]:
+                        return self.err("لا يمكنك إيقاف حسابك")
+                    con.execute("UPDATE users SET active=? WHERE id=?", (1 if data["active"] else 0, uid))
+                if "name" in data:
+                    con.execute("UPDATE users SET name=? WHERE id=?", (data["name"], uid))
+                if data.get("password"):
+                    salt, h = hash_pw(str(data["password"]))
+                    con.execute("UPDATE users SET salt=?, hash=?, must_change=1 WHERE id=?", (salt, h, uid))
+                audit(con, uname, "تعديل مستخدم", target["username"])
+            return self.send_json({"ok": True})
+
+        if p.startswith("/api/archive/"):
+            if not arch_ok(u):
+                return self.err("ليست لديك صلاحية الأرشيف", 403)
+            S = lambda k, n=200: str(data.get(k) or "").strip()[:n]
+            if p == "/api/archive/upload" and method == "POST":
+                name = S("name")
+                ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+                if ext not in ARCH_SIG:
+                    return self.err("نوع الملف غير مسموح. المسموح: PDF والصور (JPG/PNG/WEBP) وWord وExcel")
+                try:
+                    raw = base64.b64decode(str(data.get("data") or ""), validate=False)
+                except Exception:
+                    return self.err("الملف غير صالح")
+                if not raw:
+                    return self.err("الملف فارغ")
+                if len(raw) > ARCH_MAX:
+                    return self.err("حجم الملف أكبر من 25 ميغابايت؛ صغّر دقة المسح أو قسّمه")
+                if not raw.startswith(ARCH_SIG[ext]):
+                    return self.err("محتوى الملف لا يطابق امتداده")
+                kind = S("kind")
+                if kind not in ARCH_KINDS:
+                    return self.err("نوع الأرشفة غير صحيح")
+                with lock, db() as con:
+                    eid = S("empId", 40)
+                    if kind == "emp" and not con.execute("SELECT 1 FROM records WHERE coll='employees' AND id=?", (eid,)).fetchone():
+                        return self.err("اختر الموظف")
+                    lid = S("letterId", 40)
+                    if lid and not con.execute("SELECT 1 FROM records WHERE coll='letters' AND id=?", (lid,)).fetchone():
+                        lid = ""
+                    rid = uuid.uuid4().hex[:12]
+                    day = S("date", 10) or now()[:10]
+                    year = day[:4] if day[:4].isdigit() else now()[:4]
+                    rel = f"{year}/{rid}.{ext}"
+                    fp = arch_path(rel)
+                    os.makedirs(os.path.dirname(fp), exist_ok=True)
+                    with open(fp, "wb") as f:
+                        f.write(raw)
+                    a = {"id": rid, "kind": kind, "title": S("title") or name, "number": S("number", 60), "date": day, "party": S("party"),
+                         "subject": S("subject", 300), "empId": eid if kind == "emp" else "", "docType": S("docType", 60), "letterId": lid,
+                         "note": S("note", 500), "file": rel, "orig": name[:150], "ext": ext, "size": len(raw),
+                         "createdAt": now(), "createdBy": u["name"] or uname}
+                    if kind == "in":   # رقم تسلسلي لسجل الوارد لكل سنة
+                        mx = 0
+                        for r in con.execute("SELECT data FROM records WHERE coll='archive'"):
+                            v = str(json.loads(r["data"]).get("reg") or "")
+                            try:
+                                if v.endswith("/" + year):
+                                    mx = max(mx, int(v.split("/")[0]))
+                            except ValueError:
+                                pass
+                        a["reg"] = f"{mx + 1}/{year}"
+                    con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("archive", rid, a["empId"] or None, json.dumps(a, ensure_ascii=False), now()))
+                    audit(con, uname, "أرشفة ملف", f"{a['title']} ({kind})")
+                return self.send_json(a)
+            parts2 = p.strip("/").split("/")
+            rid = parts2[2] if len(parts2) == 3 else ""
+            if rid and method in ("PUT", "POST"):
+                with lock, db() as con:
+                    r = con.execute("SELECT data FROM records WHERE coll='archive' AND id=?", (rid,)).fetchone()
+                    if not r:
+                        return self.err("السجل غير موجود", 404)
+                    a = json.loads(r["data"])
+                    for k, n in (("title", 200), ("number", 60), ("date", 10), ("party", 200), ("subject", 300), ("docType", 60), ("note", 500)):
+                        if k in data:
+                            a[k] = S(k, n)
+                    a["updatedAt"] = now()
+                    con.execute("UPDATE records SET data=?, updated=? WHERE coll='archive' AND id=?", (json.dumps(a, ensure_ascii=False), now(), rid))
+                    audit(con, uname, "تعديل بيانات أرشيف", a.get("title", ""))
+                return self.send_json(a)
+            if rid and method == "DELETE":
+                if role != "admin":
+                    return self.err("حذف ملفات الأرشيف من صلاحية مدير الموارد البشرية", 403)
+                with lock, db() as con:
+                    r = con.execute("SELECT data FROM records WHERE coll='archive' AND id=?", (rid,)).fetchone()
+                    if not r:
+                        return self.err("السجل غير موجود", 404)
+                    a = json.loads(r["data"])
+                    fp = arch_path(a.get("file", ""))
+                    if fp and os.path.isfile(fp):   # لا يُحذف نهائياً: يُنقل إلى _deleted ليمكن استرجاعه يدوياً
+                        dd = os.path.join(ARCH_DIR, "_deleted")
+                        os.makedirs(dd, exist_ok=True)
+                        shutil.move(fp, os.path.join(dd, os.path.basename(fp)))
+                    con.execute("DELETE FROM records WHERE coll='archive' AND id=?", (rid,))
+                    audit(con, uname, "حذف من الأرشيف", a.get("title", ""))
+                return self.send_json({"ok": True})
+            return self.err("غير موجود", 404)
+
+        if p == "/api/backup/now":
+            if role != "admin":
+                return self.err("غير مسموح", 403)
+            return self.send_json({"name": do_backup("manual")})
+
+        if p == "/api/demo/clear":
+            if role != "admin":
+                return self.err("غير مسموح", 403)
+            with db() as con:
+                rows = con.execute("SELECT coll,id,data FROM records").fetchall()
+                n = 0
+                for r in rows:
+                    if json.loads(r["data"]).get("demo"):
+                        con.execute("DELETE FROM records WHERE coll=? AND id=?", (r["coll"], r["id"]))
+                        n += 1
+                con.execute("DELETE FROM users WHERE role!='admin' AND emp_id IS NOT NULL AND emp_id NOT IN (SELECT id FROM records WHERE coll='employees')")
+                audit(con, uname, "حذف البيانات التجريبية", str(n))
+            return self.send_json({"deleted": n})
+
+        # العمليات العامة على المجموعات:  /api/c/<coll>[/<id>]   و  /api/bulk/<coll>
+        parts = p.strip("/").split("/")
+        if len(parts) >= 3 and parts[0] == "api" and parts[1] in ("c", "bulk"):
+            coll = parts[2]
+            if coll not in WRITE or role not in WRITE[coll]:
+                return self.err("ليست لديك صلاحية لهذه العملية", 403)
+            perms = user_perms(u)
+            emp_limited = None  # حقول محددة فقط لموظف ليس لديه صلاحية «الموظفين»
+            if role == "hr":
+                need = COLL_PERM.get(coll)
+                if coll == "employees" and "employees" not in perms:
+                    emp_limited = set().union(*[EMP_FIELDS_BY_PERM.get(x, set()) for x in perms])
+                    if not emp_limited or method == "DELETE":
+                        return self.err("ليست لديك صلاحية على بيانات الموظفين", 403)
+                elif need and need not in perms:
+                    # موظف البصمة يسجّل (أو يلغي) الساعة الزمنية الناتجة عن قرار استفسار التأخر فقط
+                    inq_leave = coll == "leaves" and "attendance" in perms and method != "DELETE" and all(
+                        isinstance(x, dict) and x.get("fromInquiry") and x.get("type") == "hourly"
+                        for x in (data.get("items", []) if parts[1] == "bulk" else [data]))
+                    if not inq_leave:
+                        return self.err("هذا القسم ليس ضمن صلاحياتك", 403)
+            items = data.get("items", []) if parts[1] == "bulk" else [data]
+            if not isinstance(items, list):
+                return self.err("بيانات غير صالحة")
+            rid = parts[3] if len(parts) > 3 else None
+            with lock, db() as con:
+                if method == "DELETE":
+                    old = con.execute("SELECT * FROM records WHERE coll=? AND id=?", (coll, rid)).fetchone()
+                    if not old:
+                        return self.err("السجل غير موجود", 404)
+                    od = json.loads(old["data"])
+                    if role in SELF_ROLES:
+                        return self.err("لسحب الطلب استخدم «سحب الطلب»", 403)
+                    if coll == "leaves" and role != "admin":
+                        return self.err("حذف سجلات الإجازات من صلاحية مدير الموارد البشرية (استخدم الإلغاء بدلاً منه)", 403)
+                    con.execute("DELETE FROM records WHERE coll=? AND id=?", (coll, rid))
+                    audit(con, uname, f"حذف من {coll}", od.get("name") or od.get("type") or rid)
+                    return self.send_json({"ok": True})
+                saved = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    if coll == "settings":
+                        it["id"] = "main"
+                    if role == "hr" and coll == "leaves" and "leaves" not in perms:
+                        _o = con.execute("SELECT data FROM records WHERE coll='leaves' AND id=?", (str(it.get("id") or rid or ""),)).fetchone()
+                        if _o and not (json.loads(_o["data"]).get("fromInquiry") and json.loads(_o["data"]).get("type") == "hourly"):
+                            return self.err("هذا القسم ليس ضمن صلاحياتك", 403)
+                    it["id"] = str(it.get("id") or (rid if parts[1] == "c" else None) or uuid.uuid4().hex[:12])
+                    old = con.execute("SELECT data FROM records WHERE coll=? AND id=?", (coll, it["id"])).fetchone()
+                    od = json.loads(old["data"]) if old else None
+                    if emp_limited is not None:
+                        if not od:
+                            return self.err("إضافة موظف جديد من صلاحية موظف الذاتية", 403)
+                        it = {**od, **{k: v for k, v in it.items() if k in emp_limited}}
+                    if coll == "attendance" and role in SELF_ROLES:
+                        # الموظف يجيب فقط عن استفسار بصمة الانصراف الموجّه إليه وهو مفتوح
+                        kinds = {"inquiry": ("present", "absent"), "inquiryIn": ("justified", "personal")}
+                        fld = next((f for f in kinds if od and ((od.get(f) or {}).get("status") == "open")
+                                    and (it.get(f) or {}).get("answer")), None)
+                        if not od or od.get("empId") != u["emp_id"] or not fld:
+                            return self.err("لا يوجد استفسار مفتوح لك على هذا اليوم", 403)
+                        a = it[fld]
+                        if a.get("answerKind") not in kinds[fld] or not str(a.get("answer", "")).strip():
+                            return self.err("اختر الجواب واكتب الأسباب")
+                        q = {**od[fld], "answerKind": a["answerKind"], "answer": str(a["answer"])[:1000], "answeredAt": now(),
+                             "answeredBy": u["name"] or uname, "status": "answered"}
+                        it = {**od, fld: q}
+                    if coll == "leaves" and od and role not in SELF_ROLES:
+                        if od.get("status") == "cancelled" and it.get("status") != "cancelled":
+                            return self.err("هذا الطلب سحبه الموظف أو أُلغي؛ حدّث الصفحة قبل المتابعة", 409)
+                        if it.get("updatedAt") and od.get("updatedAt") and it["updatedAt"] != od["updatedAt"]:
+                            return self.err("عدّل مستخدم آخر هذا الطلب قبل قليل؛ حدّث الصفحة ثم أعد المحاولة", 409)
+                    if coll == "leaves":
+                        if role in SELF_ROLES:  # الموظف يقدّم لنفسه فقط، ويسحب طلبه المعلّق
+                            if od:
+                                if od.get("empId") != u["emp_id"] or od.get("status") != "pending_paper" or it.get("status") != "cancelled":
+                                    return self.err("لا يمكن تعديل هذا الطلب", 403)
+                                it = {**od, "status": "cancelled", "history": it.get("history", od.get("history", []))}
+                            else:
+                                if it.get("type") in HR_ONLY_LEAVES:
+                                    return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات", 403)
+                                it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
+                                it.update({"empId": u["emp_id"], "status": "pending_paper", "byHR": False})
+                        if it.get("status") == "approved" and (not od or od.get("status") != "approved") \
+                                and it.get("type") != "sick" and not it.get("paper") and not it.get("archived"):
+                            return self.err("لا تُعتمد الإجازة قبل تسجيل الاستمارة الوزارية الموقّعة من المسؤول المباشر والمدير")
+                        year = (it.get("from") or now())[:4]
+                        if not it.get("ref"):
+                            it["ref"] = f"{year}-{next_seq(con, 'ref', year, '-'):04d}"
+                        if it.pop("wantOrder", False) and it.get("status") == "approved" and not it.get("orderNo"):
+                            oy = now()[:4]
+                            it["orderNo"] = f"{next_seq(con, 'orderNo', oy, '/')}/{oy}"
+                            it["orderDate"] = now()[:10]
+                    if coll == "letters":
+                        if not od or not it.get("number"):
+                            ly = str(it.get("date") or now())[:4]
+                            mx = 0
+                            for r in con.execute("SELECT data FROM records WHERE coll='letters'"):
+                                v = str(json.loads(r["data"]).get("number") or "")
+                                try:
+                                    if v.endswith("/" + ly):
+                                        mx = max(mx, int(v.split("/")[0]))
+                                except ValueError:
+                                    pass
+                            it["number"] = f"{mx + 1}/{ly}"
+                        else:
+                            it["number"] = od.get("number") or it["number"]   # الرقم لا يتغير بالتعديل
+                    if not od:
+                        it["createdAt"] = now()
+                        it["createdBy"] = u["name"] or uname
+                    it["updatedAt"] = now()
+                    con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)",
+                                (coll, it["id"], it.get("empId") if coll != "employees" else it["id"],
+                                 json.dumps(it, ensure_ascii=False), now()))
+                    saved.append(it)
+                label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
+                         "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
+                         "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",
+                         "letters": "الكتب الرسمية", "parties": "جهات المخاطبة"}[coll]
+                audit(con, uname, ("حفظ جماعي في " if parts[1] == "bulk" else "حفظ في ") + label,
+                      ", ".join(str(s.get("name") or s.get("type") or s.get("date") or "") for s in saved[:5]))
+            return self.send_json(saved if parts[1] == "bulk" else saved[0])
+
+        return self.err("غير موجود", 404)
+
+
+def main():
+    init_db()
+    threading.Thread(target=backup_loop, daemon=True).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
+    print("=" * 60)
+    print(" نظام إدارة الموارد البشرية - مركز الإمام الحسين (ع)")
+    print(f" يعمل الآن على:  http://localhost:{PORT}")
+    print(" المستخدم الافتراضي: admin   كلمة المرور: admin123 (غيّرها فوراً)")
+    print(" مفتاح المزامنة مع نظام إدارة المرضى: انظر الملف data/sync-key.txt (أو الإعدادات)")
+    sync_key()
+    print(f" ملف البيانات: {DB_PATH}")
+    print(" لإيقاف الخادم اضغط Ctrl+C")
+    print("=" * 60)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--reset-admin":
+        # استرجاع الدخول: يعيد كلمة مرور المدير (أو المستخدم المذكور) إلى admin123 ويُجبر على تغييرها
+        init_db()
+        un = sys.argv[2] if len(sys.argv) > 2 else "admin"
+        salt, h = hash_pw("admin123")
+        with db() as con:
+            n = con.execute("UPDATE users SET salt=?, hash=?, must_change=1, active=1 WHERE username=?", (salt, h, un)).rowcount
+        print(f"ملف البيانات: {DB_PATH}")
+        print(f"تمت إعادة كلمة مرور «{un}» إلى admin123 (سيُطلب تغييرها عند الدخول)." if n else f"لا يوجد مستخدم باسم «{un}».")
+    elif len(sys.argv) > 1 and sys.argv[1] == "backup":
+        init_db(); print(do_backup("manual"))
+    else:
+        main()

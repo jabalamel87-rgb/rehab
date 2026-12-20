@@ -4,11 +4,30 @@ import * as F from "./vendor/firebase.js";
 import * as E from "./engine.js";
 
 const db = E.db;
-const leaseRef = F.doc(db, "meta", "lease"), cinRef = F.doc(db, "meta", "cin");
-const LEASE = 150000, CIN_EVERY = 10 * 60000, SESS_MIN = 30;
+const leaseRef = F.doc(db, "meta", "lease");
+const LEASE = 150000, DAY = 86400000, SESS_DAYS = 180, ACTIVE = 30 * 60000;
 const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 56]).join("");
-let leader = false, unsubs = [], timers = [], dispKey = null, lastDisp = "", cin = null, pubT = null;
-const sess = new Map(), lastP = new Map(), busy = new Set();
+let leader = false, unsubs = [], timers = [], dispKey = null, lastDisp = "", pubT = null;
+const sess = new Map(), lastP = new Map(), busy = new Set(), seen = new Map();   // seen: آخر مرة فتح فيها المريض بوابته
+
+// المسافة بالأمتار بين نقطتين
+function dist(a, b) {
+  const R = 6371000, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+// هل الهاتف داخل نطاق المركز؟ يُرجع نص الخطأ أو "" إن كان داخل النطاق
+async function geoWhy(b) {
+  let g = ""; try { g = await E.run(B => B.geo_get()); } catch (e) { }
+  if (!g) return "لم يحدّد المركز موقعه بعد لتسجيل الحضور الذاتي. راجع الاستقبال.";
+  g = JSON.parse(g);
+  let p = null; try { p = JSON.parse(b || "{}").geo; } catch (e) { }
+  if (!p || typeof p.lat !== "number" || typeof p.lng !== "number") return "اسمح للبوابة بمعرفة موقع هاتفك لتسجيل حضورك.";
+  const acc = Math.max(0, +p.acc || 0);
+  if (acc > 500) return "موقع هاتفك غير دقيق الآن. شغّل «الموقع الدقيق» في الهاتف ثم أعد المحاولة.";
+  if (dist(g, p) > g.r + Math.min(acc, 100)) return "يبدو أنك خارج المركز. سجّل حضورك عند وصولك إلى المركز.";
+  return "";
+}
 
 async function tryLease() {
   const me = E.auth.currentUser && E.auth.currentUser.uid;
@@ -27,27 +46,16 @@ function setLeader(on) {
   if (on === leader) return;
   leader = on;
   if (!on) { unsubs.forEach(u => u()); unsubs = []; timers.forEach(clearInterval); timers = []; return; }
-  unsubs.push(F.onSnapshot(cinRef, s => { cin = s.exists() ? s.data() : null; }));
   unsubs.push(F.onSnapshot(F.collection(db, "psess"), s => { sess.clear(); s.docs.forEach(d => sess.set(d.id, d.data())); }));
   unsubs.push(F.onSnapshot(F.collection(db, "inbox"), s => s.docs.forEach(d => { const x = d.data(); if (!x.res && !busy.has(d.id)) { busy.add(d.id); handle(d.ref, x).finally(() => busy.delete(d.id)); } })));
-  timers.push(setInterval(publish, 20000), setInterval(rotateCin, 60000), setInterval(cleanup, 5 * 60000));
-  rotateCin().then(publish);
-}
-
-async function rotateCin() {
-  if (!leader) return;
-  const now = Date.now();
-  if (cin && now - cin.at < CIN_EVERY) return;
-  const cur = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-  cin = { cur, prev: cin ? cin.cur : "", at: now };
-  await F.setDoc(cinRef, cin).catch(() => {});
+  timers.push(setInterval(publish, 20000), setInterval(cleanup, 5 * 60000));
+  publish();
 }
 
 async function publish() {
   if (!leader) return;
   try {
     const r = JSON.parse(await E.run(B => B.display_pub()));
-    r.data.cin = cin ? cin.cur : "";
     const { time, ...cmp } = r.data, s = JSON.stringify(cmp);
     if (r.key !== dispKey || s !== lastDisp) {
       await F.setDoc(F.doc(db, "pub", "d_" + r.key), { d: JSON.stringify(r.data), at: Date.now() });
@@ -55,7 +63,8 @@ async function publish() {
       dispKey = r.key; lastDisp = s;
     }
   } catch (e) { console.warn("display", e); }
-  for (const tok of [...sess.keys()]) await pubPortal(tok).catch(e => console.warn("portal", e));
+  const now = Date.now();
+  for (const tok of [...sess.keys()]) if (now - (seen.get(tok) || 0) < ACTIVE) await pubPortal(tok).catch(e => console.warn("portal", e));
 }
 
 async function pubPortal(tok, force) {
@@ -70,7 +79,7 @@ async function pubPortal(tok, force) {
 }
 
 async function endSess(tok) {
-  sess.delete(tok); lastP.delete(tok);
+  sess.delete(tok); lastP.delete(tok); seen.delete(tok);
   await F.deleteDoc(F.doc(db, "psess", tok)).catch(() => {});
   await F.deleteDoc(F.doc(db, "pub", "p_" + tok)).catch(() => {});
 }
@@ -82,9 +91,9 @@ async function handle(ref, d) {
     if (d.t === "login") {
       const r = JSON.parse(await E.run(B => B.portal_login(String(d.phone || "").slice(0, 30), String(d.key || "").slice(0, 120))));
       if (r.status === 200) {
-        const tok = rand(28), exp = Date.now() + SESS_MIN * 60000;
+        const tok = rand(28), exp = Date.now() + SESS_DAYS * DAY;
         await F.setDoc(F.doc(db, "psess", tok), { pid: r.pid, exp });
-        sess.set(tok, { pid: r.pid, exp });
+        sess.set(tok, { pid: r.pid, exp }); seen.set(tok, Date.now());
         await pubPortal(tok, true);
         res = { status: 200, tok, exp };
       } else res = { status: r.status, error: r.error };
@@ -93,12 +102,20 @@ async function handle(ref, d) {
       if (!s && d.tok) { const g = await F.getDoc(F.doc(db, "psess", String(d.tok))); if (g.exists()) { s = g.data(); sess.set(d.tok, s); } }
       if (!s || s.exp < Date.now()) res = { status: 401, error: "انتهت الجلسة. سجّل الدخول من جديد." };
       else if (d.t === "logout") { await endSess(d.tok); res = { status: 200 }; }
+      else if (d.t === "hello") {
+        // فتح المريض بوابته: تُجدَّد مدة حفظ الهاتف (مرة يوميًا على الأكثر) وتُنشر بياناته فورًا
+        seen.set(d.tok, Date.now());
+        if (s.exp < Date.now() + (SESS_DAYS - 1) * DAY) { s = { pid: s.pid, exp: Date.now() + SESS_DAYS * DAY }; await F.setDoc(F.doc(db, "psess", d.tok), s); sess.set(d.tok, s); }
+        await pubPortal(d.tok, true);
+        res = { status: 200, exp: s.exp };
+      }
       else if (!ACTS[d.p]) res = { status: 404, error: "غير موجود" };
       else {
-        const ok = d.p === "checkin" && cin && d.cin && (d.cin === cin.cur || d.cin === cin.prev);
-        if (d.p === "checkin" && !ok) res = { status: 400, error: "لتسجيل حضورك امسح رمز QR المعروض الآن على شاشة المركز." };
+        seen.set(d.tok, Date.now());
+        const why = d.p === "checkin" ? await geoWhy(d.b) : "", ok = d.p === "checkin" && !why;
+        if (d.p === "checkin" && why) res = { status: 400, error: why };
         else {
-          const r = JSON.parse(await E.run(B => B.portal_act(s.pid, ACTS[d.p], String(d.b || "{}").slice(0, 4000), !!ok)));
+          const r = JSON.parse(await E.run(B => B.portal_act(s.pid, ACTS[d.p], d.p === "checkin" ? "{}" : String(d.b || "{}").slice(0, 4000), !!ok)));
           let body = {}; try { body = JSON.parse(r.body || "{}"); } catch (e) { }
           res = r.status === 200 ? { status: 200 } : { status: r.status, error: body.error || "تعذر تنفيذ الطلب." };
           await pubPortal(d.tok, true);
@@ -117,6 +134,8 @@ async function cleanup() {
   const pr = await F.getDocs(F.collection(db, "pair")).catch(() => null);
   if (pr) for (const d of pr.docs) if (now - (d.data().at || 0) > 20 * 60000) await F.deleteDoc(d.ref).catch(() => {});
   for (const [tok, s] of sess) if (s.exp < now) await endSess(tok);
+  // بيانات المريض المنشورة تُحذف بعد 30 دقيقة من إغلاق بوابته، وتُنشر من جديد عند فتحها
+  for (const tok of [...lastP.keys()]) if (now - (seen.get(tok) || 0) > ACTIVE) { lastP.delete(tok); await F.deleteDoc(F.doc(db, "pub", "p_" + tok)).catch(() => {}); }
 }
 
 export function start() {

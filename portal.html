@@ -70,10 +70,11 @@ function bindRate(){
     if(!D.stars){er.textContent="اختر عدد النجوم للتقييم العام.";return}
     try{await J("POST","/api/portal/rate",{id,stars:D.stars,q:{respect:D.respect,explain:D.explain,punctual:D.punctual},comment:D.comment||""});delete RD[id];if(document.activeElement)document.activeElement.blur();load()}catch(e){er.textContent=e.message}});
 }
-let timer=null;
+let timer=null,RETRY=null,CINERR="";
 function login(msg){
   clearInterval(timer);$("pwho").style.display="none";PV="";
   $("app").innerHTML=`<div class="card"><div class="big">تسجيل الدخول</div><div class="m">أدخل رقم الهاتف المسجل في المركز، والاسم الكامل أو رقم الملف.</div>
+<div class="m">مرة واحدة فقط: يبقى هاتفك محفوظًا، وعند فتح البوابة في المركز يُسجَّل حضورك تلقائيًا (بعد السماح بمعرفة الموقع).</div>
   <label>رقم الهاتف</label><input id="ph" type="tel" inputmode="tel" dir="ltr" autocomplete="tel"><label>الاسم الكامل أو رقم الملف</label><input id="ky" autocomplete="off">
   <button id="go">دخول</button><div class="err" id="er">${esc(msg||"")}</div></div>`;
   const go=async()=>{try{await J("POST","/api/portal/login",{phone:$("ph").value,key:$("ky").value});load()}catch(e){$("er").textContent=e.message}};
@@ -90,7 +91,7 @@ async function load(){
     else if(t.status==="done")st='<span class="pill ok">انتهت جلسة اليوم ✅</span><div>نتمنى لك الشفاء العاجل.</div>';
     else st=t.scheduled?'<span class="pill wt">لديك جلسة اليوم</span><div>'+(t.cin?"اضغط الزر أدناه لتسجيل حضورك واستلام رمز الدور.":"توجه إلى الاستقبال لتسجيل حضورك واستلام رمز الدور.")+'</div>':'<span class="pill">لا توجد جلسة لك اليوم</span>';
     const stl={done:"✅ منجزة",att:"حضرت",absent:"❌ لم تحضر",pending:"⏳",closed:"🚫 عطلة (لا تُحتسب)"};
-    const cinH=t.cin?`<div style="margin-top:10px"><button id="cinb" style="width:100%;font-size:1.15rem;padding:16px">✅ سجّل حضوري الآن</button><div class="m" style="margin-top:6px">بضغطك تؤكد وجودك داخل المركز. يظهر لك رمزك ودورك فورًا.</div><div class="err" id="cine"></div></div>`:(t.work&&t.status==="none"&&t.cinWhy?`<div class="m" style="margin-top:8px;color:var(--dg)">${esc(t.cinWhy)}</div>`:"");
+    const cinH=t.cin?`<div style="margin-top:10px"><button id="cinb" style="width:100%;font-size:1.15rem;padding:16px">✅ سجّل حضوري الآن</button><div class="m" style="margin-top:6px">بضغطك تؤكد وجودك داخل المركز. يظهر لك رمزك ودورك فورًا.</div><div class="err" id="cine">${esc(CINERR)}</div></div>`:(t.work&&t.status==="none"&&t.cinWhy?`<div class="m" style="margin-top:8px;color:var(--dg)">${esc(t.cinWhy)}</div>`:"");
     const todayH=`<div class="card"><div class="big">اليوم</div>${st}${cinH}${t.qr&&t.status!=="done"?`<div style="text-align:center;margin-top:10px"><div id="qr"></div><div class="m">رمز الحضور: <b dir="ltr">${esc(t.code)}</b> — أبرزه للمعالج</div></div>`:""}</div>`;
     const planH=`<div class="card"><div class="big">خطتك العلاجية</div><div class="row"><span>الوحدة</span>${uChip(d.unit)}</div><div class="row"><span>المعالج</span><b>${esc(d.therapist||"—")}</b></div><div class="row"><span>الجلسات أسبوعيًا</span><b>${esc(d.weekly||"—")}</b></div>${d.exam_due?`<div class="row"><span>موعد الفحص الدوري</span><b>${fd(d.exam_due)}</b></div>`:""}</div>`;
     const rateH=devBlock(d)+rateBlock(d),progH=progBlock(d),nr=(d.rate||[]).length+(d.devask||[]).length;
@@ -104,17 +105,21 @@ async function load(){
     if(CIN&&!CINDONE0){CINDONE0=1;PV="today"}
     if(PV&&!C.some(c=>c[0]===PV))PV="";
     $("pwho").style.display="flex";$("pnm").textContent=d.name;$("prl").textContent="مريض — ملف رقم "+d.fileNo;$("lo").innerHTML=svg("out",22);$("sub").textContent="بوابة المريض";
-    $("app").innerHTML=(PV?"":`<h2 class="tti">لوحة تحكم المريض</h2>${t.cin?`<div class="card" style="border:2px solid var(--pr)"><div class="big">حان وقت حضورك</div>${cinH}</div>`:""}<div class="hubg">${C.map((c,i)=>`<button class="hc${i===0?" big":""}" data-pv="${c[0]}"><span class="ci">${svg(c[1],i===0?34:26)}${c[6]?`<i>${c[6]}</i>`:""}</span><span class="tx"><small>${c[3]}</small><b>${c[2]}</b>${c[4]?`<em>${esc(c[4])}</em>`:""}</span>${i===0?`<span class="bz">${svg("bolt",34)}</span>`:""}</button>`).join("")}</div><div class="m" style="margin-top:14px">لحمايتك تنتهي الجلسة تلقائيًا بعد 30 دقيقة.</div>`)
+    $("app").innerHTML=(PV?"":`<h2 class="tti">لوحة تحكم المريض</h2>${t.cin?`<div class="card" style="border:2px solid var(--pr)"><div class="big">حان وقت حضورك</div>${cinH}</div>`:""}<div class="hubg">${C.map((c,i)=>`<button class="hc${i===0?" big":""}" data-pv="${c[0]}"><span class="ci">${svg(c[1],i===0?34:26)}${c[6]?`<i>${c[6]}</i>`:""}</span><span class="tx"><small>${c[3]}</small><b>${c[2]}</b>${c[4]?`<em>${esc(c[4])}</em>`:""}</span>${i===0?`<span class="bz">${svg("bolt",34)}</span>`:""}</button>`).join("")}</div><div class="m" style="margin-top:14px">هاتفك محفوظ، فلا حاجة لإدخال بياناتك في كل زيارة. إن فقدت هاتفك أبلغ الاستقبال.</div>`)
       +(PV?`<button class="bk" data-pb>→ لوحة التحكم</button>`+C.find(c=>c[0]===PV)[5]:"");
     bindRate();
-    const cb=$("cinb");if(cb){const run=async()=>{cb.disabled=true;try{await J("POST","/api/portal/checkin");load()}catch(e){cb.disabled=false;const x=$("cine");if(x)x.textContent=e.message}};cb.onclick=run;if(CIN&&!CINDONE){CINDONE=1;run()}}
+    const cb=$("cinb");if(cb){const run=async()=>{cb.disabled=true;CINERR="";try{await J("POST","/api/portal/checkin");PV="today";load()}catch(e){cb.disabled=false;CINERR=e.message;const x=$("cine");if(x)x.textContent=e.message}};cb.onclick=run;if(!CINDONE){CINDONE=1;run()}}
     if(t.qr&&t.status!=="done")try{drawQR($("qr"),t.qr,220)}catch(e){}
     clearInterval(timer);timer=setInterval(load,10000);setTimeout(pwaAsk,2500);
-  }catch(e){login(e.status===401&&timer?"انتهت الجلسة. سجّل الدخول من جديد.":"")}
+  }catch(e){
+    if(e.status&&e.status!==401&&e.status!==429){clearTimeout(RETRY);RETRY=setTimeout(load,15000);if(!timer)$("app").innerHTML=`<div class="card"><div class="err">${esc(e.message)}</div><button onclick="load()">إعادة المحاولة</button></div>`;return}
+    login(e.status===401&&timer?"انتهت الجلسة. سجّل الدخول من جديد.":"")}
 }
 $("lo").onclick=async()=>{try{await J("POST","/api/portal/logout")}catch(e){}login()};
 document.addEventListener("click",e=>{const c=e.target.closest("[data-pv]"),b=e.target.closest("[data-pb]");if(c){PV=c.dataset.pv;load();window.scrollTo(0,0)}else if(b){PV="";load();window.scrollTo(0,0)}});
-J("GET","/api/portal/me").then(load).catch(()=>login());
+load();
+/* عند الرجوع إلى البوابة (فتح الاختصار) تتحدث فورًا وتحاول تسجيل الحضور مرة أخرى */
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&timer){CINDONE=0;load()}});
 /* تثبيت النظام على الشاشة الرئيسية */
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 let BIP=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();BIP=e;pwaAsk()});

@@ -19,7 +19,7 @@ def _load_server(src):
     os.environ["RC_DB"] = DB_PATH
     src = src.replace('c.execute("pragma journal_mode=wal")', 'c.execute("pragma journal_mode=delete")')
     src = src.replace("تسجيل الحضور الذاتي متاح من داخل المركز فقط (شبكة الواي فاي الخاصة بالمركز).",
-                      "لتسجيل حضورك امسح رمز QR المعروض على شاشة المركز.")
+                      "لتسجيل حضورك يجب أن تكون داخل المركز وأن تسمح للبوابة بمعرفة موقع هاتفك.")
     m = types.ModuleType("server"); m.__file__ = "/app/server.py"
     sys.modules["server"] = m
     exec(compile(src, "server.py", "exec"), m.__dict__)
@@ -195,6 +195,8 @@ def call(method, path, body, uid):
                 c = _c(); c.execute("update users set must=0 where id=?", (u["id"],)); S.audit(c, u, "password", u["id"]); S.H.out(h, 200, {})
         elif path == "/api/_login":
             _login_check(h)
+        elif path == "/api/_geo":
+            _geo(h, method, raw)
         else:
             h.handle_any(method)
     finally:
@@ -265,6 +267,27 @@ def export_db():
 
 
 # ------------------------------------------------------------ شاشة العرض وبوابة المريض (ينشرها جهاز موظف مفتوح)
+def geo_get():
+    """موقع المركز ونطاقه (للتحقق من الحضور الذاتي) أو نص فارغ إن لم يُحدَّد."""
+    g = S.getdoc(_c(), "settings", "geo")
+    return json.dumps(g) if g else ""
+
+
+def _geo(h, method, raw):
+    u = h.auth()
+    if not u: return S.H.err(h, 401, "يلزم تسجيل الدخول.")
+    c = _c()
+    if method == "POST":
+        if u["role"] != "مدير": return S.H.err(h, 403, "للمدير فقط.")
+        try:
+            b = json.loads(raw or b"{}"); g = {"lat": float(b["lat"]), "lng": float(b["lng"]), "r": int(b.get("r") or 150), "at": S.ms()}
+            assert -90 <= g["lat"] <= 90 and -180 <= g["lng"] <= 180 and 50 <= g["r"] <= 1000
+        except Exception: return S.H.err(h, 400, "موقع غير صحيح. النطاق بين 50 و1000 متر.")
+        c.execute("insert or replace into docs values('settings','geo',?)", (json.dumps(g),))
+        S.audit(c, u, "geo_set", "", "%.5f, %.5f — %d م" % (g["lat"], g["lng"], g["r"]))
+    S.H.out(h, 200, S.getdoc(c, "settings", "geo") or {})
+
+
 def display_pub():
     import secrets
     c = _c(); st = S.getdoc(c, "settings", "display") or {}

@@ -27,6 +27,12 @@ const J = async (m, u, b) => {
     await F.updateDoc(hit.ref, { key: st.key, unit: String((b || {}).unit || "").slice(0, 80), rotate: Math.max(5, Math.min(120, +((b || {}).rotate) || 10)) });
     return { ok: true };
   }
+  if (u === "/api/pdevices" && m === "POST") {
+    if (!ME || ME.role !== "مدير") { const e = new Error("للمدير فقط."); e.status = 403; throw e; }
+    const pid = String((b || {}).pid || ""), qs = await F.getDocs(F.query(F.collection(E.db, "psess"), F.where("pid", "==", pid)));
+    for (const d of qs.docs) { await F.deleteDoc(d.ref); await F.deleteDoc(F.doc(E.db, "pub", "p_" + d.id)).catch(() => { }); }
+    return { n: qs.size };
+  }
   if (u === "/api/logout" && m === "POST") { await E.signOutAll(); localStorage.removeItem(EXPK); return {}; }
   let before = null;
   if (u.startsWith("/api/users/") && (m === "DELETE" || m === "PATCH")) before = E.users().find(x => x.id === u.split("/").pop());

@@ -60,6 +60,31 @@ const SICK_OPEN = ["referred", "awaiting_report"];
 const DEGREES = [["prep", "دون الإعدادية"], ["secondary", "إعدادية"], ["diploma", "دبلوم"], ["bachelor", "بكالوريوس"], ["master", "ماجستير"], ["phd", "دكتوراه"]];
 const tn = l => TYPES[l.type]?.n || l.type;
 const stPill = s => pill(...(ST[s] || [s, ""]));
+/* موافقة المسؤول المباشر */
+const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
+const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
+  return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
+const supMine = l => l.status === "pending_paper" && l.sup?.status === "pending" && l.empId !== S.me.empId && (l.sup.empId ? l.sup.empId === S.me.empId : S.me.role === "manager");
+function supCard() {
+  const L = S.d.leaves.filter(supMine).sort((a, c) => a.from.localeCompare(c.from));
+  setTimeout(() => $$("[data-sup]").forEach(b => b.onclick = ev => { ev.stopPropagation(); supDecide(b.dataset.sup); }));
+  if (!L.length) return "";
+  return `<div class="card" style="border:2px solid var(--warn)"><h3>طلبات إجازة بانتظار موافقتك <span class="pill warn">${L.length}</span></h3>${table(["الموظف", "النوع", "الفترة", "المدة", ""], L.map(l => `<tr><td>${person(emp(l.empId), "رقم الطلب " + (l.ref || ""))}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}${l.to && l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td><td><b>${dur(l)}</b></td><td><button class="btn sm" data-sup="${l.id}">مراجعة</button></td></tr>`))}</div>`;
+}
+function supDecide(id) {
+  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {};
+  modal({ title: `طلب إجازة ${esc(tn(l))} — ${esc(e.name)}`, size: "sm",
+    body: `<p>${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}</p><p><b>الفترة:</b> ${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + dur(l)}</p>${l.sub ? `<p><b>البديل:</b> ${esc(l.sub)}</p>` : ""}${l.reason && !["sick", "longsick", "maternity", "childcare", "iddah"].includes(l.type) ? `<p><b>السبب:</b> ${esc(l.reason)}</p>` : ""}
+      <label class="small"><b>ملاحظة</b> (إلزامية عند الرفض)</label><textarea name="note"></textarea>
+      <div class="toolbar" style="margin:12px 0 0"><button class="btn ok" data-d="1">موافقة</button><button class="btn bad" data-d="0">رفض</button></div>`,
+    onMount: bg => $$("[data-d]", bg).forEach(b => b.onclick = guard(async () => {
+      const ok = b.dataset.d === "1", note = $('[name="note"]', bg).value.trim();
+      if (!ok && !note) throw new Error("اكتب سبب الرفض");
+      b.disabled = true;
+      try { await api("POST", "/api/leave/sup", { id, ok, note }); } finally { b.disabled = false; }
+      bg.closest(".modal-bg").remove(); await load(); render(); toast(ok ? "تمت الموافقة، وأُرسل الطلب إلى الموارد البشرية" : "تم رفض الطلب");
+    })) });
+}
 const isF = e => e?.gender === "أنثى";
 const arDig = s => String(s ?? "").replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[d]);
 
@@ -266,7 +291,7 @@ function leaveTable(L, showEmp = true) {
     return `<tr>${showEmp ? `<td>${person(e, (l.ref ? "رقم الطلب " + l.ref + " · " : "") + deptName(e?.deptId))}</td>` : ""}
       <td>${pill(tn(l), "info")}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}${!showEmp && l.ref ? `<div class="small muted">${l.ref}</div>` : ""}</td>
       <td>${fmt(l.from)}${l.type === "hourly" ? (l.time ? ` <span class="small muted">${l.time}</span>` : "") : l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td>
-      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}</td>
+      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}${l.status === "pending_paper" && l.sup ? `<div style="margin-top:3px">${supPill(l)}</div>` : ""}</td>
       <td>${l.orderNo ? `<span class="small">${esc(l.orderNo)}<br>${fmt(l.orderDate)}</span>` : l.status === "approved" ? `<span class="small muted">غير مطلوب</span>` : "—"}</td>
       <td><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn sm sec" data-lv="${l.id}">تفاصيل</button>${l.orderNo ? `<button class="btn sm acc" data-lvprint="${l.id}">طباعة الأمر</button>` : ""}</div></td></tr>`;
   }), "لا توجد إجازات");
@@ -347,7 +372,7 @@ function editLeave(pre = {}) {
       const s = await saveLeave(l); render();
       if (!direct) { const b = balances(emp(s.empId)); modal({ title: "تم تسجيل الطلب ✔", size: "sm",
         body: `<div style="text-align:center;margin:6px 0 14px"><div class="muted">رقم الطلب في النظام</div><div style="font-size:34px;font-weight:800;color:var(--pri);letter-spacing:2px">${esc(s.ref)}</div></div>
-        <div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة واكتب هذا الرقم في هامشها.<br>2. احصل على توقيع المسؤول المباشر ثم المدير.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
+        <div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة واكتب هذا الرقم في هامشها.<br>2. ${s.sup ? `ينتظر الطلب موافقة مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) في النظام، ` : ""}واحصل على توقيع المسؤول المباشر ثم المدير على الاستمارة.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
         ${["regular", "hourly"].includes(s.type) ? `<div class="lmsg ok">رصيد الاعتيادية بعد هذا الطلب: <b>${b.regular}</b> يوم</div>` : ""}` }); }
       else toast("سُجّلت الإجازة المعتمدة" + (s.orderNo ? " وصدر الأمر " + s.orderNo : ""));
     }
@@ -458,6 +483,7 @@ function showLeave(id) {
       ${row("وقت العودة في نظام المرضى", rt ? `<b>${esc(rt.at.slice(11, 16))}</b> — سجّله ${esc(rt.by || "—")} <span class="small muted">(للمقارنة فقط؛ القرار لموظف الإجازات)</span>` : "")}${row("الراتب", esc(l.pay))}${row("الحالة المرضية", l.sickCase ? `${l.sickCase.path === "referral" ? "إحالة أثناء الدوام" : "حالة مفاجئة"} — ${l.sickCase.dest === "in" ? "داخل المركز" : "خارج المركز"} ${esc(l.sickCase.destName || "")}` : "")}
       ${row("كتاب الجهة الصحية", l.letter ? `${esc(l.letter.inst)} المرقم (${esc(l.letter.no)}) في ${fmt(l.letter.date)}` : "")}
       ${row("تاريخ الولادة/الميلاد", l.birth ? fmt(l.birth) + (l.twins ? " (توأم)" : "") : "")}${row("اللجنة الطبية/الموافقة", esc(l.committee))}${row("التقرير/المستند", esc(l.report))}
+      ${l.sup ? row("موافقة المسؤول المباشر", l.sup.status === "pending" ? `بانتظار موافقة <b>${esc(supName(l.sup))}</b> في النظام` : `${l.sup.status === "approved" ? "✔ وافق" : "✖ رفض"} <b>${esc(l.sup.by || supName(l.sup))}</b> في ${esc((l.sup.at || "").slice(0, 16))}${l.sup.note ? ` — «${esc(l.sup.note)}»` : ""}`) : ""}
       ${row("البديل", esc(l.sub))}${row("العنوان/الهاتف", esc(l.addr))}${row("السبب", esc(l.reason))}${row("السند القانوني", esc(TYPES[l.type]?.law))}
       ${l.type === "regular" && !DEAD.includes(l.status) ? row("رصيد الاعتيادية", `قبل الإجازة: <b>${bA.regular + l.days}</b> — بعدها: <b>${bA.regular}</b> يوم <span class="small muted">(للنقل إلى الاستمارة)</span>`) : ""}
       ${l.type === "hourly" && !DEAD.includes(l.status) ? row("رصيد الزمنية", `المتراكم: <b>${bA.hourlyAcc}</b> من ${P.hoursPerDay} ساعات · رصيد الاعتيادية: <b>${bA.regular}</b> يوم`) : ""}
@@ -550,7 +576,7 @@ function lvPaper(b) {
   const p = S.d.leaves.filter(l => l.status === "pending_paper").sort((a, c) => a.from.localeCompare(c.from));
   b.innerHTML = `<div class="toolbar"><input type="search" id="refQ" placeholder="رقم الطلب المكتوب على الاستمارة (مثال ${today().slice(0, 4)}-0001)" style="flex:1"><button class="btn sec" id="refGo">فتح</button><button class="btn" id="nl">+ تسجيل إجازة / حالة مرضية</button><button class="btn sec" id="nh">🚪 خروج زمني مفتوح</button></div>
   ${(() => { const o = S.d.leaves.filter(l => l.status === "open_hourly"); return o.length ? `<div class="card" style="border-color:var(--acc)"><h3>خروج زمني مفتوح بانتظار الإقفال (${o.length})</h3><div class="tbl-wrap">${table(["الموظف", "التاريخ", "ساعة الخروج", "عودته في نظام المرضى", ""], o.map(l => { const rt = (S.d.syncret || []).find(x => x.leaveId === l.id); return `<tr><td>${person(emp(l.empId), l.ref)}</td><td>${fmt(l.from)}</td><td><b>${esc(l.time || "")}</b></td><td>${rt ? esc(rt.at.slice(11, 16)) : "<span class=muted>لم يعد بعد</span>"}</td><td><button class="btn sm ok" data-lv="${l.id}">فتح / إقفال</button></td></tr>`; }), "")}</div></div>` : ""; })()}
-  <p class="hint">طلبات قُدّمت في النظام وتنتظر تسليم استمارة الوزارة الأصلية موقّعة من المسؤول المباشر والمدير. افتح الطلب وسجّل الموقّعين فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم.</p>
+  <p class="hint">طلبات قُدّمت في النظام وتنتظر تسليم استمارة الوزارة الأصلية موقّعة من المسؤول المباشر والمدير. لا يُعتمد طلب قبل موافقة المسؤول المباشر في النظام (إن كان له حساب). افتح الطلب وسجّل الموقّعين فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم.</p>
   <div class="card" style="padding:0">${leaveTable(p)}</div>`;
   const go = () => { const l = S.d.leaves.find(x => x.ref === $("#refQ").value.trim()); l ? showLeave(l.id) : toast("رقم غير موجود", true); };
   $("#refGo").onclick = go; $("#refQ").onkeydown = e => e.key === "Enter" && go(); $("#nl").onclick = () => editLeave(); $("#nh").onclick = () => openHourly(); bindLeaveRows(b);
@@ -667,10 +693,10 @@ function pgMyLeaves(v) {
 }
 function pgUnitLeaves(v) {
   const me = emp(S.me.empId), dept = me?.deptId;
-  const L = S.d.leaves.filter(l => emp(l.empId)?.deptId === dept && l.empId !== S.me.empId && !DEAD.includes(l.status)).sort((a, c) => c.from.localeCompare(a.from));
+  const L = S.d.leaves.filter(l => (emp(l.empId)?.deptId === dept || l.sup?.empId === S.me.empId) && l.empId !== S.me.empId && !DEAD.includes(l.status)).sort((a, c) => c.from.localeCompare(a.from));
   const tOn = activeEmps().filter(e => e.deptId === dept && leaveOn(e.id, today()));
   v.innerHTML = `<div class="kpis">${kpi("موظفو الوحدة", activeEmps().filter(e => e.deptId === dept).length)}${kpi("المجازون اليوم", tOn.length, "", "var(--info)")}${kpi("بانتظار الأصل الموقّع", L.filter(l => l.status === "pending_paper").length, "", "var(--warn)")}</div>
-  <p class="hint">التأييد يتم بالتوقيع على الاستمارة الوزارية الورقية؛ هذه الصفحة للاطلاع على إجازات ${esc(deptName(dept))} ومتابعة التغطية.</p><div class="card" style="padding:0">${leaveTable(L)}</div>`;
+  ${supCard()}<p class="hint">توافق على طلبات من أنت مسؤولهم المباشر من بطاقة «بانتظار موافقتك»، ثم يوقّعون الاستمارة الوزارية كالمعتاد. هذه الصفحة أيضاً لمتابعة إجازات ${esc(deptName(dept))} والتغطية.</p><div class="card" style="padding:0">${leaveTable(L)}</div>`;
   bindLeaveRows(v);
 }
 // بطاقة الإجازات في ملف الموظف

@@ -408,7 +408,8 @@ function startAll(){
 function render(){
   if(!role||!tab)return;
   $("rnav").style.display=tab==="rec"||tab==="doc"||tab==="the"?"flex":"none";document.body.classList.toggle("hasnav",tab==="rec"||tab==="doc"||tab==="the");
-  const tbs=role==="استقبال"?[]:tabs;   // البانر الأخضر لا يظهر في شاشة الاستقبال نفسها (الشريط السفلي يكفي) ويبقى زر الرجوع في التقارير
+  const tbs=role==="استقبال"||role==="مدير"?[]:tabs;   // المدير يتنقل بالشريط السفلي مثل باقي الأدوار
+  if(role==="مدير")admNav();   // البانر الأخضر لا يظهر في شاشة الاستقبال نفسها (الشريط السفلي يكفي) ويبقى زر الرجوع في التقارير
   $("tabs").style.display=tbs.length<2?"none":"";
   $("tabs").innerHTML=tbs.map(t=>`<button data-t="${t[0]}" class="${t[0]===tab?"on":""}">${t[1]}</button>`).join("");
   try{drawClsb()}catch(e){}
@@ -420,6 +421,19 @@ function render(){
 }
 $("gorep").onclick=()=>{tab="rep";render();window.scrollTo(0,0)};$("repback").onclick=()=>{tab="rec";RP="home";render();window.scrollTo(0,0)};
 $("tabs").onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;render()}};
+/* الشريط السفلي للمدير: 4 أقسام رئيسية + «المزيد» */
+function admNav(){
+  const more=["dct","cls"].includes(tab);
+  const T=[["day","home","اليوم"],["pts","users","المرضى"],["mon","check","الرقابة"],["rep","chart","التقارير"],["more","list","المزيد"]];
+  $("rnav").innerHTML=T.map(([k,ic,l])=>`<button data-an="${k}" class="${(k==="more"?more:tab===k)?"on":""}">${svg(ic,24)}<span>${l}</span></button>`).join("");
+  $("rnav").style.display="flex";document.body.classList.add("hasnav")}
+function admMore(){
+  const I=[["dct","👨‍⚕️ الأطباء وأيام دوامهم"],["cls","🚫 أيام التعطيل"],["#tm","👥 إدارة المستخدمين"],["#mpd","📺 الشاشة وبوابة المريض"],["#mplb","📋 قوائم الخطة العلاجية"],["#mpk","💾 الإعدادات والنسخ الاحتياطي"]];
+  let d=$("moredlg");if(!d){d=document.createElement("dialog");d.id="moredlg";d.style.width="min(420px,94vw)";document.body.appendChild(d);
+    d.onclick=e=>{const b=e.target.closest("[data-mi]");if(e.target===d||e.target.closest("[data-mx]")){d.close();return}if(!b)return;d.close();const k=b.dataset.mi;
+      if(k[0]==="#"){const x=$(k.slice(1));if(x)x.click()}else{tab=k;render();window.scrollTo(0,0)}}}
+  d.innerHTML=`<h3 style="margin-top:0">المزيد</h3>${I.map(([k,l])=>`<button data-mi="${k}" style="display:block;width:100%;text-align:start;margin:6px 0;padding:12px">${l}</button>`).join("")}<div class="act" style="margin-top:10px"><button class="s" data-mx="1">إغلاق</button></div>`;
+  d.showModal()}
 const docOnLeave=(i,d)=>leaves.some(l=>l.doc===i&&l.from<=d&&d<=l.to);
 const docState=(i,d)=>docOnLeave(i,d)?"في إجازة":(((staff[i]||{}).days||[]).includes(new Date(d+"T00:00:00").getDay())?"متواجد":"خارج الدوام");
 function rDLeave(){
@@ -711,7 +725,7 @@ function recNav(){const t=today(),wait=sessArr.filter(s=>s.date===t&&pm[s.pid]&&
   $("rnav").innerHTML=T.map(([k,ic,l,b])=>`<button data-rp="${k}" class="${RP===k?"on":""}">${svg(ic,24)}<span>${l}</span>${b?`<span class="bdg">${b}</span>`:""}</button>`).join("");
   document.querySelectorAll("#s-rec .rp").forEach(p=>p.style.display=p.dataset.rp===RP?"":"none");
   $("rnav").style.display=tab==="rec"?"flex":"none";document.body.classList.toggle("hasnav",tab==="rec")}
-$("rnav").onclick=e=>{const d=e.target.closest("[data-dn]");if(d&&role==="طبيب"){HV.doc=d.dataset.dn;hubShow("doc");if(HV.doc==="map")renderMap();docNav();window.scrollTo(0,0);return}const b=e.target.closest("[data-rp]");if(!b)return;RP=b.dataset.rp;recNav();if(RP==="arch")loadArch();if(RP==="home")calSoon();try{drawClsb()}catch(e){}window.scrollTo(0,0)};
+$("rnav").onclick=e=>{const a=e.target.closest("[data-an]");if(a&&role==="مدير"){if(a.dataset.an==="more")admMore();else{tab=a.dataset.an;render();window.scrollTo(0,0)}return}const d=e.target.closest("[data-dn]");if(d&&role==="طبيب"){HV.doc=d.dataset.dn;hubShow("doc");if(HV.doc==="map")renderMap();docNav();window.scrollTo(0,0);return}const b=e.target.closest("[data-rp]");if(!b)return;RP=b.dataset.rp;recNav();if(RP==="arch")loadArch();if(RP==="home")calSoon();try{drawClsb()}catch(e){}window.scrollTo(0,0)};
 function rRec(){recNav();if(RP==="arch"&&role!=="استقبال")RP="queue";renderRvRec();rQt();const pts=act();
   const t=today(),A=Object.values(atts).filter(a=>a.date===t),S=sessArr.filter(s=>s.date===t);
   $("rs").innerHTML=[["إجمالي المرضى",pts.length],["حضور اليوم",A.length],["جلسات اليوم",S.length],["جارية الآن",A.filter(a=>a.start&&!a.end).length],["منتهية اليوم",A.filter(a=>a.end).length],["إعادة تقييم دوري مستحقة",pts.filter(due).length],["قيد الاستكمال",pts.filter(p=>p.st==="قيد الاستكمال").length],["بانتظار الجدولة",pts.filter(p=>p.st==="بانتظار الجدولة").length]].map(s=>`<div class="stat"><b>${s[1]}</b><span>${s[0]}</span></div>`).join("");

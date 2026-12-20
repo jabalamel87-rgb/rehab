@@ -1,6 +1,6 @@
 /* عامل الخدمة: يحفظ ملفات التطبيق ومحرّك بايثون على الهاتف ليفتح بسرعة ويعمل للقراءة دون إنترنت.
    بيانات المرضى لا تمر من هنا (تُحفظ في قاعدة البيانات المحلية للتطبيق وتتزامن مع Firestore). */
-const V = "rc-v4";
+const V = "rc-v5";
 const CORE = ["./", "index.html", "api.js", "rc.js", "engine.js", "config.js", "vendor/firebase.js", "py/server.py", "py/bridge.py",
   "pyodide/pyodide.mjs", "pyodide/pyodide.asm.mjs", "pyodide/pyodide.asm.wasm", "pyodide/python_stdlib.zip", "pyodide/pyodide-lock.json",
   "leader.js", "pubshim.js", "pubfetch.js", "display.html", "portal.html", "cinqr.html", "qr.js", "units.js", "font.css", "fonts/cairo.css", "logo-192.png", "moh-256.png", "favicon.png", "manifest.webmanifest"];

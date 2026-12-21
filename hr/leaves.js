@@ -400,8 +400,8 @@ const dur = l => l.status === "open_hourly" ? "مفتوحة" : l.type === "hourl
 function leaveTable(L, showEmp = true) {
   return table([...(showEmp ? ["الموظف"] : []), "النوع", "الفترة", "المدة", "الراتب", "الحالة", "الأمر الإداري", ""], L.map(l => {
     const e = emp(l.empId);
-    return `<tr>${showEmp ? `<td>${person(e, (l.ref ? "رقم الطلب " + l.ref + " · " : "") + deptName(e?.deptId))}</td>` : ""}
-      <td>${pill(tn(l), "info")}${l.lateAbs ? `<div class="small muted">عن غياب التأخير</div>` : ""}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}${!showEmp && l.ref ? `<div class="small muted">${l.ref}</div>` : ""}</td>
+    return `<tr>${showEmp ? `<td>${person(e, deptName(e?.deptId))}</td>` : ""}
+      <td>${pill(tn(l), "info")}${l.lateAbs ? `<div class="small muted">عن غياب التأخير</div>` : ""}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}</td>
       <td>${fmt(l.from)}${l.type === "hourly" ? (l.time ? ` <span class="small muted">${l.time}</span>` : "") : l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td>
       <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}${l.status === "pending_paper" && l.sup ? `<div style="margin-top:3px">${supPill(l)}</div>` : ""}</td>
       <td>${l.orderNo ? `<span class="small">${esc(l.orderNo)}<br>${fmt(l.orderDate)}</span>` : l.status === "approved" ? `<span class="small muted">غير مطلوب</span>` : "—"}</td>
@@ -485,8 +485,7 @@ function editLeave(pre = {}) {
       if (direct && needsOrder(l)) l.wantOrder = true;
       const s = await saveLeave(l); render();
       if (!direct) { const b = balances(emp(s.empId)); modal({ title: "تم تسجيل الطلب ✔", size: "sm",
-        body: `<div style="text-align:center;margin:6px 0 14px"><div class="muted">رقم الطلب في النظام</div><div style="font-size:34px;font-weight:800;color:var(--pri);letter-spacing:2px">${esc(s.ref)}</div></div>
-        <div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة واكتب هذا الرقم في هامشها.<br>2. ${s.sup ? `ينتظر الطلب موافقة مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) في النظام، ` : ""}واحصل على توقيع المسؤول المباشر ثم المدير على الاستمارة.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
+        body: `<div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة.<br>2. ${s.sup ? `ينتظر الطلب موافقة مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) في النظام، ` : ""}واحصل على توقيع المسؤول المباشر ثم المدير على الاستمارة.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
         ${["regular", "hourly"].includes(s.type) ? `<div class="lmsg ok">بعد هذا الطلب: الرصيد الشهري <b>${b.monthly}</b> يوم · الرصيد المتراكم <b>${b.accum}</b> يوم</div>` : ""}` }); }
       else toast("سُجّلت الإجازة المعتمدة" + (s.orderNo ? " وصدر الأمر " + s.orderNo : ""));
     }
@@ -509,7 +508,7 @@ function openHourly() {
       if (S.d.leaves.some(l => l.empId === e.id && l.status === "open_hourly")) throw new Error("لهذا الموظف خروج زمني مفتوح لم يُقفل بعد.");
       const l = { empId: e.id, type: "hourly", from: g("from").value, to: g("from").value, hours: 0, time: g("time").value, days: 0, pay: "براتب تام", status: "open_hourly", byHR: true, reason: g("reason").value.trim(), history: [] };
       hist(l, "تسجيل خروج زمني مفتوح بلا مدة");
-      const s = await saveLeave(l); toast("سُجّل الخروج برقم " + s.ref); render();
+      const s = await saveLeave(l); toast("سُجّل الخروج"); render();
     }
   });
 }
@@ -531,8 +530,7 @@ function closeHourly(id) {
       Object.assign(x, { hours: h, days: 0, pay: v.pay || "براتب تام", status: "pending_paper", fromOpen: true });
       hist(x, `إقفال الخروج الزمني وتثبيت المدة (${h} ساعة)`, g("note").value.trim());
       const s = await saveLeave(x);
-      modal({ title: "أُقفل الخروج ✔", size: "sm", body: `<div style="text-align:center;margin:6px 0 14px"><div class="muted">رقم الطلب</div><div style="font-size:34px;font-weight:800;color:var(--pri);letter-spacing:2px">${esc(s.ref)}</div></div>
-        <div class="lmsg info">يُكتب هذا الرقم على استمارة الإجازة الزمنية للتوقيع (المسؤول المباشر ثم المدير)، وتُعتمد بعد تسليم الأصل الموقّع.</div>` }); render();
+      modal({ title: "أُقفل الخروج ✔", size: "sm", body: `<div class="lmsg info">تُملأ استمارة الإجازة الزمنية وتُوقَّع (المسؤول المباشر ثم المدير)، وتُعتمد بعد تسليم الأصل الموقّع.</div>` }); render();
     }
   });
 }
@@ -544,7 +542,7 @@ async function createSickCase(el) {
   const c = { empId: e.id, type: "sick", from, to: from, days: 0, pay: "", status: path === "referral" ? "referred" : "awaiting_report",
     sickCase: { path, time: path === "referral" ? g("stime").value : "", dest: g("dest").value, destName: g("destName").value.trim() }, reason: g("reason").value.trim(), history: [] };
   hist(c, path === "referral" ? `سحب استمارة مرضية وإحالة إلى ${c.sickCase.dest === "in" ? "جهة داخل المركز" : "جهة خارج المركز"}${c.sickCase.destName ? " (" + c.sickCase.destName + ")" : ""}` : "تسجيل حالة مرضية مفاجئة بانتظار التقرير");
-  const s = await saveLeave(c); S.sub.lv = "sick"; location.hash = "#/leaves"; render(); toast("سُجّلت الحالة المرضية برقم " + s.ref);
+  const s = await saveLeave(c); S.sub.lv = "sick"; location.hash = "#/leaves"; render(); toast("سُجّلت الحالة المرضية");
 }
 const sickOverdue = l => l.status === "referred" && daysBetween(l.from, today()) >= LV().sickFormOverdueDays;
 function sickOutcome(id) {
@@ -591,7 +589,7 @@ function showLeave(id) {
   const v = l.status === "pending_paper" ? validate({ ...l }) : null, bA = balances(e), rt = (S.d.syncret || []).find(x => x.leaveId === l.id);
   const row = (k, x) => x ? `<tr><th style="width:170px">${k}</th><td class="wrap">${x}</td></tr>` : "";
   modal({
-    title: `إجازة ${esc(tn(l))} <span class="small muted">— رقم الطلب ${esc(l.ref || "—")}</span> ${stPill(l.status)}`,
+    title: `إجازة ${esc(tn(l))} ${stPill(l.status)}`,
     body: `<div class="tbl-wrap"><table class="nocard">${row("الموظف", `${esc(e.name)} (${esc(e.empNo)}) — ${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}`)}
       ${row("الفترة", l.status === "open_hourly" ? `${fmt(l.from)} — خرج الساعة <b>${esc(l.time || "")}</b> ولم تُثبَّت مدة الخروج بعد` : SICK_OPEN.includes(l.status) ? fmt(l.from) + (l.sickCase?.time ? " " + l.sickCase.time : "") : `${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + l.days + " يوم"}`)}
       ${row("وقت العودة في نظام المرضى", rt ? `<b>${esc(rt.at.slice(11, 16))}</b> — سجّله ${esc(rt.by || "—")} <span class="small muted">(للمقارنة فقط؛ القرار لموظف الإجازات)</span>` : "")}${row("الراتب", esc(l.pay))}${row("الحالة المرضية", l.sickCase ? `${l.sickCase.path === "referral" ? "إحالة أثناء الدوام" : "حالة مفاجئة"} — ${l.sickCase.dest === "in" ? "داخل المركز" : "خارج المركز"} ${esc(l.sickCase.destName || "")}` : "")}
@@ -689,12 +687,13 @@ function pgLeaves(v) {
 }
 function lvPaper(b) {
   const p = S.d.leaves.filter(l => l.status === "pending_paper").sort((a, c) => a.from.localeCompare(c.from));
-  b.innerHTML = `<div class="toolbar"><input type="search" id="refQ" placeholder="رقم الطلب المكتوب على الاستمارة (مثال ${today().slice(0, 4)}-0001)" style="flex:1"><button class="btn sec" id="refGo">فتح</button><button class="btn" id="nl">+ تسجيل إجازة / حالة مرضية</button><button class="btn sec" id="nh">🚪 خروج زمني مفتوح</button></div>
+  b.innerHTML = `<div class="toolbar"><input type="search" id="refQ" placeholder="ابحث باسم الموظف أو رقمه الوظيفي عند استلام الاستمارة" style="flex:1"><button class="btn" id="nl">+ تسجيل إجازة / حالة مرضية</button><button class="btn sec" id="nh">🚪 خروج زمني مفتوح</button></div>
   ${(() => { const o = S.d.leaves.filter(l => l.status === "open_hourly"); return o.length ? `<div class="card" style="border-color:var(--acc)"><h3>خروج زمني مفتوح بانتظار الإقفال (${o.length})</h3><div class="tbl-wrap">${table(["الموظف", "التاريخ", "ساعة الخروج", "عودته في نظام المرضى", ""], o.map(l => { const rt = (S.d.syncret || []).find(x => x.leaveId === l.id); return `<tr><td>${person(emp(l.empId), l.ref)}</td><td>${fmt(l.from)}</td><td><b>${esc(l.time || "")}</b></td><td>${rt ? esc(rt.at.slice(11, 16)) : "<span class=muted>لم يعد بعد</span>"}</td><td><button class="btn sm ok" data-lv="${l.id}">فتح / إقفال</button></td></tr>`; }), "")}</div></div>` : ""; })()}
   <p class="hint">طلبات قُدّمت في النظام وتنتظر تسليم استمارة الوزارة الأصلية موقّعة من المسؤول المباشر والمدير. لا يُعتمد طلب قبل موافقة المسؤول المباشر في النظام (إن كان له حساب). افتح الطلب وسجّل الموقّعين فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم.</p>
-  <div class="card" style="padding:0">${leaveTable(p)}</div>`;
-  const go = () => { const l = S.d.leaves.find(x => x.ref === $("#refQ").value.trim()); l ? showLeave(l.id) : toast("رقم غير موجود", true); };
-  $("#refGo").onclick = go; $("#refQ").onkeydown = e => e.key === "Enter" && go(); $("#nl").onclick = () => editLeave(); $("#nh").onclick = () => openHourly(); bindLeaveRows(b);
+  <div class="card" style="padding:0" id="ppT">${leaveTable(p)}</div>`;
+  const flt = () => { const q = $("#refQ").value.trim(); const L = q ? p.filter(l => { const e = emp(l.empId); return (e?.name || "").includes(q) || String(e?.empNo || "") === q || l.ref === q; }) : p;
+    $("#ppT").innerHTML = leaveTable(L); bindLeaveRows($("#ppT")); return L; };
+  $("#refQ").oninput = flt; $("#refQ").onkeydown = e => { if (e.key === "Enter") { const L = flt(); if (L.length === 1) showLeave(L[0].id); } }; $("#nl").onclick = () => editLeave(); $("#nh").onclick = () => openHourly(); bindLeaveRows(b);
 }
 function lvUnpaid(b) {
   const P = LV(), t = today(), clerk = can("leaves"), U = S.d.leaves.filter(l => l.type === "unpaid" && !DEAD.includes(l.status));
@@ -810,7 +809,7 @@ function lvGuide(b) {
   <p><b>9. الدراسية:</b> لحملة البكالوريوس فما فوق ممن أكملوا ${P.studyMinYears} سنة خدمة، بموافقة الوزارة.</p>
   <p><b>10. الحج:</b> ${P.hajjOnce ? "مرة واحدة خلال الخدمة" : "حسب التعليمات"} (${P.hajjDays} يوماً).</p>
   <p><b>11. بدون راتب:</b> (أ) لعدم توفر رصيد اعتيادي حتى ${P.unpaidShortMax} يوماً عند الضرورة (م 43). (ب) مصاحبة الزوج أو الزوجة خارج العراق بموافقة الوزير، مرة واحدة خلال مدة وجود الزوج في مكان واحد (م 44). (ج) الإجازة طويلة الأمد براتب اسمي حتى ${P.unpaidLongMaxYears} سنوات لمن له خدمة فعلية ${P.unpaidLongMinService} سنة في الأقل (م 27/أولاً من قانون الموازنة 13 لسنة 2023)، تُحتسب للتقاعد بتسديد التوقيفات كاملة، ولا يُعيَّن بديل، ولا تُحتسب الشهادة التي يحصل عليها خلالها، وإذا قطعها لا تُسترجع الرواتب. (د) لأسباب خاصة بقرار الوزير أو المخوّل. (هـ) بعد نفاد المرضية والاعتيادية حتى ${P.unpaidSickMax} يوماً (م 46). ولا تُحتسب مدة الإجازة بدون راتب خدمة للعلاوة والترفيع${P.unpaidCreditMonthly ? "" : " ولا يُستحق عنها رصيد اعتيادي"} ما لم ينص القانون على خلاف ذلك.</p>
-  <p><b>تسلسل الاعتماد (الاستمارة الوزارية):</b> يُدخل الطلب في النظام فيُدقَّق الرصيد والضوابط ويُعطى رقم طلب ← يملأ الموظف الاستمارة الوزارية ويكتب الرقم في هامشها ← توقيع المسؤول المباشر ← توقيع المدير أو المخوَّل ← تسليم الأصل إلى شعبة الموارد البشرية فيسجّل موظف الإجازات التوقيعات وتُعتمد الإجازة ويُخصم الرصيد.</p>
+  <p><b>تسلسل الاعتماد (الاستمارة الوزارية):</b> يُدخل الطلب في النظام فيُدقَّق الرصيد والضوابط ← يملأ الموظف الاستمارة الوزارية ← توقيع المسؤول المباشر ← توقيع المدير أو المخوَّل ← تسليم الأصل إلى شعبة الموارد البشرية فيسجّل موظف الإجازات التوقيعات وتُعتمد الإجازة ويُخصم الرصيد.</p>
   <p><b>الأمر الإداري:</b> يصدر للاعتيادية التي تزيد على ${P.orderMinRegularDays} أيام، وللمرضية الممنوحة بكتاب رسمي، وللإجازات الخاصة (الأمومة، رعاية الطفل، العدة، الدراسية، الحج، المرضية الطويلة، بدون راتب). أما ما دون ذلك والزمنية والطارئة والمرضية على الاستمارة فتكفي فيها الاستمارة الموقّعة. يُطبع بشعار الوزارة في الوسط، والتاريخ يُكتب باليد، والأرقام عربية.</p>
   <p><b>الربط مع الدوام:</b> الإجازة المعتمدة والحالة المرضية المفتوحة لا تُسجَّل غياباً، وعند اعتماد إجازة بأثر رجعي يُحذف الغياب المسجّل في أيامها تلقائياً.</p>
   <div class="lmsg warn">كل القيم قابلة للتعديل من تبويب «الضوابط».</div></div>`;
@@ -881,7 +880,7 @@ function requestLateAbs(e, d) {
     onOk: async () => { if (v.err.length) throw new Error("الطلب غير مستوفٍ للضوابط");
       const l = { ...r, days: v.days, pay: v.pay, split: v.split, status: "pending_paper", history: [] }; hist(l, "تقديم طلب احتساب غياب التأخير إجازة اعتيادية");
       const s = await saveLeave(l); render();
-      toast(`قُدّم الطلب برقم ${s.ref || ""}${s.sup ? " — ينتظر موافقة مسؤولك المباشر" : ""}`); } });
+      toast(`قُدّم الطلب${s.sup ? " — ينتظر موافقة مسؤولك المباشر" : ""}`); } });
 }
 function pgUnitLeaves(v) {
   const me = emp(S.me.empId), dept = me?.deptId;
@@ -909,7 +908,7 @@ function leaveClerkKpis() {
   return { html: kpi("بانتظار الأصل الموقّع", num(paper.length), "", paper.length ? "var(--warn)" : "var(--ok)", "#/leaves") + kpi("حالات مرضية مفتوحة", num(open.length), od.length ? `${od.length} استمارة متأخرة` : "", od.length ? "var(--bad)" : "var(--info)", "#/leaves") +
       kpi("مجازون اليوم", num(lvT.length), "", "var(--info)") + kpi("أوامر صدرت هذا الأسبوع", num(ords.length), "", "var(--acc)") + kpi("أرصدة قاربت الحد الأعلى", num(near), `${P.regularMax} يوماً`, "var(--mut)"),
     body: `<div class="grid g2"><div><h3 class="small">المجازون اليوم</h3>${table(["الموظف", "النوع", "إلى"], lvT.map(e => { const l = leaveOn(e.id, t); return `<tr><td>${person(e)}</td><td>${pill(l.type, "info")}</td><td>${fmt(l.to)}</td></tr>`; }), "لا يوجد")}</div>
-      <div><h3 class="small">بانتظار تسليم الأصل الموقّع</h3>${table(["رقم الطلب", "الموظف", "النوع", "من"], paper.slice(0, 8).map(l => `<tr data-lvr="${l.id}" style="cursor:pointer"><td>${esc(l.ref)}</td><td>${esc(emp(l.empId)?.name)}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}</td></tr>`), "لا يوجد")}</div></div>` };
+      <div><h3 class="small">بانتظار تسليم الأصل الموقّع</h3>${table(["الموظف", "النوع", "من"], paper.slice(0, 8).map(l => `<tr data-lvr="${l.id}" style="cursor:pointer"><td>${esc(emp(l.empId)?.name)}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}</td></tr>`), "لا يوجد")}</div></div>` };
 }
 // تقرير الإجازات
 function reportLeaves() {

@@ -271,11 +271,14 @@ function render() {
     <div class="row"><button id="chpw">كلمة المرور</button><button id="logout">خروج</button></div></div><div class="credit">فكرة وتصميم وتنفيذ <b>سيف الباوي</b></div></aside>
     <div class="main"><header class="top"><button class="menu-btn" id="menu" aria-label="القائمة">${icon("menu", 24)}</button>
       <a class="hbrand" href="#/home"><img src="assets/logo.png" class="hlogo" alt="شعار المركز" onerror="this.style.display='none'"><span class="htx"><b class="hname">${esc(cfg().centerName)}</b><small>دوامي — نظام إدارة الموارد البشرية</small></span></a>
-      <span class="hright"><span class="date">${longDate(today())}</span><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
+      <span class="hright"><span class="date">${longDate(today())}</span><button class="hib hbell" id="hbell" title="الإشعارات" aria-label="الإشعارات"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="nbadge" id="nbadge"></span></button><button class="hav" id="hav" title="الملف الشخصي" aria-label="الملف الشخصي">${avatarHTML()}</button><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
     <div class="ptitle"><h2>${title}</h2><span class="pwho">${esc(S.me.name || S.me.username)} · ${roleLabel(S.me)}</span></div>
     <div class="content" id="view"></div></div></div>`;
   $("#logout").onclick = $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
   $("#chpw").onclick = changePassword;
+  $("#hbell").onclick = e => { e.stopPropagation(); openBell(); };
+  $("#hav").onclick = openProfile;
+  bellSync();
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");
   ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
@@ -285,7 +288,8 @@ function render() {
   };
   $$(".scrim").forEach(s => s.remove());
 }
-window.addEventListener("hashchange", () => { if (S.me) { render(); window.scrollTo(0, 0); } });
+window.addEventListener("hashchange", () => { if (S.me) { $("#npanel")?.remove(); render(); window.scrollTo(0, 0); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && LIVE.dirty && S.me && !$(".modal-bg")) { LIVE.dirty = false; render(); } });
 
 function renderLogin(root) {
   root.innerHTML = `<div class="login-wrap"><form class="login" id="lf"><div class="logos">${logoHTML()}<img src="assets/moh-logo.png" class="logo" alt="" onerror="this.remove()"></div>
@@ -306,6 +310,107 @@ function changePassword(forced) {
     onOk: async el => { const v = formVals(el); if (v.new !== v.new2) throw new Error("كلمتا المرور غير متطابقتين"); await api("POST", "/api/password", v); toast("تم تغيير كلمة المرور"); }
   });
 }
+
+/* ================== الإشعارات والصورة الشخصية ================== */
+// كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
+const NGO = { sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance" };
+const notifs = () => S.d?.notifs || [];
+const unreadN = () => notifs().filter(n => !n.read).length;
+const nGo = n => (NGO[n.kind] || (() => "#/home"))();
+const nSub = n => [typeof TYPES !== "undefined" && n.lt && TYPES[n.lt] ? TYPES[n.lt].n : "", /^\d{4}-\d\d-\d\d$/.test(n.text || "") ? fmt(n.text) : n.text].filter(Boolean).join(" · ");
+function ago(at) {
+  const t = new Date(String(at).replace(" ", "T")), m = Math.round((Date.now() - t) / 60000);
+  if (!(m >= 0)) return "";
+  if (m < 1) return "الآن"; if (m < 60) return `منذ ${m} د`; if (m < 1440) return `منذ ${Math.round(m / 60)} س`;
+  return `${fmt(ymd(t))} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+function avatarHTML(big) {
+  const a = S.d?.avatar, nm = (S.me?.name || S.me?.username || "؟").trim();
+  return a ? `<img src="${esc(a)}" alt="">` : `<span class="ini${big ? " big" : ""}">${esc(nm.charAt(0))}</span>`;
+}
+let NSEEN = null;
+// تحديث عدّاد الجرس وشارة أيقونة التطبيق، وإظهار إشعار في الهاتف لكل إشعار جديد
+function bellSync() {
+  if (!S.me || !S.d) return;
+  const n = unreadN(), b = $("#nbadge");
+  if (b) { b.textContent = n > 99 ? "99+" : n; b.style.display = n ? "" : "none"; }
+  document.title = (n ? `(${n}) ` : "") + "دوامي";
+  try { if ("setAppBadge" in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => { }); } catch (e) { }
+  const key = "hrn_" + S.me.id;
+  if (NSEEN === null) { try { NSEEN = new Set(JSON.parse(localStorage.getItem(key) || "[]")); } catch (e) { NSEEN = new Set(); } }
+  const fresh = notifs().filter(x => !x.read && !NSEEN.has(x.id));
+  fresh.forEach(x => NSEEN.add(x.id));
+  try { localStorage.setItem(key, JSON.stringify([...NSEEN].slice(-300))); } catch (e) { }
+  sysNotify(fresh, n);
+}
+async function swReg() { try { return "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null; } catch (e) { return null; } }
+async function sysNotify(fresh, n) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const reg = await swReg(); if (!reg) return;
+  if (!n) { (await reg.getNotifications().catch(() => [])).forEach(x => x.close()); return; }   // قُرئ الكل: تُزال من الهاتف فتختفي النقطة عن الأيقونة
+  const live = new Set(notifs().filter(x => !x.read).map(x => x.id));
+  (await reg.getNotifications().catch(() => [])).forEach(x => { if (x.tag && !live.has(x.tag)) x.close(); });
+  if (!document.hidden) return;   // التطبيق مفتوح أمامه: يكفي الجرس
+  for (const x of fresh.slice(0, 5)) reg.showNotification(x.title, { body: nSub(x) || "دوامي", tag: x.id, icon: "icon-192.png", badge: "icon-192.png", data: { go: nGo(x) }, lang: "ar", dir: "rtl" }).catch(() => { });
+}
+async function askNotifyPerm() {
+  if (!("Notification" in window)) return toast("هذا المتصفح لا يدعم إشعارات الهاتف", true);
+  const p = await Notification.requestPermission().catch(() => "denied");
+  if (p === "granted") toast("فُعّلت إشعارات الهاتف"); else toast("لم يُسمح بالإشعارات. فعّلها من إعدادات المتصفح للموقع.", true);
+  openBell();
+}
+async function markRead(ids) {
+  const all = !ids; notifs().forEach(x => { if (all || ids.includes(x.id)) x.read = true; });
+  bellSync();
+  try { await api("POST", "/api/notifs/read", all ? { all: true } : { ids }); } catch (e) { }
+}
+function openBell() {
+  const old = $("#npanel"); if (old) { old.remove(); return; }
+  const list = notifs(), perm = "Notification" in window ? Notification.permission : "na";
+  const p = document.createElement("div"); p.id = "npanel"; p.className = "npanel";
+  p.innerHTML = `<div class="nhead"><b>الإشعارات</b>${unreadN() ? `<button class="lnk" id="nall">تعليم الكل كمقروء</button>` : ""}</div>
+    ${perm === "default" ? `<div class="nperm">لتصلك الإشعارات على الهاتف وتظهر على أيقونة التطبيق <button class="btn sm" id="nperm">فعّل إشعارات الهاتف</button></div>` : perm === "denied" ? `<div class="nperm">إشعارات الهاتف محظورة لهذا الموقع؛ فعّلها من إعدادات المتصفح ← إعدادات الموقع ← الإشعارات.</div>` : ""}
+    <div class="nlist">${list.length ? list.map(n => `<a class="nitem${n.read ? "" : " un"}" data-n="${esc(n.id)}" href="${nGo(n)}"><b>${esc(n.title)}</b>${nSub(n) ? `<span>${esc(nSub(n))}</span>` : ""}<small>${ago(n.at)}</small></a>`).join("") : `<div class="empty">لا توجد إشعارات</div>`}</div>`;
+  document.body.appendChild(p);
+  const close = e => { if (!p.contains(e.target)) { p.remove(); document.removeEventListener("click", close, true); } };
+  setTimeout(() => document.addEventListener("click", close, true));
+  p.onclick = e => {
+    const a = e.target.closest(".nitem"); if (a) { markRead([a.dataset.n]); p.remove(); document.removeEventListener("click", close, true); }
+  };
+  const na = $("#nall", p); if (na) na.onclick = () => { markRead(); p.remove(); openBell(); };
+  const np = $("#nperm", p); if (np) np.onclick = () => { p.remove(); askNotifyPerm(); };
+}
+// تصغير الصورة إلى مربع 256 بكسل (JPEG) قبل حفظها
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const s = Math.min(im.width, im.height), c = document.createElement("canvas"); c.width = c.height = 256;
+      c.getContext("2d").drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 256, 256);
+      URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.82));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("تعذّرت قراءة الصورة")); };
+    im.src = url;
+  });
+}
+function openProfile() {
+  const e = S.me.empId ? emp(S.me.empId) : null;
+  modal({
+    title: "الملف الشخصي", size: "sm",
+    body: `<div class="prof"><div class="pav" id="pav">${avatarHTML(true)}</div>
+      <b>${esc(S.me.name || S.me.username)}</b><span class="small">${esc(roleLabel(S.me))}${e?.jobTitle ? " · " + esc(e.jobTitle) : ""}</span>
+      <div class="toolbar" style="justify-content:center"><label class="btn sm">تغيير الصورة<input type="file" accept="image/*" id="pfile" hidden></label>${S.d?.avatar ? `<button class="btn sm sec" id="pdel">إزالة الصورة</button>` : ""}</div>
+      <div class="toolbar" style="justify-content:center"><button class="btn sm sec" id="ppw">كلمة المرور</button><button class="btn sm sec" id="pnot">إشعارات الهاتف</button></div></div>`,
+    onMount: el => {
+      const save = async img => { await api("POST", "/api/avatar", { img }); S.d.avatar = img; $("#pav", el).innerHTML = avatarHTML(true); const h = $("#hav"); if (h) h.innerHTML = avatarHTML(); toast(img ? "حُفظت الصورة" : "أُزيلت الصورة"); };
+      $("#pfile", el).onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await save(await shrinkImage(f)); } catch (er) { toast(er.message, true); } };
+      const d = $("#pdel", el); if (d) d.onclick = async () => { try { await save(""); d.remove(); } catch (er) { toast(er.message, true); } };
+      $("#ppw", el).onclick = () => { $$(".modal-bg").forEach(m => m.remove()); changePassword(); };
+      $("#pnot", el).onclick = () => { $$(".modal-bg").forEach(m => m.remove()); "Notification" in window && Notification.permission === "default" ? askNotifyPerm() : openBell(); };
+    }
+  });
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) location.hash = e.data.go; });
 
 /* ---------- الرئيسية ---------- */
 function pgHome(v) {
@@ -1231,11 +1336,11 @@ async function pgSettings(v) {
     const hn = id => id ? esc(emp(id)?.name || "—") : `<span class="muted">—</span>`;
     const unitRows = L => table(["الوحدة", "مسؤول الوحدة", "عدد الموظفين", ""], L.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${hn(d.headEmpId)}</td><td>${S.d.employees.filter(e => e.deptId === d.id).length}</td><td><button class="btn sm sec" data-ed="${d.id}">تعديل / نقل</button> <button class="btn sm sec" data-dd="${d.id}">حذف</button></td></tr>`), "لا توجد وحدات");
     const free = S.d.departments.filter(d => !DV.some(x => x.id === d.divId));
-    b.innerHTML = `<p class="hint">المسؤول المباشر للموظف هو <b>مسؤول شعبته</b>: يطّلع على إجازات موظفي الشعبة ويوافق عليها من حسابه قبل أن تعتمدها شعبة الموارد البشرية، ويجب أن يكون له حساب «مسؤول شعبة». ومسؤول الشعبة نفسه مسؤوله المباشر مدير المركز. مسؤول الوحدة للعلم فقط (ويُعتمد فقط إن لم يُحدَّد مسؤول للشعبة).</p>
+    b.innerHTML = `<p class="hint">المسؤول المباشر للموظف هو <b>مسؤول شعبته</b>: يطّلع على إجازات موظفي الشعبة ويوافق عليها من حسابه قبل أن تعتمدها شعبة الموارد البشرية، ويجب أن يكون له حساب «مسؤول شعبة». وإن كانت الوحدة بلا شعبة أو الشعبة بلا مسؤول، فالموافقة لمدير المركز (حساب «مدير المركز»). ومسؤول الشعبة نفسه مسؤوله المباشر مدير المركز. مسؤول الوحدة للعلم فقط ولا علاقة له بالموافقة.</p>
     <div class="toolbar"><span class="grow"></span><button class="btn sec" id="nv">+ شعبة جديدة</button></div>
     ${DV.map(x => { const L = S.d.departments.filter(d => d.divId === x.id); return `<div class="card"><h3>${esc(x.name)}<span class="sp"></span><span class="small muted" style="font-weight:400">مسؤول الشعبة (المسؤول المباشر): ${hn(x.headEmpId)}</span> <button class="btn sm sec" data-ev="${x.id}">تعديل الشعبة</button>${L.length ? "" : ` <button class="btn sm sec" data-dv="${x.id}">حذف الشعبة</button>`} <button class="btn sm" data-nu="${x.id}">+ وحدة</button></h3><div class="tbl-wrap">${unitRows(L)}</div></div>`; }).join("")}
     ${free.length ? `<div class="card" style="border-color:var(--warn)"><h3>وحدات غير مرتبطة بشعبة<span class="sp"></span><button class="btn sm" data-nu="">+ وحدة</button></h3><p class="hint">اضغط «تعديل / نقل» واختر شعبة كل وحدة.</p><div class="tbl-wrap">${unitRows(free)}</div></div>` : ""}`;
-    const ed = (d = {}) => modal({ title: d.id ? "تعديل الوحدة" : "وحدة جديدة", size: "sm", body: `<div class="form" style="grid-template-columns:1fr"><div><label>اسم الوحدة</label><input name="name" value="${esc(d.name)}"></div><div><label>الشعبة التابعة لها</label><select name="divId">${opts(DV.map(x => [x.id, x.name]), d.divId, "— بلا شعبة —")}</select></div><div><label>مسؤول الوحدة</label><select name="headEmpId">${empOpts(d.headEmpId)}</select><div class="hint">للعلم فقط؛ المسؤول المباشر هو مسؤول الشعبة. يُعتمد مسؤول الوحدة فقط إن لم يُحدَّد مسؤول للشعبة.</div></div></div>`, onOk: async el => { const vv = formVals(el); if (!vv.name) throw new Error("أدخل اسم الوحدة"); await save("departments", { ...d, name: vv.name, divId: vv.divId || "", headEmpId: vv.headEmpId || "" }); render(); } });
+    const ed = (d = {}) => modal({ title: d.id ? "تعديل الوحدة" : "وحدة جديدة", size: "sm", body: `<div class="form" style="grid-template-columns:1fr"><div><label>اسم الوحدة</label><input name="name" value="${esc(d.name)}"></div><div><label>الشعبة التابعة لها</label><select name="divId">${opts(DV.map(x => [x.id, x.name]), d.divId, "— بلا شعبة —")}</select></div><div><label>مسؤول الوحدة</label><select name="headEmpId">${empOpts(d.headEmpId)}</select><div class="hint">للعلم فقط؛ لا علاقة له بالموافقة على الإجازات (الموافقة لمسؤول الشعبة، وإلا لمدير المركز).</div></div></div>`, onOk: async el => { const vv = formVals(el); if (!vv.name) throw new Error("أدخل اسم الوحدة"); await save("departments", { ...d, name: vv.name, divId: vv.divId || "", headEmpId: vv.headEmpId || "" }); render(); } });
     const saveDV = async list => { await save("settings", { ...S.d.settings, divisions: list }); render(); };
     const edv = (dv = {}) => modal({ title: dv.id ? "تعديل الشعبة" : "شعبة جديدة", size: "sm", body: `<div class="form" style="grid-template-columns:1fr"><div><label>اسم الشعبة</label><input name="name" value="${esc(dv.name)}"></div><div><label>مسؤول الشعبة (المسؤول المباشر لموظفيها)</label><select name="headEmpId">${empOpts(dv.headEmpId)}</select><div class="hint">أنشئ له حساباً من نوع «مسؤول شعبة» ليوافق على الإجازات من هاتفه.</div></div></div>`, onOk: async el => { const vv = formVals(el); if (!vv.name) throw new Error("أدخل اسم الشعبة"); await saveDV(dv.id ? DV.map(y => y.id === dv.id ? { ...y, name: vv.name, headEmpId: vv.headEmpId || "" } : y) : [...DV, { id: "dv" + uid(), name: vv.name, headEmpId: vv.headEmpId || "" }]); } });
     $("#nv").onclick = () => edv();
@@ -1311,16 +1416,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 const liveRebase = () => { api("GET", "/api/stamp").then(r => { LIVE.stamp = r.stamp; }).catch(() => { }); };
 function liveSync() {
   setInterval(async () => {
-    if (!S.me || LIVE.busy || document.hidden) return;
+    if (!S.me || LIVE.busy) return;
+    if (document.hidden && Date.now() - (LIVE.hAt || 0) < 30000) return;   // في الخلفية: كل 30 ثانية لتصل الإشعارات
+    if (document.hidden) LIVE.hAt = Date.now();
     LIVE.busy = true;
     try {
       const { stamp } = await api("GET", "/api/stamp");
       if (LIVE.stamp === null) { LIVE.stamp = stamp; return; }   // (احتياط: عادةً تُضبط البصمة داخل load)
       if (stamp === LIVE.stamp) return;
       // لا نقاطع مستخدمًا يكتب أو نافذة مفتوحة؛ نؤجّل التحديث للدورة التالية
-      const ae = document.activeElement;
-      if ($(".modal-bg") || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== "q")) return;
-      await load(); LIVE.stamp = stamp; render(); toast("تم تحديث البيانات تلقائيًا");
+      const ae = document.activeElement, busyUI = $(".modal-bg") || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.id !== "q");
+      if (busyUI && !document.hidden) return;
+      const before = new Set(notifs().map(n => n.id));
+      await load(); LIVE.stamp = stamp;
+      if (busyUI) { LIVE.dirty = true; bellSync(); return; }
+      render();
+      const nw = notifs().filter(n => !n.read && !before.has(n.id));
+      if (!document.hidden) toast(nw.length ? "🔔 " + nw[0].title : "تم تحديث البيانات تلقائيًا");
     } catch (e) { /* انقطاع مؤقت */ } finally { LIVE.busy = false; }
   }, 8000);
 }

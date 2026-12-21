@@ -10,6 +10,7 @@
 من بقية أجهزة الشبكة:  http://<عنوان-الخادم>:8090
 """
 import base64, hashlib, hmac, json, os, secrets, shutil, sqlite3, sys, threading, time, uuid
+import re
 from datetime import datetime, date
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http import cookies
@@ -91,14 +92,12 @@ def divisions(con):
 
 
 def supervisor_of(con, emp_id):
-    """المسؤول المباشر للموظف: مسؤول شعبته (ومسؤول الشعبة نفسه مسؤوله مدير المركز).
-    مسؤول الوحدة لا يُستعمل إلا لوحدة بلا شعبة أو شعبة لم يُحدَّد مسؤولها. "" = مدير المركز."""
+    """المسؤول المباشر للموظف: مسؤول شعبته، وإلا مدير المركز ("").
+    مسؤول الوحدة لا علاقة له بالموافقة، ومسؤول الشعبة نفسه مسؤوله مدير المركز."""
     e = _rec(con, "employees", emp_id) or {}
     d = _rec(con, "departments", e.get("deptId")) or {}
     dv = next((x for x in divisions(con) if x.get("id") == d.get("divId")), {})
-    if dv.get("headEmpId"):
-        return "" if dv["headEmpId"] == emp_id else dv["headEmpId"]
-    c = d.get("headEmpId")
+    c = dv.get("headEmpId")
     return c if c and c != emp_id else ""
 
 
@@ -115,6 +114,73 @@ def sup_online(con, sup):
     if sup.get("empId"):
         return bool(con.execute("SELECT 1 FROM users WHERE emp_id=? AND active=1 AND role IN ('head','manager')", (sup["empId"],)).fetchone())
     return bool(con.execute("SELECT 1 FROM users WHERE active=1 AND role='manager'").fetchone())
+
+
+# ---------------- الإشعارات داخل النظام ----------------
+# كل إشعار سجل في records (coll='notifs') وعمود emp_id فيه = معرّف حساب المستلم.
+# kind يحدد الصفحة التي يفتحها الإشعار في الواجهة (حسب دور المستلم).
+def notify(con, uids, title, kind="", ref="", text="", lt="", skip=None):
+    for uid in {x for x in uids if x and x != skip}:
+        nid = uuid.uuid4().hex[:12]
+        n = {"id": nid, "uid": uid, "title": str(title)[:140], "text": str(text)[:300], "kind": kind, "ref": ref, "lt": lt, "at": now(), "read": False}
+        con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("notifs", nid, uid, json.dumps(n, ensure_ascii=False), now()))
+        con.execute("DELETE FROM records WHERE coll='notifs' AND emp_id=? AND id NOT IN "
+                    "(SELECT id FROM records WHERE coll='notifs' AND emp_id=? ORDER BY updated DESC, rowid DESC LIMIT 60)", (uid, uid))
+
+
+def users_of_emp(con, emp_id):
+    return [r["id"] for r in con.execute("SELECT id FROM users WHERE emp_id=? AND active=1", (emp_id,))] if emp_id else []
+
+
+def staff_with(con, perm):
+    """حسابات الموارد البشرية المسؤولة عن قسم (مدير الموارد البشرية + الموظف الذي يملك الصلاحية)."""
+    return [r["id"] for r in con.execute("SELECT * FROM users WHERE active=1 AND role IN ('admin','hr')") if perm in user_perms(r)]
+
+
+def managers(con):
+    return [r["id"] for r in con.execute("SELECT id FROM users WHERE active=1 AND role='manager'")]
+
+
+def emp_name(con, emp_id):
+    return (_rec(con, "employees", emp_id) or {}).get("name") or "موظف"
+
+
+LEAVE_ST = {"approved": "اعتُمدت إجازتك", "rejected": "رُفض طلب إجازتك", "cancelled": "أُلغيت إجازتك", "awaiting_report": "سُجّلت إجازتك المرضية (بانتظار التقرير)"}
+
+
+def save_notify(con, u, coll, od, it):
+    """إشعارات الحفظ العام: طلب إجازة جديد، تغيّر حالتها، استفسارات البصمة وأجوبتها."""
+    me = u["id"]
+    if coll == "leaves":
+        lid, lt, en = it["id"], it.get("type"), emp_name(con, it.get("empId"))
+        when = it.get("from") or ""
+        if not od and it.get("status") == "pending_paper" and u["role"] in SELF_ROLES:
+            sup = it.get("sup") or {}
+            if sup.get("status") == "pending":
+                to = users_of_emp(con, sup["empId"]) if sup.get("empId") else []
+                notify(con, to or managers(con), f"طلب إجازة جديد بانتظار موافقتك: {en}", "sup", lid, when, lt, skip=me)
+            else:
+                notify(con, staff_with(con, "leaves"), f"طلب إجازة جديد: {en}", "hrleave", lid, when, lt, skip=me)
+        elif od and it.get("status") != od.get("status"):
+            if u["role"] in SELF_ROLES and it.get("status") == "cancelled":
+                notify(con, staff_with(con, "leaves"), f"سحب {en} طلب إجازته", "hrleave", lid, when, lt, skip=me)
+                sup = it.get("sup") or {}
+                if sup.get("status") == "pending":
+                    notify(con, users_of_emp(con, sup.get("empId")) if sup.get("empId") else managers(con), f"سحب {en} طلب إجازته", "sup", lid, when, lt, skip=me)
+            elif it.get("status") in LEAVE_ST:
+                notify(con, users_of_emp(con, it.get("empId")), LEAVE_ST[it["status"]], "myleave", lid, when, lt, skip=me)
+        elif not od and u["role"] in ("admin", "hr") and it.get("status") in ("approved", "awaiting_report") and not it.get("fromInquiry"):
+            notify(con, users_of_emp(con, it.get("empId")), "سُجّلت لك إجازة", "myleave", lid, when, lt, skip=me)
+    elif coll == "attendance":
+        for f in ("inquiry", "inquiryIn"):
+            a, b = (od or {}).get(f) or {}, it.get(f) or {}
+            kind = "بصمة الانصراف" if f == "inquiry" else "التأخر صباحًا"
+            if b.get("status") == "open" and a.get("status") != "open":
+                notify(con, users_of_emp(con, it.get("empId")), f"استفسار عن {kind} بتاريخ {'/'.join(reversed(str(it.get('date', '')).split('-')))}", "myinq", it["id"], "يرجى الإجابة عنه من صفحة «دوامي»", skip=me)
+            elif b.get("status") == "answered" and a.get("status") == "open":
+                notify(con, staff_with(con, "attendance"), f"أجاب {emp_name(con, it.get('empId'))} عن استفسار {kind}", "hrinq", it["id"], it.get("date", ""), skip=me)
+            elif b.get("decision") and b.get("decision") != a.get("decision"):
+                notify(con, users_of_emp(con, it.get("empId")), f"صدر القرار في استفسار {kind} بتاريخ {'/'.join(reversed(str(it.get('date', '')).split('-')))}", "myinq", it["id"], "", skip=me)
 
 
 PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties"}  # تُصفّى للموظف
@@ -445,6 +511,11 @@ class H(BaseHTTPRequestHandler):
             with db() as con3:
                 out["archive"] = [json.loads(r["data"]) for r in con3.execute("SELECT data FROM records WHERE coll='archive'")] if arch_ok(u) else []
             out["settings"] = out["settings"][0] if out["settings"] else {}
+            with db() as con4:
+                out["notifs"] = [json.loads(r["data"]) for r in con4.execute(
+                    "SELECT data FROM records WHERE coll='notifs' AND emp_id=? ORDER BY updated DESC, rowid DESC LIMIT 40", (u["id"],))]
+                av = con4.execute("SELECT data FROM records WHERE coll='avatars' AND id=?", (u["id"],)).fetchone()
+                out["avatar"] = json.loads(av["data"]).get("img", "") if av else ""
             with db() as con2:
                 out["syncret"] = [json.loads(r["data"]) for r in con2.execute("SELECT data FROM records WHERE coll='syncret'")] if u["role"] in ("admin", "hr") else []
             return self.send_json(out)
@@ -726,6 +797,27 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             return self.err("غير موجود", 404)
 
+        if p == "/api/notifs/read" and method == "POST":
+            ids = data.get("ids") if isinstance(data.get("ids"), list) else []
+            with lock, db() as con:
+                for r in con.execute("SELECT id, data FROM records WHERE coll='notifs' AND emp_id=?", (u["id"],)).fetchall():
+                    n = json.loads(r["data"])
+                    if not n.get("read") and (data.get("all") or n["id"] in ids):
+                        n["read"] = True
+                        con.execute("UPDATE records SET data=? WHERE coll='notifs' AND id=?", (json.dumps(n, ensure_ascii=False), r["id"]))
+            return self.send_json({"ok": True})
+
+        if p == "/api/avatar" and method == "POST":
+            img = str(data.get("img") or "")
+            if img and (not re.match(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$", img) or len(img) > 150000):
+                return self.err("صورة غير صالحة أو كبيرة جدًا")
+            with lock, db() as con:
+                if img:
+                    con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("avatars", u["id"], None, json.dumps({"id": u["id"], "img": img}), now()))
+                else:
+                    con.execute("DELETE FROM records WHERE coll='avatars' AND id=?", (u["id"],))
+            return self.send_json({"ok": True})
+
         if p == "/api/leave/sup" and method == "POST":
             # موافقة أو رفض المسؤول المباشر على طلب إجازة
             if role not in ("head", "manager"):
@@ -746,8 +838,9 @@ class H(BaseHTTPRequestHandler):
                 if not ok and not note:
                     return self.err("اكتب سبب الرفض")
                 who = u["name"] or uname
-                l["sup"] = {**sup, "status": "approved" if ok else "rejected", "by": who, "byEmp": u["emp_id"], "at": now(), "note": note}
-                l.setdefault("history", []).append({"by": who, "role": "المسؤول المباشر" if role == "head" else "مدير المركز",
+                proxy = role == "manager" and bool(sup.get("empId")) and sup.get("empId") != u["emp_id"]   # المدير بدلًا عن مسؤول الشعبة
+                l["sup"] = {**sup, "status": "approved" if ok else "rejected", "by": who, "byEmp": u["emp_id"], "at": now(), "note": note, **({"proxy": True} if proxy else {})}
+                l.setdefault("history", []).append({"by": who, "role": ("مدير المركز (بدلاً عن مسؤول الشعبة)" if proxy else "المسؤول المباشر" if role == "head" else "مدير المركز"),
                                                     "act": "موافقة المسؤول المباشر في النظام" if ok else "رفض المسؤول المباشر",
                                                     "at": datetime.now().isoformat(timespec="seconds"), "note": note})
                 if not ok:
@@ -755,6 +848,14 @@ class H(BaseHTTPRequestHandler):
                 l["updatedAt"] = now()
                 con.execute("UPDATE records SET data=?, updated=? WHERE coll='leaves' AND id=?", (json.dumps(l, ensure_ascii=False), now(), lid))
                 audit(con, uname, "موافقة المسؤول المباشر" if ok else "رفض المسؤول المباشر", f"{l.get('ref')} ({l.get('type')})")
+                en = emp_name(con, l.get("empId"))
+                who_t = "مدير المركز" if role == "manager" else "مسؤول الشعبة"
+                notify(con, users_of_emp(con, l.get("empId")), f"وافق {who_t} على طلب إجازتك" if ok else f"رفض {who_t} طلب إجازتك",
+                       "myleave", lid, "بانتظار اعتماد الموارد البشرية" if ok else note, l.get("type"))
+                if ok:
+                    notify(con, staff_with(con, "leaves"), f"طلب إجازة جاهز للاعتماد: {en}", "hrleave", lid, "وافق عليه المسؤول المباشر", l.get("type"), skip=u["id"])
+                if proxy:
+                    notify(con, users_of_emp(con, sup.get("empId")), f"{'وافق' if ok else 'رفض'} مدير المركز بدلًا عنك على إجازة {en}", "sup", lid, "", l.get("type"))
             return self.send_json(l)
 
         if p == "/api/backup/now":
@@ -905,6 +1006,10 @@ class H(BaseHTTPRequestHandler):
                                 (coll, it["id"], it.get("empId") if coll != "employees" else it["id"],
                                  json.dumps(it, ensure_ascii=False), now()))
                     saved.append(it)
+                    try:
+                        save_notify(con, u, coll, od, it)
+                    except Exception as ex:   # الإشعار لا يُفشل الحفظ
+                        print("notify:", ex)
                 label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
                          "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
                          "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",

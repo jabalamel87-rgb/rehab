@@ -20,7 +20,7 @@ const LV_DEFAULTS = {
   unpaidShortMax: 15,        // (قديم، لم يعد يُستعمل)
   unpaidShortCenter: 60,     // بلا راتب لعدم توفر الرصيد: صلاحية المركز (يوم) — ما زاد يحتاج موافقة الجهة الأعلى
   unpaidShortCareer: 730,    // بلا راتب لعدم توفر الرصيد: الحد الأعلى خلال الخدمة الوظيفية (يوم = سنتان)
-  abroadMax: 15,             // الإجازة الاعتيادية خارج العراق (يوم) — من الرصيد المتراكم
+  abroadMax: 15,             // الإجازة الاعتيادية خارج العراق: صلاحية المركز (يوم)، وما زاد بموافقة دائرة الصحة — من الرصيد المتراكم
   unpaidSpouseMaxYears: 0,   // مصاحبة الزوج خارج العراق (م 44) — 0 = طوال مدة وجود الزوج
   unpaidLongMaxYears: 5,     // الإجازة طويلة الأمد براتب اسمي (م 27/أولاً من قانون الموازنة 13 لسنة 2023) — سنة
   unpaidLongMinService: 1,   // خدمة فعلية دنيا لها (سنة)
@@ -322,12 +322,12 @@ function validate(r) {
         else err.push(r.byHR ? txt + " لا يُسجَّل إلا بطلب خطي من الموظف (أشّر «استُلم طلب خطي») وتوفر رصيد متراكم." : `لا يتوفر لك رصيد شهري كافٍ (المتبقي ${dayHrs(sb.monthly)}). مجموع الاعتيادية والزمنية لا يتجاوز ${P.monthLeaveCap} أيام في الشهر. لتجاوزه قدّم طلباً خطياً إلى شعبة الموارد البشرية، ويُستقطع من رصيدك المتراكم إن توفر.`); }
       break; }
     case "abroad": {
-      if (days > P.abroadMax) err.push(`الإجازة الاعتيادية خارج العراق حدها ${P.abroadMax} يوماً.`);
+      if (days > P.regularPerInstance) err.push(`لا يجوز منح أكثر من ${P.regularPerInstance} يوماً اعتيادية دفعة واحدة.`);
+      if (days > P.abroadMax) { if (!r.committee) err.push(`صلاحية المركز ${P.abroadMax} يوماً خارج العراق؛ ما زاد عليها من صلاحية دائرة صحة كربلاء المقدسة. أدخل رقم وتاريخ كتاب موافقتها.`); else info.push(`تزيد على صلاحية المركز (${P.abroadMax} يوماً)؛ استناداً إلى موافقة دائرة صحة كربلاء المقدسة.`); }
       if (!days) break;
       const sb = regSim(e, r.from, null, r.id), ss = regSim(e, r.from, { ...r }, r.id);
       if (ss.minA < 0 && ss.minA < sb.minA) err.push(`الرصيد المتراكم غير كافٍ (المتاح ${b.accum} يوم). تُستقطع الإجازة خارج العراق من الرصيد المتراكم.`);
       else info.push(`تُستقطع ${days} يوم من الرصيد المتراكم (المتاح ${b.accum} يوم).`);
-      if (!r.reason) warn.push("اكتب البلد والغرض من السفر في حقل السبب.");
       break; }
     case "emergency":
       if (days > b.emergencyLeft) err.push(`تجاوز سقف الإجازة الطارئة السنوي (${P.emergencyPerYear} أيام). المتبقي ${b.emergencyLeft}.`);
@@ -496,8 +496,8 @@ function editLeave(pre = {}) {
         ["wPath", "wDest", "wDestN"].forEach(i => show(i, sk)); show("wSTime", sk && g("path").value === "referral");
         show("wTo", !sk && t !== "hourly"); show("wHours", t === "hourly"); show("wTime", t === "hourly");
         show("wBirth", ["prenatal", "postnatal", "maternity", "childcare"].includes(t)); show("wTwins", t === "childcare");
-        show("wComm", ["longsick", "study", "unpaid"].includes(t)); show("wUK", t === "unpaid");
-        $("#lComm", el).textContent = t === "unpaid" ? "رقم وتاريخ كتاب الموافقة / المستند المؤيد" : "رقم وتاريخ قرار اللجنة الطبية / كتاب الموافقة"; show("wRep", ["maternity", "iddah", "longsick"].includes(t));
+        show("wComm", ["longsick", "study", "unpaid", "abroad"].includes(t)); show("wUK", t === "unpaid");
+        $("#lComm", el).textContent = t === "abroad" ? "رقم وتاريخ كتاب موافقة دائرة الصحة (لما زاد على صلاحية المركز)" : t === "unpaid" ? "رقم وتاريخ كتاب الموافقة / المستند المؤيد" : "رقم وتاريخ قرار اللجنة الطبية / كتاب الموافقة"; show("wRep", ["maternity", "iddah", "longsick"].includes(t));
         show("wSub", !sk && t !== "hourly"); show("wAddr", !sk); $("#wDirect", el) && show("wDirect", !sk);
         $("#lFrom", el).textContent = sk ? (g("path").value === "referral" ? "تاريخ سحب الاستمارة" : "تاريخ الانقطاع عن الدوام") : t === "hourly" ? "التاريخ" : "من تاريخ";
         const P = LV(); if (g("from").value && !g("to").value) { const fx = { prenatal: P.maternityBefore, maternity: P.maternityBefore, iddah: P.iddahDays, hajj: P.hajjDays }[t]; if (fx) g("to").value = addDays(g("from").value, fx - 1); }

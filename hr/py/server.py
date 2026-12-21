@@ -183,7 +183,9 @@ def leave_cap_err(con, it):
         if days > cap("unpaidShortCenter") and not str(it.get("committee") or "").strip():
             return f"مرفوض: صلاحية المركز {n(cap('unpaidShortCenter'))} يوماً؛ ما زاد يحتاج كتاب موافقة الجهة الأعلى (أدخل رقمه وتاريخه)."
     elif t == "abroad":
-        lim, used = cap("abroadMax"), days
+        lim, used = cap("regularPerInstance"), days
+        if days > cap("abroadMax") and not str(it.get("committee") or "").strip():
+            return f"مرفوض: صلاحية المركز {n(cap('abroadMax'))} يوماً للإجازة خارج العراق؛ ما زاد من صلاحية دائرة صحة كربلاء المقدسة (أدخل رقم كتاب موافقتها وتاريخه)."
     elif t == "regular":
         lim, used = cap("regularPerInstance"), days
         if days <= lim:

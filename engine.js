@@ -42,7 +42,7 @@ async function loadPy() {
   if (B) return;
   status("تحميل محرّك النظام…");
   const { loadPyodide } = await import("./pyodide/pyodide.mjs");
-  py = await loadPyodide({ indexURL: new URL("./pyodide/", location.href).href, stdout: () => {}, stderr: () => {} });
+  py = await loadPyodide({ indexURL: new URL("./pyodide/", import.meta.url).href, stdout: () => {}, stderr: () => {} });
   const [bridge, server] = await Promise.all(["py/bridge.py", "py/server.py"].map(u => fetch(u, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(u); return r.text(); })));
   SRC = server;
   py.FS.mkdirTree("/app"); py.FS.mkdirTree("/data");

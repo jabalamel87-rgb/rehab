@@ -268,15 +268,13 @@ function render() {
   root.innerHTML = `<div class="app"><aside class="side" id="side">
     <div class="brand">${logoHTML()}<div><b>${esc(cfg().centerName)}</b></div></div>
     <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
-    <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span>
-    <div class="row"><button id="chpw">كلمة المرور</button><button id="logout">خروج</button></div></div></aside>
+    <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span></div></aside>
     <div class="main"><header class="top"><button class="menu-btn" id="menu" aria-label="القائمة">${icon("menu", 24)}</button>
       <button class="hbrand hme" id="hav" title="الملف الشخصي" aria-label="الملف الشخصي"><span class="hav" id="havi">${avatarHTML()}</span><span class="htx"><b class="hname">${esc(S.me.name || S.me.username)}</b><small class="hrole">${esc(roleLabel(S.me))}</small><small class="hsys">نظام إدارة الموارد البشرية</small></span></button>
       <span class="hright"><span class="date">${longDate(today())}</span><button class="hib hbell" id="hbell" title="الإشعارات" aria-label="الإشعارات"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="nbadge" id="nbadge"></span></button><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
     <div class="ptitle"><h2>${title}</h2><span class="pwho">${esc(S.me.name || S.me.username)} · ${roleLabel(S.me)}</span></div>
     <div class="content" id="view"></div></div></div>`;
-  $("#logout").onclick = $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
-  $("#chpw").onclick = changePassword;
+  $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
   $("#hbell").onclick = e => { e.stopPropagation(); openBell(); };
   $("#hav").onclick = openProfile;
   bellSync();

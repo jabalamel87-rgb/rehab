@@ -112,7 +112,7 @@ def supervised(con, head_emp):
 def sup_online(con, sup):
     """هل للمسؤول المباشر حساب يوافق منه؟ (وإلا يُكتفى بتوقيعه الورقي كالسابق)"""
     if sup.get("empId"):
-        return bool(con.execute("SELECT 1 FROM users WHERE emp_id=? AND active=1 AND role IN ('head','manager')", (sup["empId"],)).fetchone())
+        return bool(con.execute("SELECT 1 FROM users WHERE emp_id=? AND active=1 AND role IN ('head','manager','admin')", (sup["empId"],)).fetchone())
     return bool(con.execute("SELECT 1 FROM users WHERE active=1 AND role='manager'").fetchone())
 
 
@@ -154,7 +154,7 @@ def save_notify(con, u, coll, od, it):
     if coll == "leaves":
         lid, lt, en = it["id"], it.get("type"), emp_name(con, it.get("empId"))
         when = it.get("from") or ""
-        if not od and it.get("status") == "pending_paper" and u["role"] in SELF_ROLES:
+        if not od and it.get("status") == "pending_paper" and (u["role"] in SELF_ROLES or (it.get("empId") == u["emp_id"] and not it.get("byHR"))):
             sup = it.get("sup") or {}
             if sup.get("status") == "pending":
                 to = users_of_emp(con, sup["empId"]) if sup.get("empId") else []
@@ -820,7 +820,7 @@ class H(BaseHTTPRequestHandler):
 
         if p == "/api/leave/sup" and method == "POST":
             # موافقة أو رفض المسؤول المباشر على طلب إجازة
-            if role not in ("head", "manager"):
+            if role not in ("head", "manager", "admin"):
                 return self.err("هذه الموافقة للمسؤول المباشر فقط", 403)
             with lock, db() as con:
                 lid = str(data.get("id") or "")
@@ -887,6 +887,12 @@ class H(BaseHTTPRequestHandler):
             leave_rules = bool(rule_keys)
             if (coll not in WRITE or role not in WRITE[coll]) and not leave_rules:
                 return self.err("ليست لديك صلاحية لهذه العملية", 403)
+            # مدير الموارد البشرية وموظفوها يقدّمون إجازاتهم لأنفسهم من «إجازاتي» كأي موظف
+            self_req = (role in ("admin", "hr") and bool(u["emp_id"]) and coll == "leaves" and parts[1] == "c" and method != "DELETE"
+                        and bool(data.get("selfReq")) and str(data.get("empId") or "") == u["emp_id"])
+            if self_req:
+                with db() as con0:
+                    self_req = not _rec(con0, "leaves", str(data.get("id") or ""))
             emp_limited = None  # حقول محددة فقط لموظف ليس لديه صلاحية «الموظفين»
             if role == "hr":
                 need = COLL_PERM.get(coll)
@@ -894,7 +900,7 @@ class H(BaseHTTPRequestHandler):
                     emp_limited = set().union(*[EMP_FIELDS_BY_PERM.get(x, set()) for x in perms])
                     if not emp_limited or method == "DELETE":
                         return self.err("ليست لديك صلاحية على بيانات الموظفين", 403)
-                elif need and need not in perms:
+                elif need and need not in perms and not self_req:
                     # موظف البصمة يسجّل (أو يلغي) الساعة الزمنية الناتجة عن قرار استفسار التأخر فقط
                     inq_leave = coll == "leaves" and "attendance" in perms and method != "DELETE" and all(
                         isinstance(x, dict) and x.get("fromInquiry") and x.get("type") == "hourly"
@@ -927,7 +933,7 @@ class H(BaseHTTPRequestHandler):
                         if leave_rules:
                             cur = _rec(con, "settings", "main") or {}
                             it = {**cur, **{k: it[k] for k in rule_keys if k in it}, "id": "main"}
-                    if role == "hr" and coll == "leaves" and "leaves" not in perms:
+                    if role == "hr" and coll == "leaves" and "leaves" not in perms and not self_req:
                         _o = con.execute("SELECT data FROM records WHERE coll='leaves' AND id=?", (str(it.get("id") or rid or ""),)).fetchone()
                         if _o and not (json.loads(_o["data"]).get("fromInquiry") and json.loads(_o["data"]).get("type") == "hourly"):
                             return self.err("هذا القسم ليس ضمن صلاحياتك", 403)
@@ -957,7 +963,9 @@ class H(BaseHTTPRequestHandler):
                         if it.get("updatedAt") and od.get("updatedAt") and it["updatedAt"] != od["updatedAt"]:
                             return self.err("عدّل مستخدم آخر هذا الطلب قبل قليل؛ حدّث الصفحة ثم أعد المحاولة", 409)
                     if coll == "leaves":
-                        if role in SELF_ROLES:  # الموظف يقدّم لنفسه فقط، ويسحب طلبه المعلّق
+                        if od and role == "hr" and od.get("empId") == u["emp_id"] and it.get("status") == "approved" and od.get("status") != "approved":
+                            return self.err("لا يعتمد موظف الإجازات إجازته بنفسه؛ يعتمدها موظف إجازات آخر أو مدير الموارد البشرية", 403)
+                        if role in SELF_ROLES or self_req:  # الموظف يقدّم لنفسه فقط، ويسحب طلبه المعلّق
                             if od:
                                 if od.get("empId") != u["emp_id"] or od.get("status") != "pending_paper" or it.get("status") != "cancelled":
                                     return self.err("لا يمكن تعديل هذا الطلب", 403)

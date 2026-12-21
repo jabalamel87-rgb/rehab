@@ -241,9 +241,10 @@ function roleLabel(u) {
   return pr ? pr[0] : (u.perms || []).length ? "موظف: " + u.perms.map(x => PERMS[x].split(" (")[0]).join(" + ") : "بدون صلاحيات";
 }
 function navFor() {
-  if (S.me.role !== "hr") return PAGES[S.me.role];
+  const mine = ["admin", "hr"].includes(S.me.role) && S.me.empId ? [["myleaves", "إجازاتي", "me"]] : [];   // إجازات مدير الموارد البشرية وموظفيها لأنفسهم
+  if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
-  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => can(pm) && out.push(all.find(x => x[0] === pg)));
+  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
   return out;
 }
 
@@ -267,15 +268,13 @@ function render() {
   root.innerHTML = `<div class="app"><aside class="side" id="side">
     <div class="brand">${logoHTML()}<div><b>${esc(cfg().centerName)}</b></div></div>
     <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
-    <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span>
-    <div class="row"><button id="chpw">كلمة المرور</button><button id="logout">خروج</button></div></div></aside>
+    <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span></div></aside>
     <div class="main"><header class="top"><button class="menu-btn" id="menu" aria-label="القائمة">${icon("menu", 24)}</button>
       <button class="hbrand hme" id="hav" title="الملف الشخصي" aria-label="الملف الشخصي"><span class="hav" id="havi">${avatarHTML()}</span><span class="htx"><b class="hname">${esc(S.me.name || S.me.username)}</b><small class="hrole">${esc(roleLabel(S.me))}</small><small class="hsys">نظام إدارة الموارد البشرية</small></span></button>
       <span class="hright"><span class="date">${longDate(today())}</span><button class="hib hbell" id="hbell" title="الإشعارات" aria-label="الإشعارات"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="nbadge" id="nbadge"></span></button><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
     <div class="ptitle"><h2>${title}</h2><span class="pwho">${esc(S.me.name || S.me.username)} · ${roleLabel(S.me)}</span></div>
     <div class="content" id="view"></div></div></div>`;
-  $("#logout").onclick = $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
-  $("#chpw").onclick = changePassword;
+  $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
   $("#hbell").onclick = e => { e.stopPropagation(); openBell(); };
   $("#hav").onclick = openProfile;
   bellSync();
@@ -423,7 +422,7 @@ function pgHome(v) {
   const series = wd.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
   const al = alertsList();
   const todayLeaves = act.filter(e => leaveOn(e.id, t));
-  v.innerHTML = `${S.me.role === "manager" ? supCard() : ""}
+  v.innerHTML = `${["manager", "admin"].includes(S.me.role) ? supCard() : ""}
   ${!isWorkday(t) ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
   <div class="kpis">
     ${kpi("الموظفون المستمرون", num(act.length), `${num(S.d.employees.length)} في السجل الكلي`, "var(--pri)", "#/employees")}

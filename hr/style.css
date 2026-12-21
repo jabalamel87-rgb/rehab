@@ -285,7 +285,6 @@ a.btn{text-decoration:none}
 .ptitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:16px 26px 0;max-width:1400px}
 .ptitle h2{margin:0;font-size:20px;color:var(--pri)}
 .pwho{color:var(--mut);font-size:12.5px;margin-inline-start:auto}
-.side .brand{display:none}
 .side{padding-top:env(safe-area-inset-top,0px)}
 
 /* ---------- عناوين البطاقات والأزرار: تلتف بدل أن تخرج عن الشاشة ---------- */
@@ -334,3 +333,17 @@ a.btn{text-decoration:none}
 .prof{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
 .pav{width:120px;height:120px;border-radius:50%;overflow:hidden;background:#eef8f6;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--pri)}
 @media (max-width:700px){.top .date{display:none}.hright{gap:6px}.hib,.hav{width:34px;height:34px}}
+
+/* ---------- ترويسة باسم الموظف وصورته، والشعار أعلى القائمة الجانبية ---------- */
+.side .brand{flex-direction:row-reverse;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px))}
+.side .brand>div{flex:1;min-width:0}
+.side .brand .logo{width:54px;height:54px;border-radius:50%;background:#fff;object-fit:contain;padding:2px}
+.side .brand b{font-size:14px}
+.side{padding-top:0}
+.hme{background:none;border:0;padding:0;cursor:pointer;font:inherit;text-align:start}
+.hme .hav{width:48px;height:48px;border-width:2px}
+.hme .hrole{font-size:12px;opacity:.95;font-weight:600}
+.hme .hsys{font-size:11px;opacity:.75}
+.hright{gap:8px}
+.hright .hib{width:40px;height:40px}
+@media (max-width:700px){.hme .hav{width:44px;height:44px}.hright .hib{width:38px;height:38px}.hname{-webkit-line-clamp:1}}

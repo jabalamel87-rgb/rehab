@@ -683,23 +683,15 @@ function showLeave(id) {
 function payText(l) { const sp = l.split; if (!sp) return l.pay; const parts = Object.entries(sp).filter(([, v]) => v > 0);
   if (parts.length === 1) return { full: "براتب تام", half: "بنصف راتب", reg: "تُحتسب من رصيد إجازته الاعتيادية", unpaid: "بدون راتب" }[parts[0][0]]; return "(" + l.pay + ")"; }
 function printOrder(id) {
-  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), c = cfg(), who = isF(e) ? "الموظفة" : "الموظف";
-  const body = `منح ${who} (${esc(e.name)}) / ${esc(e.jobTitle || "")} في ${esc(deptName(e.deptId))} إجازة ${esc(T.n)} لمدة (${l.days}) يوماً ${esc(payText(l))}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${l.letter ? `، استناداً إلى كتاب (${esc(l.letter.inst)}) المرقم (${esc(l.letter.no)}) في ${fmt(l.letter.date)}` : l.committee ? `، استناداً إلى (${esc(l.committee)})` : ""}.`;
-  const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>أمر إداري ${esc(l.ref)}</title><style>
-  @font-face{font-family:"Cairo";src:local("Cairo"),url("fonts/Cairo.ttf")}@page{size:A4;margin:16mm 18mm}
-  body{font-family:"Cairo","Segoe UI",Tahoma,sans-serif;font-size:16px;line-height:2.1;color:#000;margin:0}
-  .hd{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;font-weight:700;line-height:1.8}
-  .hd img{height:95px;justify-self:center}h2{text-align:center;text-decoration:underline;margin:18px 0}p{text-align:justify;margin:0 0 6px}
-  .sig{display:flex;justify-content:flex-end;margin-top:50px;text-align:center;font-weight:700}.sig>div{min-width:300px}
-  .no-print{position:fixed;top:10px;left:10px;font:inherit;padding:4px 14px}@media screen{body{max-width:760px;margin:30px auto;padding:30px 40px;box-shadow:0 0 0 1px #ddd}}@media print{.no-print{display:none}}</style></head><body>
-  <button class="no-print" onclick="print()">طباعة</button>
-  <div class="hd"><div>جمهورية العراق<br>وزارة الصحة<br>${esc(c.authority)}<br>${esc(c.centerName)}<br>التاريخ: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</div><img src="assets/moh-logo.png" onerror="this.style.visibility='hidden'"><div></div></div>
-  <h2>أمر إداري</h2><p>استناداً إلى أحكام ${esc(T.law)}، والصلاحيات المخوّلة لنا، تقرر ما يأتي:</p>
-  <p style="padding-inline-start:20px">1. ${body}</p><p style="padding-inline-start:20px">2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.</p>
-  <div class="sig"><div><div style="height:50px"></div>${esc(P.orderSignTitle)}<br>${esc(P.orderSignName)}<br>${P.orderSignPost ? esc(P.orderSignPost) + "<br>" : ""}التاريخ: &nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;${(l.orderDate || today()).slice(0, 4)}</div></div>
-  <p style="margin-top:40px;font-size:13px">نسخة منه إلى: ${String(P.orderCopies || "").split("\n").map(s => s.trim()).filter(Boolean).map(s => esc(s === "الموظف المعني" ? (isF(e) ? "الموظفة المعنية" : s) : s)).join(" / ")}</p></body></html>`;
-  const w = window.open("", "_blank"); w.document.write(html); w.document.close();
-  const walk = w.document.createTreeWalker(w.document.body, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) n.nodeValue = arDig(n.nodeValue);
+  // أمر الإجازة يُطبع بقالب الأمر الإداري نفسه الذي تصدره الموارد البشرية (letterHTML في letters.js): الترويسة والتوقيع و«نسخة منه إلى»
+  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), cf = ltCfg(), who = isF(e) ? "الموظفة" : "الموظف";
+  const main = `منح ${who} (${e.name || ""}) / ${e.jobTitle || ""} في ${deptName(e.deptId)} إجازة ${T.n} لمدة (${l.days}) يوماً ${payText(l)}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${l.letter ? `، استناداً إلى كتاب (${l.letter.inst}) المرقم (${l.letter.no}) في ${fmt(l.letter.date)}` : l.committee ? `، استناداً إلى (${l.committee})` : ""}.`;
+  const body = [`استناداً إلى أحكام ${T.law}، والصلاحيات المخوّلة لنا، تقرر ما يأتي:`, `1. ${main}`, `2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.`].join("\n");
+  const cc = String(P.orderCopies || "").split("\n").map(s => s.trim()).filter(Boolean).map(s => s === "الموظف المعني" && isF(e) ? "الموظفة المعنية" : s);
+  const by = [...(l.history || [])].reverse().find(h => /اعتماد|الأمر/.test(h.act || ""))?.by;
+  printLetter({ type: "order", number: l.orderNo || "", date: l.orderDate || today(), showNo: !!l.orderNo, greet: "", close: "", body, cc,
+    signerJob: P.orderSignTitle || "", signer: P.orderSignName || "", signerTitle: P.orderSignPost || "", font: cf.font || "Arial",
+    createdBy: by || S.me?.name || "", createdAt: l.orderDate || today() });
 }
 
 /* ---------- الصفحات ---------- */

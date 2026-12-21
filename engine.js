@@ -164,7 +164,7 @@ async function commit(by) {
     await F.runTransaction(db, async tx => {
       const m = await tx.get(metaRef);
       if (!m.exists() || m.data().v !== V) throw new Conflict();
-      parts.forEach((p, i) => tx.set(F.doc(db, "log", String(V + 1 + i)), { v: V + 1 + i, d: p, by: UID || by || "", cid, at: F.serverTimestamp() }));
+      parts.forEach((p, i) => tx.set(F.doc(db, "log", String(V + 1 + i)), { v: V + 1 + i, d: p, by: UID || by || "", au: auth.currentUser ? auth.currentUser.uid : "", cid, at: F.serverTimestamp() }));
       tx.update(metaRef, { v: V + parts.length });
     });
   } catch (e) {

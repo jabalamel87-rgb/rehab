@@ -6,8 +6,10 @@ import * as L from "./leader.js";
 import * as Self from "./self.js";
 
 const err = E.err;
-const IDLE_MIN = 10;                          // خروج تلقائي بعد 10 دقائق دون استخدام (كالنظام الأصلي)
-const LASTK = "hr_last";
+const IDLE_MIN = 20;                          // خروج تلقائي بعد 20 دقيقة دون استخدام…
+const IDLE_ROLES = ["admin", "manager"];      // …لمدير النظام ومدير المركز فقط؛ باقي الموظفين يبقى دخولهم محفوظًا
+const LASTK = "hr_last", ROLEK = "hr_role";
+const idleOut = () => IDLE_ROLES.includes(localStorage.getItem(ROLEK)) && Date.now() - +(localStorage.getItem(LASTK) || 0) > IDLE_MIN * 60000;
 let MODE = null, ME = null;
 
 // ------------------------------------------------------------ شاشة التحميل
@@ -67,6 +69,7 @@ async function enter(user, fresh) {
   }
   unbusy();
   localStorage.setItem(LASTK, String(Date.now()));
+  localStorage.setItem(ROLEK, ME.role || "");
   idleWatch();
   return ME;
 }
@@ -77,12 +80,12 @@ function idleWatch() {
   const touch = () => localStorage.setItem(LASTK, String(Date.now()));
   let t = 0;
   ["pointerdown", "keydown", "touchstart", "wheel"].forEach(ev => addEventListener(ev, () => { const n = Date.now(); if (n - t > 15000) { t = n; touch(); } }, { passive: true, capture: true }));
-  setInterval(() => { if (Date.now() - +(localStorage.getItem(LASTK) || 0) > IDLE_MIN * 60000) logout(); }, 30000);
+  setInterval(() => { if (idleOut()) logout(); }, 30000);
 }
 async function logout() {
   try { if (MODE === "full") await E.request("POST", "/api/_logout", {}); else if (MODE === "self") Self.send("POST", "/api/_logout", {}, true); } catch (e) { }
   MODE = null; ME = null;
-  localStorage.removeItem(LASTK);
+  localStorage.removeItem(LASTK); localStorage.removeItem(ROLEK);
   await E.signOutAll();
   setTimeout(() => location.replace(location.pathname), 30);
 }
@@ -195,7 +198,7 @@ let readyRes; export const ready = new Promise(r => readyRes = r);
       if (await E.setupNeeded()) { await setup(); return; }
       readyRes(); return;
     }
-    if (Date.now() - +(localStorage.getItem(LASTK) || 0) > IDLE_MIN * 60000) { await E.signOutAll(); readyRes(); return; }
+    if (idleOut()) { localStorage.removeItem(ROLEK); await E.signOutAll(); readyRes(); return; }
     await enter(user, false);
     readyRes();
   } catch (e) {

@@ -53,7 +53,7 @@ EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "las
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
 SELF_ROLES = {"employee", "head", "manager"}
 SELF_LEAVE_FIELDS = {"id", "type", "from", "to", "hours", "time", "birth", "twins", "committee", "report", "addr", "sub",
-                     "reason", "days", "pay", "split", "history", "byHR"}
+                     "reason", "days", "pay", "split", "history", "byHR", "lateAbs"}
 VALID_ROLES = ("admin", "hr", "employee", "head", "manager")
 
 

@@ -41,6 +41,9 @@ WRITE = {
     "settings":   {"admin"},
 }
 COLLECTIONS = list(WRITE.keys())
+# مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
+RULE_KEYS = {"leaves": {"leave"},
+             "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays"}}
 # أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
 ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
@@ -53,7 +56,7 @@ EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "las
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
 SELF_ROLES = {"employee", "head", "manager"}
 SELF_LEAVE_FIELDS = {"id", "type", "from", "to", "hours", "time", "birth", "twins", "committee", "report", "addr", "sub",
-                     "reason", "days", "pay", "split", "history", "byHR", "lateAbs"}
+                     "reason", "days", "pay", "split", "history", "byHR", "lateAbs", "unpaidKind"}
 VALID_ROLES = ("admin", "hr", "employee", "head", "manager")
 
 
@@ -776,9 +779,12 @@ class H(BaseHTTPRequestHandler):
         parts = p.strip("/").split("/")
         if len(parts) >= 3 and parts[0] == "api" and parts[1] in ("c", "bulk"):
             coll = parts[2]
-            if coll not in WRITE or role not in WRITE[coll]:
-                return self.err("ليست لديك صلاحية لهذه العملية", 403)
             perms = user_perms(u)
+            # موظف الإجازات وموظف العلاوات يحدّثان ضوابط قسمهما وحدها وفق كتب الوزارة الواردة
+            rule_keys = set().union(*[RULE_KEYS[x] for x in perms if x in RULE_KEYS]) if coll == "settings" and role == "hr" and method != "DELETE" else set()
+            leave_rules = bool(rule_keys)
+            if (coll not in WRITE or role not in WRITE[coll]) and not leave_rules:
+                return self.err("ليست لديك صلاحية لهذه العملية", 403)
             emp_limited = None  # حقول محددة فقط لموظف ليس لديه صلاحية «الموظفين»
             if role == "hr":
                 need = COLL_PERM.get(coll)
@@ -816,6 +822,9 @@ class H(BaseHTTPRequestHandler):
                         continue
                     if coll == "settings":
                         it["id"] = "main"
+                        if leave_rules:
+                            cur = _rec(con, "settings", "main") or {}
+                            it = {**cur, **{k: it[k] for k in rule_keys if k in it}, "id": "main"}
                     if role == "hr" and coll == "leaves" and "leaves" not in perms:
                         _o = con.execute("SELECT data FROM records WHERE coll='leaves' AND id=?", (str(it.get("id") or rid or ""),)).fetchone()
                         if _o and not (json.loads(_o["data"]).get("fromInquiry") and json.loads(_o["data"]).get("type") == "hourly"):

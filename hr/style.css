@@ -311,3 +311,4 @@ a.btn{text-decoration:none}
   .tbl-wrap table:not(.nocard) td>div{flex-wrap:wrap;min-width:0}
   .tbl-wrap table:not(.nocard) td.wrap:not(:first-child){justify-content:flex-end}
 }
+.prow>b{max-width:58%;text-align:end}

@@ -44,7 +44,7 @@ let LIVE = { stamp: null, busy: false };
 const DEFAULTS = {
   centerName: "مركز الإمام الحسين (ع) للتأهيل الطبي والأطراف الصناعية", authority: "دائرة صحة كربلاء المقدسة", centerNameEn: "Imam Hussein Center for Medical Rehabilitation and Prosthetics", authorityEn: "Holy Karbala Health Directorate",
   workStart: "08:00", workEnd: "14:30", lateGrace: 15, outFrom: "14:15", outTo: "15:00", inqReplyDays: 1, inqInAfter: "09:00", autoHourlyFrom: "08:36", autoHourlyHours: 1, lateMaxPerMonth: 4, graceMode: "full", weekend: [5, 6],
-  retirementAge: 60, backupTime: "13:30", stagesPerGrade: 11,
+  retirementAge: 60, backupTime: "13:30", stagesPerGrade: 11, allowMonths: 12, contractWarnDays: 90,
   promoYears: { 10: 4, 9: 4, 8: 4, 7: 4, 6: 4, 5: 5, 4: 5, 3: 5, 2: 5, 1: 5 },
   divisions: [{ id: "dv1", name: "شعبة الأطراف والمساند الصناعية" }, { id: "dv2", name: "شعبة التأهيل الطبي" }, { id: "dv3", name: "شعبة إدارة الموارد البشرية" }],
   categories: ["طبيب", "معالج طبيعي", "معالج وظيفي", "معالج نطق", "فني أطراف ومساند", "ممرض", "صيدلي", "إداري", "محاسب", "خدمات"],
@@ -142,7 +142,7 @@ function dues(e) {
     const baseA = e.lastAllowanceDate || e.hireDate;
     if (baseA) {
       const cr = sumAfter("كتاب شكر", baseA), dl = sumAfter("عقوبة", baseA);
-      out.allow = Number(e.stage) >= Number(c.stagesPerGrade || 11) ? null : addMonths(baseA, 12 - cr + dl);
+      out.allow = Number(e.stage) >= Number(c.stagesPerGrade || 11) ? null : addMonths(baseA, Number(c.allowMonths || 12) - cr + dl);
       out.allowCredit = cr; out.allowDelay = dl; out.maxStage = Number(e.stage) >= Number(c.stagesPerGrade || 11);
     }
     const baseP = e.lastPromotionDate || e.hireDate; const yrs = Number(c.promoYears?.[e.grade] || 4);
@@ -1091,15 +1091,29 @@ function pgPromotions(v) {
     setTimeout(() => { $("#pw").onchange = ev => { S.sub.prWin = ev.target.value; render(); }; $("#ex").onclick = () => csv("الاستحقاقات", ["الرقم الوظيفي", "الاسم", "الدرجة", "المرحلة", "آخر علاوة", "العلاوة القادمة", "آخر ترقية", "الترقية القادمة"], rows.map(({ e, d }) => [e.empNo, e.name, e.grade, e.stage, e.lastAllowanceDate, d.allow, e.lastPromotionDate, d.promo])); });
   } else if (tab === "contract") {
     const rows = activeEmps().filter(e => e.contractEnd).sort((a, b) => a.contractEnd.localeCompare(b.contractEnd));
-    body = `<div class="card" style="padding:0">${table(["الموظف", "نوع التعيين", "تاريخ انتهاء العقد", "الحالة"], rows.map(e => { const [s, c] = dueState(e.contractEnd, 90); return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${esc(e.employmentType)}</td><td>${fmt(e.contractEnd)}</td><td>${pill(s.startsWith("مستحق") ? "منتهٍ" : s, c)}</td></tr>`; }), "لا توجد عقود")}</div>`;
+    body = `<div class="card" style="padding:0">${table(["الموظف", "نوع التعيين", "تاريخ انتهاء العقد", "الحالة"], rows.map(e => { const [s, c] = dueState(e.contractEnd, Number(cfg().contractWarnDays || 90)); return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${esc(e.employmentType)}</td><td>${fmt(e.contractEnd)}</td><td>${pill(s.startsWith("مستحق") ? "منتهٍ" : s, c)}</td></tr>`; }), "لا توجد عقود")}</div>`;
   } else if (tab === "retire") {
     const rows = activeEmps().map(e => ({ e, r: dues(e).retire })).filter(x => x.r && daysBetween(t, x.r) <= 365 * 3).sort((a, b) => a.r.localeCompare(b.r));
     body = `<p class="hint">الموظفون الذين يبلغون سن التقاعد (${cfg().retirementAge} سنة) خلال 3 سنوات.</p><div class="card" style="padding:0">${table(["الموظف", "تاريخ الميلاد", "تاريخ الإحالة", "المتبقي"], rows.map(({ e, r }) => { const dd = daysBetween(t, r); return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${fmt(e.birthDate)}</td><td>${fmt(r)}</td><td>${pill(dd <= 0 ? "بلغ السن القانونية" : Math.ceil(dd / 30) + " شهر", dd <= 180 ? "bad" : dd <= 365 ? "warn" : "")}</td></tr>`; }), "لا يوجد")}</div>`;
+  } else if (tab === "rules") {
+    const c = cfg(), ed = S.me.role === "admin" || can("promotions"), dis = ed ? "" : "disabled";
+    body = `<div class="card"><h3>ضوابط العلاوات والترقيات والتقاعد</h3><div class="lmsg warn">عدّلها عند ورود كتب أو تعليمات جديدة من الوزارة. تُطبَّق فوراً على مواعيد الاستحقاق.${ed ? "" : " (التعديل لمدير الموارد البشرية وموظف العلاوات والترقيات)"}</div>
+      <div class="form" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
+      <div><label>مدة العلاوة السنوية (شهر)</label><input type="number" min="1" name="allowMonths" value="${c.allowMonths ?? 12}" ${dis}></div>
+      <div><label>عدد المراحل في كل درجة</label><input type="number" min="1" name="stagesPerGrade" value="${c.stagesPerGrade}" ${dis}></div>
+      <div><label>سن الإحالة على التقاعد</label><input type="number" min="1" name="retirementAge" value="${c.retirementAge}" ${dis}></div>
+      <div><label>التنبيه قبل انتهاء العقد (يوم)</label><input type="number" min="0" name="contractWarnDays" value="${c.contractWarnDays ?? 90}" ${dis}></div>
+      <div class="full"><label>المدة الأصغرية للترقية (سنوات) لكل درجة</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px">${Array.from({ length: 10 }, (_, i) => 10 - i).map(g => `<div><span class="small muted">الدرجة ${g}</span><input type="number" min="0" step="any" data-py="${g}" value="${c.promoYears?.[g] ?? 4}" ${dis}></div>`).join("")}</div></div></div>
+      ${ed ? `<div class="toolbar" style="margin:14px 0 0"><button class="btn" id="prs">حفظ الضوابط</button></div>` : ""}
+      <p class="hint">كتب الشكر تُقدِّم موعد العلاوة والترقية بعدد أشهر القِدَم، والعقوبات تؤخّره، ويُحتسبان تلقائياً من «الكتب والأوامر».</p></div>`;
   } else {
     const P = [...S.d.promotions].sort((a, b) => b.date.localeCompare(a.date));
     body = `<div class="card" style="padding:0">${promoTable(P)}</div>`;
   }
-  v.innerHTML = tabs("pr", [["due", "الاستحقاقات"], ["contract", "العقود"], ["retire", "التقاعد"], ["log", "سجل العلاوات والترقيات"]]) + body;
+  v.innerHTML = tabs("pr", [["due", "الاستحقاقات"], ["contract", "العقود"], ["retire", "التقاعد"], ["log", "سجل العلاوات والترقيات"], ["rules", "الضوابط"]]) + body;
+  const prs = $("#prs", v); if (prs) prs.onclick = guard(async () => { const g = n => Number($(`[name="${n}"]`, v).value); const py = {}; $$("[data-py]", v).forEach(i => py[i.dataset.py] = Number(i.value));
+    if (!(g("allowMonths") > 0) || !(g("stagesPerGrade") > 0) || !(g("retirementAge") > 0)) throw new Error("أدخل قيماً صحيحة");
+    await save("settings", { ...S.d.settings, allowMonths: g("allowMonths"), stagesPerGrade: g("stagesPerGrade"), retirementAge: g("retirementAge"), contractWarnDays: g("contractWarnDays"), promoYears: py }); toast("تم حفظ ضوابط العلاوات والترقيات"); render(); });
   bindRowActions(v);
 }
 
@@ -1203,15 +1217,15 @@ async function pgSettings(v) {
       <div><label>عدد التأخيرات المسموح بها شهرياً</label><input type="number" min="0" max="31" name="lateMaxPerMonth" value="${c.lateMaxPerMonth ?? 4}"><div class="hint">التأخير الذي يليها يُعدّ غياباً (0 = بلا حد).</div></div>
       <div><label>يُوجَّه استفسار لمن يحضر بعد الساعة</label><input type="time" name="inqInAfter" value="${c.inqInAfter || "09:00"}"></div>
       <div><label>مهلة الجواب عن استفسار البصمة (يوم عمل)</label><input type="number" min="0" max="10" name="inqReplyDays" value="${c.inqReplyDays ?? 1}"></div>
-      <div class="sect">العلاوات والترقيات والتقاعد</div><div><label>سن الإحالة على التقاعد</label><input type="number" name="retirementAge" value="${c.retirementAge}"></div><div><label>عدد المراحل في كل درجة</label><input type="number" name="stagesPerGrade" value="${c.stagesPerGrade}"></div>
-      <div class="full"><label>المدة الأصغرية للترقية (سنوات) لكل درجة</label><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${Array.from({ length: 10 }, (_, i) => 10 - i).map(g => `<div><span class="small muted">الدرجة ${g}</span><input type="number" data-py="${g}" value="${c.promoYears?.[g] ?? 4}"></div>`).join("")}</div></div>
+      <div class="sect">العلاوات والترقيات والتقاعد</div><div class="full hint">انتقلت ضوابطها إلى «العلاوات والترقيات» ← «الضوابط»، ويعدّلها مدير الموارد البشرية وموظف العلاوات والترقيات.</div>
+
       
       </div><div class="toolbar" style="margin:16px 0 0"><button class="btn" id="sg">حفظ الإعدادات</button></div></div>`;
     const gx = () => { const lf = $("#g1").value, of = $("#g2").value, ot = $("#g4").value, iq = $('[name="inqInAfter"]').value;
       const add = (t, m) => { const x = toMin(t) + m; return `${pad(Math.floor(x / 60))}:${pad(((x % 60) + 60) % 60)}`; };
       $("#gex").innerHTML = `الحضور حتى ${add(lf, -1)} ← بلا تأخير · من ${lf} إلى ${iq} ← تأخير + ساعة زمنية · بعد ${iq} ← استفسار · الانصراف قبل ${of} ← خروج مبكر · من ${of} إلى ${ot} ← سليم · بعد ${ot} ← لا تُحتسب البصمة`; };
     ["#g1", "#g2", "#g4"].forEach(k => $(k).addEventListener("input", gx)); $('[name="inqInAfter"]').addEventListener("input", gx); gx();
-    $("#sg").onclick = guard(async () => { const vv = formVals(b); const py = {}; $$("[data-py]", b).forEach(i => py[i.dataset.py] = Number(i.value)); await save("settings", { ...S.d.settings, ...vv, promoYears: py, weekend: [5, 6] }); toast("تم حفظ الإعدادات"); render(); });
+    $("#sg").onclick = guard(async () => { const vv = formVals(b); await save("settings", { ...S.d.settings, ...vv, weekend: [5, 6] }); toast("تم حفظ الإعدادات"); render(); });
   } else if (tab === "dept") {
     const DV = cfg().divisions, empOpts = sel => `<option value="">— لا يوجد —</option>` + activeEmps().slice().sort((a, c) => a.name.localeCompare(c.name, "ar")).map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} — ${esc(deptName(e.deptId))}</option>`).join("");
     const hn = id => id ? esc(emp(id)?.name || "—") : `<span class="muted">—</span>`;

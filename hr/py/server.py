@@ -91,14 +91,12 @@ def divisions(con):
 
 
 def supervisor_of(con, emp_id):
-    """المسؤول المباشر للموظف: مسؤول شعبته (ومسؤول الشعبة نفسه مسؤوله مدير المركز).
-    مسؤول الوحدة لا يُستعمل إلا لوحدة بلا شعبة أو شعبة لم يُحدَّد مسؤولها. "" = مدير المركز."""
+    """المسؤول المباشر للموظف: مسؤول شعبته، وإلا مدير المركز ("").
+    مسؤول الوحدة لا علاقة له بالموافقة، ومسؤول الشعبة نفسه مسؤوله مدير المركز."""
     e = _rec(con, "employees", emp_id) or {}
     d = _rec(con, "departments", e.get("deptId")) or {}
     dv = next((x for x in divisions(con) if x.get("id") == d.get("divId")), {})
-    if dv.get("headEmpId"):
-        return "" if dv["headEmpId"] == emp_id else dv["headEmpId"]
-    c = d.get("headEmpId")
+    c = dv.get("headEmpId")
     return c if c and c != emp_id else ""
 
 

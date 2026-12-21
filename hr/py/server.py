@@ -744,8 +744,9 @@ class H(BaseHTTPRequestHandler):
                 if not ok and not note:
                     return self.err("اكتب سبب الرفض")
                 who = u["name"] or uname
-                l["sup"] = {**sup, "status": "approved" if ok else "rejected", "by": who, "byEmp": u["emp_id"], "at": now(), "note": note}
-                l.setdefault("history", []).append({"by": who, "role": "المسؤول المباشر" if role == "head" else "مدير المركز",
+                proxy = role == "manager" and bool(sup.get("empId")) and sup.get("empId") != u["emp_id"]   # المدير بدلًا عن مسؤول الشعبة
+                l["sup"] = {**sup, "status": "approved" if ok else "rejected", "by": who, "byEmp": u["emp_id"], "at": now(), "note": note, **({"proxy": True} if proxy else {})}
+                l.setdefault("history", []).append({"by": who, "role": ("مدير المركز (بدلاً عن مسؤول الشعبة)" if proxy else "المسؤول المباشر" if role == "head" else "مدير المركز"),
                                                     "act": "موافقة المسؤول المباشر في النظام" if ok else "رفض المسؤول المباشر",
                                                     "at": datetime.now().isoformat(timespec="seconds"), "note": note})
                 if not ok:

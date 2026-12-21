@@ -85,17 +85,18 @@ const stPill = s => pill(...(ST[s] || [s, ""]));
 const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
 const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
   return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
-const supMine = l => l.status === "pending_paper" && l.sup?.status === "pending" && l.empId !== S.me.empId && (l.sup.empId ? l.sup.empId === S.me.empId : S.me.role === "manager");
+const supMine = l => l.status === "pending_paper" && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || l.sup.empId === S.me.empId);
+const supProxy = l => S.me.role === "manager" && !!l.sup?.empId && l.sup.empId !== S.me.empId;   // موافقة المدير بدلًا عن مسؤول الشعبة
 function supCard() {
   const L = S.d.leaves.filter(supMine).sort((a, c) => a.from.localeCompare(c.from));
   setTimeout(() => $$("[data-sup]").forEach(b => b.onclick = ev => { ev.stopPropagation(); supDecide(b.dataset.sup); }));
   if (!L.length) return "";
-  return `<div class="card" style="border:2px solid var(--warn)"><h3>طلبات إجازة بانتظار موافقتك <span class="pill warn">${L.length}</span></h3>${table(["الموظف", "النوع", "الفترة", "المدة", ""], L.map(l => `<tr><td>${person(emp(l.empId), "رقم الطلب " + (l.ref || ""))}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}${l.to && l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td><td><b>${dur(l)}</b></td><td><button class="btn sm" data-sup="${l.id}">مراجعة</button></td></tr>`))}</div>`;
+  return `<div class="card" style="border:2px solid var(--warn)"><h3>طلبات إجازة بانتظار موافقتك <span class="pill warn">${L.length}</span></h3>${S.me.role === "manager" && L.some(supProxy) ? `<p class="hint">تظهر لك أيضاً الطلبات المعلّقة لدى مسؤولي الشعب، لتوافق عليها بدلاً عنهم إن تعذّرت موافقتهم (إجازة، أو لم ينتبهوا). تُسجَّل الموافقة باسمك.</p>` : ""}${table(["الموظف", "النوع", "الفترة", "المدة", ""], L.map(l => `<tr><td>${person(emp(l.empId), supProxy(l) ? "لدى مسؤول الشعبة: " + supName(l.sup) : undefined)}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}${l.to && l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td><td><b>${dur(l)}</b></td><td><button class="btn sm" data-sup="${l.id}">مراجعة</button></td></tr>`))}</div>`;
 }
 function supDecide(id) {
   const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {};
   modal({ title: `طلب إجازة ${esc(tn(l))} — ${esc(e.name)}`, size: "sm",
-    body: `<p>${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}</p><p><b>الفترة:</b> ${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + dur(l)}</p>${l.sub ? `<p><b>البديل:</b> ${esc(l.sub)}</p>` : ""}${l.reason && !["sick", "longsick", "maternity", "childcare", "iddah"].includes(l.type) ? `<p><b>السبب:</b> ${esc(l.reason)}</p>` : ""}
+    body: `${supProxy(l) ? `<div class="lmsg info">هذا الطلب بانتظار مسؤول الشعبة <b>${esc(supName(l.sup))}</b>. موافقتك هنا بدلاً عنه بصفتك مدير المركز، وتُسجَّل باسمك.</div>` : ""}<p>${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}</p><p><b>الفترة:</b> ${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + dur(l)}</p>${l.sub ? `<p><b>البديل:</b> ${esc(l.sub)}</p>` : ""}${l.reason && !["sick", "longsick", "maternity", "childcare", "iddah"].includes(l.type) ? `<p><b>السبب:</b> ${esc(l.reason)}</p>` : ""}
       <label class="small"><b>ملاحظة</b> (إلزامية عند الرفض)</label><textarea name="note"></textarea>
       <div class="toolbar" style="margin:12px 0 0"><button class="btn ok" data-d="1">موافقة</button><button class="btn bad" data-d="0">رفض</button></div>`,
     onMount: bg => $$("[data-d]", bg).forEach(b => b.onclick = guard(async () => {

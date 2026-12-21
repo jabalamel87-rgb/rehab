@@ -825,7 +825,7 @@ function leaveCards(e) {
     kpi("الرصيد المتراكم", num(b.accum), `يوم · الحد الأعلى ${P.regularMax} · يُستخدم بطلب خطي`, "var(--ok)") +
     kpi("رصيد الزمنية المتراكم", `${num(b.hourlyAcc)}/${P.hoursPerDay}`, `ساعة · عند اكتمالها يُخصم يوم من المتراكم${b.lateHours ? ` · منها ${b.lateHours} ساعة تأخر` : ""}`, "var(--pri)") +
     kpi("الزمنية هذا الشهر", `${num(u.hrs)}/${P.hourlyMonthCap}`, `ساعة${lateM ? ` · منها ${lateM} تأخر` : ""}`, u.hrs > P.hourlyMonthCap ? "var(--bad)" : "var(--pri)") +
-    (() => { const s = sickInfo(e); return kpi("المرضية المتاحة براتب تام", num(s.nowF), `يوم · المتراكم ${num(b.sickFull)} · السقف ${P.sickCaseFull} في الحالة و${P.sick5yFull} خلال 5 سنوات (م 46)`, "var(--info)") + kpi("المرضية المتاحة بنصف راتب", num(s.nowH), `يوم · المتراكم ${num(b.sickHalf)} · السقف ${P.sickCaseHalf} في الحالة و${P.sick5yHalf} خلال 5 سنوات (م 46)`, "var(--info)"); })() +
+    (() => { const s = sickInfo(e); const aF = Math.max(0, Math.min(b.sickFull, s.r5F)), aH = Math.max(0, Math.min(b.sickHalf, s.r5H)); return kpi("المرضية المتاحة براتب تام", num(aF), `يوم خلال 5 سنوات (السقف ${P.sick5yFull}، استُخدم ${num(s.y5F)}) · دفعة واحدة حتى ${num(Math.min(aF, P.sickCaseFull))} (م 46)`, "var(--info)") + kpi("المرضية المتاحة بنصف راتب", num(aH), `يوم خلال 5 سنوات (السقف ${P.sick5yHalf}، استُخدم ${num(s.y5H)}) · دفعة واحدة حتى ${num(Math.min(aH, P.sickCaseHalf))} (م 46)`, "var(--info)"); })() +
     kpi(`الطارئة المتبقية (${today().slice(0, 4)})`, b.emergencyLeft, `من ${P.emergencyPerYear} أيام`, "var(--warn)") +
     (isF(e) ? kpi("رعاية الطفل المستخدمة", `${b.childcareUsed}/${P.childcareMaxTimes}`, "مرة خلال الخدمة", "var(--acc)") : "");
 }

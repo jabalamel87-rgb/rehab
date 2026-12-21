@@ -676,9 +676,11 @@ class H(BaseHTTPRequestHandler):
                         return self.err("صلاحية غير صالحة")
                     if con.execute("SELECT 1 FROM users WHERE username=?", (un,)).fetchone():
                         return self.err("اسم المستخدم مستخدم مسبقاً")
+                    if data.get("empId") and con.execute("SELECT 1 FROM users WHERE emp_id=?", (data.get("empId"),)).fetchone():
+                        return self.err("لهذا الموظف حساب مرتبط بملفه مسبقاً")
                     salt, h = hash_pw(str(data["password"]))
                     con.execute("INSERT INTO users(id,username,name,role,emp_id,salt,hash,active,must_change,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                                (uuid.uuid4().hex, un, data.get("name"), data["role"], data.get("empId"),
+                                (uuid.uuid4().hex, un, data.get("name"), data["role"], data.get("empId") or None,
                                  salt, h, 1, 1, now()))
                     if data.get("role") == "hr":  # بدون أقسام حتى يحددها المدير
                         con.execute("UPDATE users SET perms=? WHERE username=?", (clean_perms(data.get("perms") if isinstance(data.get("perms"), list) else []), un))
@@ -702,6 +704,13 @@ class H(BaseHTTPRequestHandler):
                     if target["id"] == u["id"] and not data["active"]:
                         return self.err("لا يمكنك إيقاف حسابك")
                     con.execute("UPDATE users SET active=? WHERE id=?", (1 if data["active"] else 0, uid))
+                if "empId" in data:  # ربط حساب قائم بملف موظف (لتظهر له صفحات شؤونه الوظيفية)
+                    eid = str(data.get("empId") or "").strip() or None
+                    if eid and not con.execute("SELECT 1 FROM records WHERE coll='employees' AND id=?", (eid,)).fetchone():
+                        return self.err("ملف الموظف غير موجود")
+                    if eid and con.execute("SELECT 1 FROM users WHERE emp_id=? AND id!=?", (eid, uid)).fetchone():
+                        return self.err("لهذا الموظف حساب آخر مرتبط بملفه")
+                    con.execute("UPDATE users SET emp_id=? WHERE id=?", (eid, uid))
                 if "name" in data:
                     con.execute("UPDATE users SET name=? WHERE id=?", (data["name"], uid))
                 if data.get("password"):

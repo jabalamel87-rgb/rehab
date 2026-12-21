@@ -85,6 +85,137 @@ def _rec(con, coll, rid):
     r = con.execute("SELECT data FROM records WHERE coll=? AND id=?", (coll, rid or "")).fetchone()
     return json.loads(r["data"]) if r else None
 
+# ---------------- قواعد المنع الصارمة للإجازات (في صلب النظام) ----------------
+# تُطبَّق في الخادم على كل حفظ لإجازة مهما كان مصدره (الواجهة، الهاتف، الجهاز المناوب)، فلا يُقبل طلب يتجاوز السقف.
+# القيم الافتراضية مطابقة لـ LV_DEFAULTS في leaves.js، ويغلب عليها ما يحدده موظف الإجازات في «الضوابط».
+LEAVE_CAPS = {"maternityBefore": 21, "maternityAfter": 51, "iddahDays": 130, "hajjDays": 30, "childcareFull": 180, "childcareHalf": 180,
+              "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayMax": 2,
+              "monthLeaveCap": 3, "hoursPerDay": 7, "abroadMax": 15, "unpaidShortCenter": 60, "unpaidShortCareer": 730}
+LEAVE_N = {"regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
+           "postnatal": "ما بعد الوضع", "abroad": "الاعتيادية خارج العراق", "childcare": "رعاية الطفل", "iddah": "العدة", "hajj": "الحج", "unpaid": "بدون راتب"}
+LEAVE_DEAD = ("rejected", "cancelled", "closed_nogrant")
+
+
+def _emp_leaves(con, it):
+    """إجازات الموظف نفسه السارية (عدا هذا الطلب)."""
+    out = []
+    for r in con.execute("SELECT data FROM records WHERE coll='leaves' AND id!=?", (it.get("id") or "",)):
+        d = json.loads(r["data"])
+        if d.get("empId") == it.get("empId") and d.get("status") not in LEAVE_DEAD + ("referred", "awaiting_report"):
+            out.append(d)
+    return out
+
+
+def _month_share(d, ym):
+    """نصيب الشهر ym (YYYY-MM) من أيام الإجازة، بنسبة أيامها التقويمية فيه."""
+    try:
+        a, b = date.fromisoformat(str(d.get("from"))[:10]), date.fromisoformat(str(d.get("to") or d.get("from"))[:10])
+    except ValueError:
+        return 0.0
+    span = (b - a).days + 1
+    if span <= 0:
+        return 0.0
+    y, m = int(ym[:4]), int(ym[5:7])
+    m1 = date(y, m, 1)
+    m2 = date(y + (m == 12), m % 12 + 1, 1)
+    ov = max(0, min((b - max(a, m1)).days + 1, (m2 - max(a, m1)).days))
+    return float(d.get("days") or 0) * ov / span
+
+
+def month_cap_err(con, it, cap):
+    """مجموع الاعتيادية والزمنية في الشهر لا يتجاوز الرصيد الشهري إلا بطلب خطي (capOk) يسجّله موظف الإجازات."""
+    if it.get("capOk") or it.get("lateAbs"):
+        return None
+    H, M0 = cap("hoursPerDay") or 7, cap("monthLeaveCap")
+    if not M0:
+        return None
+    f, to = str(it.get("from") or "")[:10], str(it.get("to") or it.get("from") or "")[:10]
+    months = sorted({f[:7], to[:7]})
+    L = _emp_leaves(con, it)
+    for ym in months:
+        tot = 0.0
+        for d in L + [it]:
+            if d.get("type") == "regular":
+                tot += _month_share(d, ym)
+            elif d.get("type") == "hourly" and str(d.get("from") or "").startswith(ym):
+                tot += float(d.get("hours") or 0) / H
+        if tot > M0 + 1e-6:
+            return (f"مرفوض: لا يتوفر رصيد شهري كافٍ. مجموع الاعتيادية والزمنية لا يتجاوز {int(M0) if float(M0).is_integer() else M0} أيام في الشهر "
+                    f"(المطلوب مع ما سبق في {ym[5:7]}/{ym[:4]}: {round(tot, 2)} يوم). لتجاوزه يُقدَّم طلب خطي إلى شعبة الموارد البشرية ويُستقطع من الرصيد المتراكم إن توفر.")
+    return None
+
+
+def leave_cap_err(con, it):
+    t = it.get("type")
+    if it.get("status") in LEAVE_DEAD or t == "maternity":   # maternity: سجلات النظام السابق فقط
+        return None
+    P = {**LEAVE_CAPS, **(((_rec(con, "settings", "main") or {}).get("leave")) or {})}
+    cap = lambda k: float(P.get(k) or 0)
+    n = lambda x: int(x) if float(x).is_integer() else x
+    if t == "hourly":
+        h = float(it.get("hours") or 0)
+        if h > cap("hourlyDayMax"):
+            return f"مرفوض: الإجازة الزمنية حدها {n(cap('hourlyDayMax'))} ساعة في اليوم، والمطلوب {n(h)}."
+        return month_cap_err(con, it, cap)
+    f, to = str(it.get("from") or "")[:10], str(it.get("to") or "")[:10]
+    if not f or not to:
+        return None if it.get("status") in ("referred", "awaiting_report") else "حدّد تاريخ بداية الإجازة ونهايتها."
+    try:
+        d1, d2 = date.fromisoformat(f), date.fromisoformat(to)
+    except ValueError:
+        return "تاريخ غير صالح."
+    if d2 < d1:
+        return "مرفوض: تاريخ نهاية الإجازة قبل بدايتها."
+    span, days = (d2 - d1).days + 1, float(it.get("days") or 0)
+    if days > span:
+        return "مرفوض: عدد أيام الإجازة أكبر من الفترة المحددة."
+    limit = {"prenatal": "maternityBefore", "postnatal": "maternityAfter", "iddah": "iddahDays", "hajj": "hajjDays",
+             "sick": "longSickMax", "longsick": "longSickMax"}.get(t)
+    lim = cap(limit) if limit else None
+    used = span
+    if t == "childcare":
+        lim = cap("childcareTwinsFull") if it.get("twins") else cap("childcareFull") + cap("childcareHalf")
+    elif t == "unpaid" and it.get("unpaidKind") == "short":
+        lim = None
+        prev = sum(float(d.get("days") or 0) for d in _emp_leaves(con, it) if d.get("type") == "unpaid" and d.get("unpaidKind") == "short")
+        if prev + days > cap("unpaidShortCareer"):
+            return f"مرفوض: الإجازة بدون راتب لعدم توفر الرصيد حدها {n(cap('unpaidShortCareer'))} يوماً (سنتان) خلال الخدمة الوظيفية؛ المستخدم {n(prev)}."
+        if days > cap("unpaidShortCenter") and not str(it.get("committee") or "").strip():
+            return f"مرفوض: صلاحية المركز {n(cap('unpaidShortCenter'))} يوماً؛ ما زاد يحتاج كتاب موافقة الجهة الأعلى (أدخل رقمه وتاريخه)."
+    elif t == "abroad":
+        lim, used = cap("regularPerInstance"), days
+        if days > cap("abroadMax") and not str(it.get("committee") or "").strip():
+            return f"مرفوض: صلاحية المركز {n(cap('abroadMax'))} يوماً للإجازة خارج العراق؛ ما زاد من صلاحية دائرة صحة كربلاء المقدسة (أدخل رقم كتاب موافقتها وتاريخه)."
+    elif t == "regular":
+        lim, used = cap("regularPerInstance"), days
+        if days <= lim:
+            e2 = month_cap_err(con, it, cap)
+            if e2:
+                return e2
+    elif t == "emergency":
+        yr = f[:4]
+        prev = sum(float(json.loads(r["data"]).get("days") or 0) for r in con.execute("SELECT data FROM records WHERE coll='leaves' AND id!=?", (it.get("id") or "",))
+                   if (lambda d: d.get("empId") == it.get("empId") and d.get("type") == "emergency" and d.get("status") not in LEAVE_DEAD
+                       and str(d.get("from") or "").startswith(yr))(json.loads(r["data"])))
+        if prev + days > cap("emergencyPerYear"):
+            return f"مرفوض: الإجازة الطارئة حدها {n(cap('emergencyPerYear'))} أيام في السنة؛ المستخدم {n(prev)} والمطلوب {n(days)}."
+    if lim is not None and used > lim:
+        return f"مرفوض: إجازة {LEAVE_N.get(t, t)} حدها الأعلى {n(lim)} يوماً، والمطلوب {n(used)} يوماً. لا يُقبل أي طلب يتجاوز السقف."
+    if t == "postnatal":
+        b = str(it.get("birth") or "")[:10]
+        if not b:
+            return "مرفوض: أدخل تاريخ الولادة؛ تبدأ إجازة ما بعد الوضع من اليوم التالي له."
+        try:
+            if (d1 - date.fromisoformat(b)).days != 1:
+                return "مرفوض: تبدأ إجازة ما بعد الوضع من اليوم التالي لتاريخ الولادة."
+        except ValueError:
+            return "تاريخ الولادة غير صالح."
+    if t == "prenatal" and it.get("birth") and to > str(it["birth"])[:10]:
+        return "مرفوض: تنتهي إجازة ما قبل الوضع بالولادة (آخر يوم فيها يوم الولادة)."
+    return None
+
+
+
 
 def divisions(con):
     st = _rec(con, "settings", "main") or {}
@@ -96,7 +227,7 @@ def supervisor_of(con, emp_id):
     مسؤول الوحدة لا علاقة له بالموافقة، ومسؤول الشعبة نفسه مسؤوله مدير المركز."""
     e = _rec(con, "employees", emp_id) or {}
     d = _rec(con, "departments", e.get("deptId")) or {}
-    dv = next((x for x in divisions(con) if x.get("id") == d.get("divId")), {})
+    dv = next((x for x in divisions(con) if x.get("id") == (d.get("divId") or e.get("divId"))), {})
     c = dv.get("headEmpId")
     return c if c and c != emp_id else ""
 
@@ -984,6 +1115,9 @@ class H(BaseHTTPRequestHandler):
                                     return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات", 403)
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
                                 it.update({"empId": u["emp_id"], "status": "pending_paper", "byHR": False})
+                        cap_err = leave_cap_err(con, it)   # قواعد المنع الصارمة: لا يُحفظ طلب يتجاوز السقف
+                        if cap_err:
+                            return self.err(cap_err)
                         if od and "sup" in od:
                             it["sup"] = od["sup"]          # لا يُعدَّل قرار المسؤول إلا من حسابه
                         elif not od and it.get("status") == "pending_paper" and it.get("type") not in SUP_FREE:

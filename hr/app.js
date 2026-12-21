@@ -296,12 +296,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && LI
 function renderLogin(root) {
   root.innerHTML = `<div class="login-wrap"><form class="login" id="lf"><div class="logos">${logoHTML()}<img src="assets/moh-logo.png" class="logo" alt="" onerror="this.remove()"></div>
   <h1>${esc(DEFAULTS.centerName)}</h1><div class="sub">نظام إدارة الموارد البشرية</div>
-  <label>اسم المستخدم أو الرقم الوظيفي</label><input name="username" autocomplete="off" required>
-  <label>كلمة المرور</label><input name="password" type="password" autocomplete="new-password" required>
+  <label>اسم المستخدم أو الرقم الوظيفي</label><input name="username" autocomplete="username" autocapitalize="none" value="${esc(localStorage.getItem("hr_user") || "")}" required>
+  <label>كلمة المرور</label><input name="password" type="password" autocomplete="current-password" required>
   <div class="center"><button class="btn">تسجيل الدخول</button></div><div class="err" id="lerr"></div><div class="credit login-credit">فكرة وتصميم وتنفيذ <b>سيف الباوي</b></div></form></div>`;
   $("#lf").onsubmit = async e => {
     e.preventDefault(); $("#lerr").textContent = "";
-    try { const r = await api("POST", "/api/login", formVals(e.target)); S.me = r.user; await load(); render(); if (S.me.mustChange) changePassword(true); }
+    try { const fv = formVals(e.target), r = await api("POST", "/api/login", fv); S.me = r.user;
+      try { localStorage.setItem("hr_user", fv.username); if (window.PasswordCredential && navigator.credentials) navigator.credentials.store(new PasswordCredential({ id: fv.username, password: fv.password, name: r.user?.name || fv.username })).catch(() => { }); } catch (x) { } // يعرض المتصفح حفظ كلمة المرور
+      await load(); render(); if (S.me.mustChange) changePassword(true); }
     catch (er) { const le = $("#lerr"); if (le) le.textContent = er.message; else toast(er.message, true); }
   };
 }
@@ -441,7 +443,7 @@ function pgHome(v) {
   </div>
   <div class="grid g2">
     <div class="card"><h3>الموظفون حسب الفئة الوظيفية</h3>${donut(countBy(act, e => e.category))}</div>
-    <div class="card"><h3>الموظفون حسب القسم</h3>${hbars(countBy(act, e => deptName(e.deptId)))}</div>
+    <div class="card"><h3>الموظفون حسب الوحدة</h3>${hbars(countBy(act, e => deptName(e.deptId)))}</div>
   </div>
   <div class="card"><h3>المجازون اليوم</h3>${table(["الموظف", "نوع الإجازة", "من", "إلى"], todayLeaves.map(e => { const l = leaveOn(e.id, t); return `<tr><td>${person(e)}</td><td>${pill(l.type, "info")}</td><td>${fmt(l.from)}</td><td>${fmt(l.to)}</td></tr>`; }), "لا يوجد مجازون اليوم")}</div>`;
 }
@@ -455,7 +457,7 @@ const EMP_FIELDS = () => {
     ["birthDate", "تاريخ الميلاد", "date"], ["motherName", "اسم الأم الثلاثي", "text"], ["marital", "الحالة الزوجية", "select", ["أعزب", "متزوج", "مطلق", "أرمل"]],
     ["children", "عدد الأطفال", "number"], ["phone", "رقم الهاتف", "tel"], ["address", "عنوان السكن", "text"], ["nationalId", "رقم البطاقة الوطنية", "text"],
     ["sect", "البيانات الوظيفية"],
-    ["jobTitle", "العنوان الوظيفي", "text", null, 1], ["deptId", "القسم / الوحدة", "select", S.d.departments.map(d => [d.id, d.name]), 1], ["category", "الفئة الوظيفية", "select", c.categories, 1],
+    ["jobTitle", "العنوان الوظيفي", "text", null, 1], ["divId", "الشعبة", "select", (c.divisions || []).map(d => [d.id, d.name]), 1], ["deptId", "الوحدة", "select", S.d.departments.map(d => [d.id, d.name]), 1], ["category", "الفئة الوظيفية", "select", c.categories, 1],
     ["qualification", "التحصيل الدراسي", "text"], ["specialty", "الاختصاص الدقيق", "text"], ["employmentType", "نوع التعيين", "select", c.employmentTypes, 1],
     ["hireDate", "تاريخ التعيين", "date", null, 1], ["centerJoinDate", "تاريخ المباشرة في المركز", "date"], ["contractEnd", "تاريخ انتهاء العقد (لغير الملاك)", "date"],
     ["status", "الحالة الوظيفية", "select", ["مستمر", "مجاز طويلة", "منقول", "متقاعد", "مستقيل", "متوفى"]],
@@ -478,12 +480,20 @@ function fieldHTML(f, rec) {
   else inp = `<input name="${k}" type="${type}" value="${esc(val)}" ${type === "number" ? 'min="0"' : ""}>`;
   return `<div class="${full ? "full" : ""}"><label>${l}${req ? ' <span class="req">*</span>' : ""}</label>${inp}</div>`;
 }
+const deptOf = id => S.d.departments.find(d => d.id === id);
+// الشعبة: من الوحدة (departments.divId)، وإلا ما سُجّل في ملف الموظف
+const divName = e => { const id = deptOf(e?.deptId)?.divId || e?.divId; return ((cfg().divisions || []).find(x => x.id === id) || {}).name || ""; };
 function editEmployee(rec = {}) {
   const isNew = !rec.id;
   if (isNew) rec = { status: "مستمر", employmentType: "ملاك دائم", gender: "ذكر", ...rec };
   modal({
     title: isNew ? "إضافة موظف جديد" : "تعديل بيانات: " + esc(rec.name),
-    body: `<div class="form">${EMP_FIELDS().map(f => fieldHTML(f, rec)).join("")}</div>`,
+    body: `<div class="form">${EMP_FIELDS().map(f => fieldHTML(f, { ...rec, divId: rec.divId || deptOf(rec.deptId)?.divId || "" })).join("")}</div>`,
+    onMount: el => { // الوحدات تُعرض حسب الشعبة المختارة، واختيار وحدة تابعة لشعبة يضبط الشعبة
+      const dv = $('[name="divId"]', el), dp = $('[name="deptId"]', el); if (!dv || !dp) return;
+      const fill = () => { const cur = dp.value, L = S.d.departments.filter(d => !dv.value || !d.divId || d.divId === dv.value);
+        dp.innerHTML = opts(L.map(d => [d.id, d.name]), L.some(d => d.id === cur) ? cur : "", "—"); };
+      dv.onchange = fill; dp.onchange = () => { const d = deptOf(dp.value); if (d?.divId && d.divId !== dv.value) { dv.value = d.divId; fill(); } }; fill(); },
     onOk: async el => {
       const v = formVals(el);
       const miss = EMP_FIELDS().filter(f => f[4] && !v[f[0]] && v[f[0]] !== 0).map(f => f[1]);
@@ -513,13 +523,13 @@ function pgEmployees(v) {
     <span class="grow"></span>
     <button class="btn sec" id="exp">تصدير Excel</button>
     ${can("employees") ? `<button class="btn" id="add">+ موظف جديد</button>` : ""}</div>
-  <div class="card" style="padding:0">${table(["الموظف", "الرقم الوظيفي", "القسم", "الفئة", "نوع التعيين", "الدرجة/المرحلة", "الهاتف", "الحالة"],
+  <div class="card" style="padding:0">${table(["الموظف", "الرقم الوظيفي", "الوحدة", "الفئة", "نوع التعيين", "الدرجة/المرحلة", "الهاتف", "الحالة"],
     list.map(e => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e, e.jobTitle)}</td><td>${esc(e.empNo)}</td><td>${esc(deptName(e.deptId))}</td><td>${esc(e.category)}</td><td>${esc(e.employmentType)}</td><td>${e.grade ? `${e.grade} / ${e.stage || "—"}` : "—"}</td><td dir="ltr" style="text-align:right">${esc(e.phone)}</td><td>${pill(e.status || "مستمر", stC[e.status || "مستمر"])}</td></tr>`), "لا يوجد موظفون مطابقون")}</div>
   <div class="muted small">عدد النتائج: ${num(list.length)}</div>`;
   const upd = (k, el) => { f[k] = el.value; render(); if (k === "q") { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
   $("#q").oninput = e => upd("q", e.target); $("#fd").onchange = e => upd("dept", e.target); $("#fc").onchange = e => upd("cat", e.target); $("#ft").onchange = e => upd("type", e.target); $("#fs").onchange = e => upd("st", e.target);
   $("#add") && ($("#add").onclick = () => editEmployee());
-  $("#exp").onclick = () => csv("الموظفون", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "الهاتف", "العنوان الوظيفي", "القسم", "الفئة", "التحصيل", "نوع التعيين", "تاريخ التعيين", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"],
+  $("#exp").onclick = () => csv("الموظفون", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "الهاتف", "العنوان الوظيفي", "الوحدة", "الفئة", "التحصيل", "نوع التعيين", "تاريخ التعيين", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"],
     list.map(e => [e.empNo, e.name, e.gender, e.birthDate, e.phone, e.jobTitle, deptName(e.deptId), e.category, e.qualification, e.employmentType, e.hireDate, e.grade, e.stage, e.lastAllowanceDate, e.lastPromotionDate, e.status]));
 }
 
@@ -533,7 +543,7 @@ function pgEmp(v, id) {
   if (tab === "info") {
     const kv = (l, x) => `<div><span>${l}</span><b>${x || "—"}</b></div>`;
     body = `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>
-    <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle))}${kv("القسم", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
+    <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
     ${e.notes ? `<p class="muted"><b>ملاحظات:</b> ${esc(e.notes)}</p>` : ""}</div>`;
   } else if (tab === "leaves") {
     body = empLeavesTab(e);
@@ -655,7 +665,7 @@ function attMonth(v) {
   <div class="card" style="padding:0">${table(["الموظف", "حضور", "منها تأخير", "مجموع دقائق التأخير", "ساعات زمنية (تأخر)", "خروج مبكر (مرات/دقائق)", "بصمة ناقصة", "غياب", "إجازات", "إيفاد", "غير مسجّل", "نسبة الالتزام"], rows.map(({ e, s }) => { const base = s.wd - s.lv - s.duty; const r = base > 0 ? Math.round(s.p / base * 100) : 100; return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${s.p}</td><td>${s.late ? pill(s.late, "warn") : 0}</td><td>${s.lateMin}</td><td>${s.autoH ? pill(s.autoH + " س", "warn") : 0}</td><td>${s.early ? pill(s.early + " مرة · " + s.earlyMin + " د", "warn") : 0}</td><td>${s.miss ? pill(s.miss, "") : 0}</td><td>${s.abs ? pill(s.abs + (s.lateAbs ? ` (منها ${s.lateAbs} تأخير)` : ""), "bad") : 0}</td><td>${s.lv}</td><td>${s.duty}</td><td>${s.none ? pill(s.none, "") : 0}</td><td>${pill(r + "%", r >= 95 ? "ok" : r >= 85 ? "warn" : "bad")}</td></tr>`; }))}</div>`;
   $("#am").onchange = e => { S.sub.attMonth = e.target.value || today().slice(0, 7); render(); };
   $("#adp").onchange = e => { S.sub.attDept = e.target.value; render(); };
-  $("#ex").onclick = () => csv("خلاصة الدوام " + ym, ["الرقم الوظيفي", "الاسم", "القسم", "أيام الدوام", "حضور", "تأخير", "دقائق التأخير", "مرات الخروج المبكر", "دقائق الخروج المبكر", "بصمة ناقصة", "غياب", "إجازات", "إيفاد", "غير مسجل"], rows.map(({ e, s }) => [e.empNo, e.name, deptName(e.deptId), s.wd, s.p, s.late, s.lateMin, s.early, s.earlyMin, s.miss, s.abs, s.lv, s.duty, s.none]));
+  $("#ex").onclick = () => csv("خلاصة الدوام " + ym, ["الرقم الوظيفي", "الاسم", "الوحدة", "أيام الدوام", "حضور", "تأخير", "دقائق التأخير", "مرات الخروج المبكر", "دقائق الخروج المبكر", "بصمة ناقصة", "غياب", "إجازات", "إيفاد", "غير مسجل"], rows.map(({ e, s }) => [e.empNo, e.name, deptName(e.deptId), s.wd, s.p, s.late, s.lateMin, s.early, s.earlyMin, s.miss, s.abs, s.lv, s.duty, s.none]));
 }
 function attEmpView(e) {
   const ym = S.sub.empMonth || today().slice(0, 7); const s = monthStats(e, ym);
@@ -921,7 +931,7 @@ function attDuties(v) {
   $("#dm").onchange = e => { S.sub.dutyM = e.target.value || today().slice(0, 7); render(); };
   $("#dd").onchange = e => { S.sub.attDept = e.target.value; render(); };
   $("#nd2").onclick = () => editDuty();
-  $("#dx").onclick = () => csv("الواجبات الرسمية " + ym, ["الرقم الوظيفي", "الاسم", "القسم", "من", "إلى", "نوع الإعفاء", "الجهة", "وقت الخروج", "رقم الأمر", "الموافقة من", "الغرض"], L.map(x => { const e = emp(x.empId) || {}; return [e.empNo, e.name, deptName(e.deptId), x.from, x.to, DUTY_MODES[x.mode], x.place, x.leaveAt, x.orderNo, x.approvedBy, x.purpose]; }));
+  $("#dx").onclick = () => csv("الواجبات الرسمية " + ym, ["الرقم الوظيفي", "الاسم", "الوحدة", "من", "إلى", "نوع الإعفاء", "الجهة", "وقت الخروج", "رقم الأمر", "الموافقة من", "الغرض"], L.map(x => { const e = emp(x.empId) || {}; return [e.empNo, e.name, deptName(e.deptId), x.from, x.to, DUTY_MODES[x.mode], x.place, x.leaveAt, x.orderNo, x.approvedBy, x.purpose]; }));
   bindRowActions(v);
 }
 
@@ -1064,7 +1074,7 @@ function decideInquiry(a, k) {
         const E = emp(a.empId), h = +$('[name="hours"]', el).value || 0, P = LV(); if (E && d.value === "hourly") { const b = balances(E), m = a.date.slice(0, 7);
           const u = monthUsage(E, m), capW = [];
           if (h > P.hourlyDayMax) capW.push(`تتجاوز الحد اليومي ${P.hourlyDayMax} ساعة`); if (u.hrs + h > P.hourlyMonthCap) capW.push(`تتجاوز سقف الزمنية الشهري ${P.hourlyMonthCap} ساعات (المستخدم ${u.hrs})`);
-          $("#hh", el).innerHTML = `تُضاف ${h} ساعة إلى رصيد الزمنية (المتراكم ${b.hourlyAcc}/${P.hoursPerDay}) · كل ${P.hoursPerDay} ساعات = يوم من الرصيد المتراكم (${b.accum}) أو من الشهري (${b.monthly}) إن لم يتوفر متراكم${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
+          $("#hh", el).innerHTML = `تُستقطع ${h} ساعة من الرصيد الشهري (المتبقي ${dayHrs(b.monthly)}؛ كل ${P.hoursPerDay} ساعات = يوم)، وما زاد عليه فمن المتراكم (${b.accum})${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
       d.onchange = upd; $('[name="hours"]', el).oninput = upd; upd(); },
     onOk: async el => {
       const v = formVals(el), x = { ...a }, nq = { ...q };
@@ -1298,12 +1308,12 @@ function pgReports(v) {
     $("#exm").onchange = e => S.sub.exM = e.target.value;
     $$("[data-x]", v).forEach(b => b.onclick = () => {
       const k = b.dataset.x, E = id => emp(id) || {};
-      if (k === "emp") csv("سجل الموظفين", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "اسم الأم", "الحالة الزوجية", "الأطفال", "الهاتف", "العنوان", "العنوان الوظيفي", "القسم", "الفئة", "التحصيل", "الاختصاص", "نوع التعيين", "تاريخ التعيين", "المباشرة", "انتهاء العقد", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"], S.d.employees.map(e => [e.empNo, e.name, e.gender, e.birthDate, e.motherName, e.marital, e.children, e.phone, e.address, e.jobTitle, deptName(e.deptId), e.category, e.qualification, e.specialty, e.employmentType, e.hireDate, e.centerJoinDate, e.contractEnd, e.grade, e.stage, e.lastAllowanceDate, e.lastPromotionDate, e.status]));
+      if (k === "emp") csv("سجل الموظفين", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "اسم الأم", "الحالة الزوجية", "الأطفال", "الهاتف", "العنوان", "العنوان الوظيفي", "الوحدة", "الفئة", "التحصيل", "الاختصاص", "نوع التعيين", "تاريخ التعيين", "المباشرة", "انتهاء العقد", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"], S.d.employees.map(e => [e.empNo, e.name, e.gender, e.birthDate, e.motherName, e.marital, e.children, e.phone, e.address, e.jobTitle, deptName(e.deptId), e.category, e.qualification, e.specialty, e.employmentType, e.hireDate, e.centerJoinDate, e.contractEnd, e.grade, e.stage, e.lastAllowanceDate, e.lastPromotionDate, e.status]));
       if (k === "lv") exportLeaves();
       if (k === "bal") csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الاعتيادية", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], activeEmps().map(e => { const b = balances(e); return [e.empNo, e.name, b.regular, b.monthly, b.accum, b.sickFull, b.sickHalf, b.emergencyLeft]; }));
       if (k === "doc") csv("الكتب والعقوبات", ["الرقم الوظيفي", "الاسم", "النوع", "التفصيل", "الرقم", "التاريخ", "الموضوع", "الأشهر"], S.d.documents.map(d => [E(d.empId).empNo, E(d.empId).name, d.kind, d.subtype, d.number, d.date, d.subject, d.months]));
       if (k === "pr") csv("العلاوات والترقيات", ["الرقم الوظيفي", "الاسم", "النوع", "التاريخ", "من درجة", "من مرحلة", "إلى درجة", "إلى مرحلة", "رقم الأمر"], S.d.promotions.map(p => [E(p.empId).empNo, E(p.empId).name, p.kind, p.date, p.fromGrade, p.fromStage, p.toGrade, p.toStage, p.orderNo]));
-      if (k === "att") { const m = S.sub.exM || t.slice(0, 7); csv("الدوام " + m, ["التاريخ", "الرقم الوظيفي", "الاسم", "القسم", "الحضور", "الانصراف", "الحالة", "دقائق التأخير", "دقائق الخروج المبكر", "المصدر", "ملاحظة"], S.d.attendance.filter(a => a.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date)).map(a => [a.date, E(a.empId).empNo, E(a.empId).name, deptName(E(a.empId).deptId), a.in, a.out, a.status, lateMins(a), earlyMins(a), a.source || "يدوي", a.flag || ""])); }
+      if (k === "att") { const m = S.sub.exM || t.slice(0, 7); csv("الدوام " + m, ["التاريخ", "الرقم الوظيفي", "الاسم", "الوحدة", "الحضور", "الانصراف", "الحالة", "دقائق التأخير", "دقائق الخروج المبكر", "المصدر", "ملاحظة"], S.d.attendance.filter(a => a.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date)).map(a => [a.date, E(a.empId).empNo, E(a.empId).name, deptName(E(a.empId).deptId), a.in, a.out, a.status, lateMins(a), earlyMins(a), a.source || "يدوي", a.flag || ""])); }
     });
   }
 }

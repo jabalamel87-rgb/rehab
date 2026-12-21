@@ -56,7 +56,9 @@ const TYPES = {
   emergency: { n: "طارئة / اضطرارية", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: false },
   sick: { n: "مرضية", law: "المادة (46) من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true },
   longsick: { n: "مرضية طويلة (مرض مزمن/خطير)", law: "المادة (46) من قانون الخدمة المدنية المعدل — بقرار لجنة طبية مختصة", cal: true },
-  maternity: { n: "أمومة (ولادة)", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true, female: true },
+  prenatal: { n: "ما قبل الوضع", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true, female: true },
+  postnatal: { n: "ما بعد الوضع", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true, female: true },
+  maternity: { n: "أمومة (ولادة) — النظام السابق", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true, female: true, old: true },
   childcare: { n: "رعاية طفل (أمومة خاصة)", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل وتعديلاته", cal: true, female: true },
   iddah: { n: "عِدّة", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true, female: true },
   study: { n: "دراسية", law: "المادة (50) من قانون الخدمة المدنية المعدل وتعليمات منح الإجازة الدراسية رقم (165) لسنة 2011", cal: true },
@@ -324,6 +326,19 @@ function validate(r) {
       if (!r.committee) err.push("تتطلب قرار لجنة طبية مختصة يثبت أن المرض مزمن أو خطير.");
       if (days > P.longSickMax) err.push(`الحد الأعلى ${P.longSickMax} يوماً براتب تام.`);
       break;
+    case "prenatal": {
+      if (days > P.maternityBefore) err.push(`ما قبل الوضع ${P.maternityBefore} يوماً، وتُجدَّد بطلب جديد لحين حدوث الولادة.`);
+      if (r.birth && r.to > r.birth) err.push("تنتهي إجازة ما قبل الوضع بالولادة: آخر يوم فيها يوم الولادة.");
+      const prev = S.d.leaves.find(x => x.empId === r.empId && x.id !== r.id && x.type === "prenatal" && !DEAD.includes(x.status) && x.to === addDays(r.from, -1));
+      info.push(prev ? `تجديد لإجازة ما قبل الوضع السابقة (${fmt(prev.from)} – ${fmt(prev.to)}).` : `تُجدَّد لحين حدوث الولادة، وعند الولادة تُسجَّل من تفاصيل الإجازة («الولادة / التجديد») فتُنشأ «ما بعد الوضع».`);
+      if (!r.report) warn.push("يُرفق تقرير طبي بتاريخ الولادة المتوقع.");
+      break; }
+    case "postnatal":
+      if (!r.birth) err.push("أدخلي تاريخ الولادة: تبدأ إجازة ما بعد الوضع من اليوم التالي له.");
+      else if (r.from !== addDays(r.birth, 1)) err.push(`تبدأ إجازة ما بعد الوضع من اليوم التالي لتاريخ الولادة (${fmt(addDays(r.birth, 1))}).`);
+      if (days > P.maternityAfter) err.push(`ما بعد الوضع ${P.maternityAfter} يوماً براتب تام.`);
+      if (!r.report) warn.push("يُرفق تقرير طبي بالولادة.");
+      break;
     case "maternity":
       if (r.birth) {
         const pre = Math.max(0, daysBetween(r.from, r.birth)), post = daysBetween(r.birth, r.to) + 1;
@@ -423,7 +438,7 @@ function bindLeaveRows(v) {
 /* ---------- نموذج الطلب / التسجيل ---------- */
 function editLeave(pre = {}) {
   const isEmp = !!pre.self || !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
-  const typeList = Object.entries(TYPES).filter(([k]) => byHR || !HR_ONLY.includes(k));
+  const typeList = Object.entries(TYPES).filter(([k, t]) => !t.old && (byHR || !HR_ONLY.includes(k)));
   modal({
     title: byHR ? "تسجيل إجازة / حالة مرضية" : "طلب إجازة جديد",
     body: `<div class="form">
@@ -455,13 +470,13 @@ function editLeave(pre = {}) {
         const t = g("type").value, sk = t === "sick", eId = byHR ? g("empId").value : S.me.empId, e = emp(eId);
         ["wPath", "wDest", "wDestN"].forEach(i => show(i, sk)); show("wSTime", sk && g("path").value === "referral");
         show("wTo", !sk && t !== "hourly"); show("wHours", t === "hourly"); show("wTime", t === "hourly");
-        show("wBirth", ["maternity", "childcare"].includes(t)); show("wTwins", t === "childcare");
+        show("wBirth", ["prenatal", "postnatal", "maternity", "childcare"].includes(t)); show("wTwins", t === "childcare");
         show("wComm", ["longsick", "study", "unpaid"].includes(t)); show("wUK", t === "unpaid");
         $("#lComm", el).textContent = t === "unpaid" ? "رقم وتاريخ كتاب الموافقة / المستند المؤيد" : "رقم وتاريخ قرار اللجنة الطبية / كتاب الموافقة"; show("wRep", ["maternity", "iddah", "longsick"].includes(t));
         show("wSub", !sk && t !== "hourly"); show("wAddr", !sk); $("#wDirect", el) && show("wDirect", !sk);
         $("#lFrom", el).textContent = sk ? (g("path").value === "referral" ? "تاريخ سحب الاستمارة" : "تاريخ الانقطاع عن الدوام") : t === "hourly" ? "التاريخ" : "من تاريخ";
-        const P = LV(); if (g("from").value && !g("to").value) { const fx = { maternity: P.maternityBefore, iddah: P.iddahDays, hajj: P.hajjDays }[t]; if (fx) g("to").value = addDays(g("from").value, fx - 1); }
-        if (t === "maternity" && g("birth").value && g("birth").value !== el.dataset.mb) { el.dataset.mb = g("birth").value; g("to").value = addDays(g("birth").value, P.maternityAfter - 1); }
+        const P = LV(); if (g("from").value && !g("to").value) { const fx = { prenatal: P.maternityBefore, maternity: P.maternityBefore, iddah: P.iddahDays, hajj: P.hajjDays }[t]; if (fx) g("to").value = addDays(g("from").value, fx - 1); }
+        if (t === "postnatal" && g("birth").value && g("birth").value !== el.dataset.mb) { el.dataset.mb = g("birth").value; g("from").value = addDays(g("birth").value, 1); g("to").value = addDays(g("birth").value, P.maternityAfter); }
         // البديل: من نفس الوحدة، والمجاز في الفترة غير متاح
         if (e) { const from = g("from").value, to = t === "hourly" ? from : (g("to").value || from), cur = g("sub").value;
           const mates = activeEmps().filter(x => x.deptId === e.deptId && x.id !== e.id).sort((a, b) => a.name.localeCompare(b.name, "ar"));
@@ -584,21 +599,30 @@ function sickOutcome(id) {
     }
   });
 }
-// الأمومة: تسجيل الولادة الفعلية — تُجدَّد إجازة ما قبل الوضع لحين الولادة، ثم maternityAfter يوماً بعدها
+// ما قبل الوضع: تجديده بطلب جديد، أو تسجيل الولادة فتنتهي به في يوم الولادة وتُنشأ «ما بعد الوضع» من اليوم التالي
 function matBirth(id) {
   const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId), P = LV();
   modal({
-    title: `تسجيل الولادة — ${esc(e?.name)}`, size: "sm", ok: "حفظ", okClass: "ok",
-    body: `<div class="form" style="grid-template-columns:1fr"><div><label>تاريخ الولادة الفعلي</label><input type="date" name="birth" value="${l.birth || ""}"></div><div><label>رقم وتاريخ التقرير الطبي بالولادة</label><input name="rep" value="${esc(l.report || "")}"></div><div id="chk"></div></div>`,
-    onMount: el => { const upd = () => { const b = $("[name=birth]", el).value; if (!b) { $("#chk", el).innerHTML = ""; return; }
-      const to = addDays(b, P.maternityAfter - 1), v = validate({ ...l, birth: b, to }); $("#chk", el).innerHTML = `<div class="lmsg info">تنتهي الإجازة في <b>${fmt(to)}</b> (${P.maternityAfter} يوماً بعد الوضع).</div>` + msgs(v); };
-      $("[name=birth]", el).oninput = upd; upd(); },
+    title: `ما قبل الوضع — ${esc(e?.name)}`, size: "sm", ok: "حفظ", okClass: "ok",
+    body: `<div class="form" style="grid-template-columns:1fr"><div><label>الإجراء</label><select name="k"><option value="birth">حدثت الولادة</option><option value="renew">لم تحدث الولادة: تجديد ${P.maternityBefore} يوماً</option></select></div>
+      <div class="wb"><label>تاريخ الولادة الفعلي</label><input type="date" name="birth" value="${l.birth || ""}"></div><div><label>رقم وتاريخ التقرير الطبي</label><input name="rep" value=""></div><div id="chk"></div></div>`,
+    onMount: el => { const upd = () => { const k = $("[name=k]", el).value, b = $("[name=birth]", el).value; $$(".wb", el).forEach(x => x.classList.toggle("hide", k !== "birth"));
+      if (k === "renew") { const f = addDays(l.to, 1); $("#chk", el).innerHTML = `<div class="lmsg info">يُسجَّل طلب «ما قبل الوضع» جديد من <b>${fmt(f)}</b> إلى <b>${fmt(addDays(f, P.maternityBefore - 1))}</b> ويصدر له أمر عند اعتماده.</div>`; return; }
+      if (!b) { $("#chk", el).innerHTML = ""; return; }
+      const f = addDays(b, 1); $("#chk", el).innerHTML = `${b < l.to ? `<div class="lmsg warn">تنتهي إجازة ما قبل الوضع في يوم الولادة ${fmt(b)} بدل ${fmt(l.to)}.</div>` : ""}<div class="lmsg info">يُسجَّل طلب «ما بعد الوضع» من <b>${fmt(f)}</b> إلى <b>${fmt(addDays(f, P.maternityAfter - 1))}</b> (${P.maternityAfter} يوماً) ويصدر له أمر عند اعتماده.</div>`; };
+      $$("input,select", el).forEach(i => i.oninput = i.onchange = upd); upd(); },
     onOk: async el => {
-      const b = $("[name=birth]", el).value; if (!b) throw new Error("أدخل تاريخ الولادة");
-      const x = { ...l, history: [...(l.history || [])], birth: b, to: addDays(b, P.maternityAfter - 1), report: $("[name=rep]", el).value.trim() || l.report };
-      const v = validate(x); if (v.err.length) throw new Error(v.err[0]); x.days = v.days;
-      hist(x, `تسجيل الولادة في ${fmt(b)}: ${Math.max(0, daysBetween(l.from, b))} يوماً قبل الوضع و${P.maternityAfter} يوماً بعده، وتنتهي الإجازة في ${fmt(x.to)}`, "");
-      const s = await saveLeave(x); await syncLeaveAttendance(s); toast("سُجّلت الولادة وعُدّلت نهاية الإجازة"); render();
+      const k = $("[name=k]", el).value, b = $("[name=birth]", el).value, rep = $("[name=rep]", el).value.trim();
+      const mk = async (type, from, n, extra) => { const r = { empId: l.empId, type, from, to: addDays(from, n - 1), report: rep || l.report, ...extra };
+        const v = validate(r); if (v.err.length) throw new Error(v.err[0]);
+        const x = { ...r, days: v.days, pay: v.pay, status: "pending_paper", history: [] }; hist(x, type === "postnatal" ? `تسجيل إجازة ما بعد الوضع (الولادة في ${fmt(b)})` : `تجديد إجازة ما قبل الوضع (تتمة الطلب ${l.ref || ""})`); return saveLeave(x); };
+      if (k === "renew") { await mk("prenatal", addDays(l.to, 1), P.maternityBefore, {}); toast("سُجّل طلب التجديد"); render(); return; }
+      if (!b) throw new Error("أدخل تاريخ الولادة"); if (b < l.from) throw new Error("تاريخ الولادة قبل بداية الإجازة");
+      const x = { ...l, history: [...(l.history || [])], birth: b };
+      if (b < l.to) { x.to = b; x.days = daysBetween(l.from, b) + 1; hist(x, `انتهت بالولادة في ${fmt(b)} (${x.days} يوماً)`); } else hist(x, `حدثت الولادة في ${fmt(b)}`);
+      // تجديدات ما قبل الوضع التي تبدأ بعد الولادة تُلغى (انتهت الحاجة إليها)
+      for (const y of S.d.leaves.filter(y => y.empId === l.empId && y.type === "prenatal" && y.id !== l.id && y.from > b && !DEAD.includes(y.status))) { const z = { ...y, history: [...(y.history || [])], status: "cancelled" }; hist(z, `أُلغيت لحدوث الولادة في ${fmt(b)}`); await saveLeave(z); }
+      await saveLeave(x); await mk("postnatal", addDays(b, 1), P.maternityAfter, { birth: b }); toast("سُجّلت الولادة وطلب ما بعد الوضع"); render();
     }
   });
 }
@@ -644,7 +668,7 @@ function showLeave(id) {
       <div class="toolbar" style="margin:10px 0 0">
         ${reg ? `<button class="btn ok" data-a="paper" ${v.err.length ? "disabled title='الطلب يخالف الضوابط'" : ""}>تسجيل واعتماد${needsOrder(l) ? " وإصدار الأمر" : ""}</button><button class="btn bad" data-a="reject">لم تُوقَّع / رُفضت ورقياً</button>` : ""}
         ${clerk && SICK_OPEN.includes(l.status) ? `<button class="btn ok" data-a="sick">تسجيل النتيجة</button>` : ""}
-        ${clerk && l.type === "maternity" && ["approved", "pending_paper"].includes(l.status) ? `<button class="btn" data-a="birth">تسجيل الولادة / التجديد</button>` : ""}
+        ${clerk && l.type === "prenatal" && ["approved", "pending_paper"].includes(l.status) && !l.birth ? `<button class="btn" data-a="birth">الولادة / التجديد</button>` : ""}
         ${clerk && l.status === "open_hourly" ? `<button class="btn ok" data-a="closeh">إقفال وتثبيت المدة</button><button class="btn bad" data-a="cancelopen">إلغاء الخروج</button>` : ""}
         ${canCancel ? `<button class="btn bad" data-a="cancel">إلغاء / قطع الإجازة</button>` : ""}
         ${S.me.empId === l.empId && l.status === "pending_paper" ? `<button class="btn bad" data-a="withdraw">سحب الطلب</button>` : ""}</div>` : ""}
@@ -781,7 +805,7 @@ function lvBal(b) {
 }
 const LV_FIELDS = [["regularMax", "الحد الأعلى لتراكم الاعتيادية (يوم)"], ["regularPerInstance", "أقصى اعتيادية براتب تام دفعة واحدة"], ["hoursPerDay", "ساعات الدوام = يوم اعتيادية"], ["hourlyDayMax", "الحد الأعلى للزمنية في اليوم (ساعة)"], ["hourlyMonthCap", "سقف الزمنية في الشهر (ساعة) — يشمل التأخر"], ["monthLeaveCap", "الرصيد الشهري — يُضاف أول كل شهر (يوم)"], ["minNoticeDays", "تُقدَّم الاعتيادية قبل (يوم)"], ["emergencyPerYear", "سقف الطارئة السنوي (يوم)"],
   ["sickFullPerYear", "مرضية تام عن كل سنة"], ["sickHalfPerYear", "مرضية نصف عن كل سنة"], ["sickCaseFull", "مرضية تام في الحالة الواحدة"], ["sickCaseHalf", "مرضية نصف في الحالة الواحدة"], ["sick5yFull", "سقف المرضية تام خلال 5 سنوات"], ["sick5yHalf", "سقف المرضية نصف خلال 5 سنوات"], ["sickLetterAfterDays", "المرضية التي تزيد على (يوم) تُمنح بكتاب رسمي"], ["sickFormOverdueDays", "تنبيه إذا لم تُعد الاستمارة المرضية بعد (يوم)"], ["longSickMax", "الحد الأعلى للمرضية الطويلة (يوم)"], ["unpaidSickMax", "المرضية بدون راتب (يوم)"],
-  ["maternityBefore", "الأمومة قبل الوضع (يوم، تُجدَّد لحين الولادة)"], ["maternityAfter", "الأمومة بعد الوضع (يوم)"], ["childcareFull", "رعاية الطفل براتب تام (يوم)"], ["childcareHalf", "رعاية الطفل بنصف راتب (يوم)"], ["childcareTwinsFull", "رعاية التوأم براتب تام (يوم)"], ["childcareMaxTimes", "مرات رعاية الطفل خلال الخدمة"], ["iddahDays", "إجازة العدة (يوم)"], ["hajjDays", "إجازة الحج (يوم)"], ["studyMinYears", "خدمة دنيا للإجازة الدراسية (سنة)"], ["dohApproveDays", "تنبيه مصادقة الجهة الأعلى للإجازة التي تزيد على (يوم، 0 = بلا تنبيه)"], ["unitCoveragePct", "نسبة المجازين القصوى في الوحدة %"], ["orderMinRegularDays", "يصدر أمر إداري للاعتيادية التي تزيد على (يوم)"]];
+  ["maternityBefore", "ما قبل الوضع (يوم، تُجدَّد لحين الولادة)"], ["maternityAfter", "ما بعد الوضع (يوم، من اليوم التالي للولادة)"], ["childcareFull", "رعاية الطفل براتب تام (يوم)"], ["childcareHalf", "رعاية الطفل بنصف راتب (يوم)"], ["childcareTwinsFull", "رعاية التوأم براتب تام (يوم)"], ["childcareMaxTimes", "مرات رعاية الطفل خلال الخدمة"], ["iddahDays", "إجازة العدة (يوم)"], ["hajjDays", "إجازة الحج (يوم)"], ["studyMinYears", "خدمة دنيا للإجازة الدراسية (سنة)"], ["dohApproveDays", "تنبيه مصادقة الجهة الأعلى للإجازة التي تزيد على (يوم، 0 = بلا تنبيه)"], ["unitCoveragePct", "نسبة المجازين القصوى في الوحدة %"], ["orderMinRegularDays", "يصدر أمر إداري للاعتيادية التي تزيد على (يوم)"]];
 function lvRules(b, admin) {
   const P = LV(), dis = admin ? "" : "disabled";
   b.innerHTML = `<div class="card"><h3>الضوابط القابلة للتعديل</h3><div class="lmsg warn">القيم الافتراضية مأخوذة من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل وما هو معمول به. طابقها مع آخر إعمامات وزارة الصحة ودائرة صحة كربلاء وعدّلها هنا عند صدور تعليمات جديدة.${admin ? "" : " (التعديل من صلاحية مدير الموارد البشرية وموظف الإجازات)"}</div>
@@ -823,7 +847,7 @@ function lvGuide(b) {
   <p><b>ترتيب الاستقطاع:</b> الإجازة الاعتيادية من الرصيد الشهري أولاً ثم المتراكم (بطلب خطي)؛ الزمنية من المتراكم أولاً ثم الشهري؛ غياب التأخير من الشهري فقط.</p>
   <p><b>3. الإجازة المرضية (م 46):</b> ${P.sickFullPerYear} يوماً تام و${P.sickHalfPerYear} نصف عن كل سنة خدمة. في الحالة الواحدة حتى ${P.sickCaseFull} تام ثم ${P.sickCaseHalf} نصف، وخلال خمس سنوات حتى ${P.sick5yFull} تام و${P.sick5yHalf} نصف. يسجّلها موظف الإجازات بأحد مسارين: (أ) إحالة أثناء الدوام بسحب الاستمارة المرضية، ثم تُسجَّل النتيجة: على الاستمارة، أو بكتاب رسمي (عادةً لما يزيد على ${P.sickLetterAfterDays} أيام)، أو لم تُمنح إجازة. وإذا لم تُعد الاستمارة خلال ${P.sickFormOverdueDays} يوم يظهر تنبيه. (ب) حالة مفاجئة (عملية أو تدهور صحي) تُسجَّل بانتظار التقرير وتُعتمد بأثر رجعي. خلال الحالة المفتوحة لا يُعدّ الموظف غائباً. عند نفاد الرصيد تُحتسب من الاعتيادية ثم بدون راتب حتى ${P.unpaidSickMax} يوماً.</p>
   <p><b>4. المرضية الطويلة:</b> للأمراض المزمنة أو الخطيرة حتى ${P.longSickMax} يوماً براتب تام بقرار لجنة طبية.</p>
-  <p><b>5. الأمومة:</b> براتب تام: ${P.maternityBefore} يوماً قبل الوضع، تُجدَّد لحين حدوث الولادة، و${P.maternityAfter} يوماً بعد الوضع. عند حدوث الولادة يسجّل موظف الإجازات تاريخها من تفاصيل الإجازة فتمتد ${P.maternityAfter} يوماً بعدها.</p>
+  <p><b>5. الأمومة (إجازتان براتب تام):</b> «ما قبل الوضع» ${P.maternityBefore} يوماً تُجدَّد بطلب جديد لحين حدوث الولادة وتنتهي بها، و«ما بعد الوضع» ${P.maternityAfter} يوماً تبدأ من اليوم التالي لتاريخ الولادة. من تفاصيل إجازة ما قبل الوضع يسجّل موظف الإجازات التجديد أو الولادة (فتُقطع عند يوم الولادة ويُنشأ طلب ما بعد الوضع).</p>
   <p><b>6. رعاية الطفل:</b> ${P.childcareFull} يوماً تام و${P.childcareHalf} نصف، ولأم التوأم ${P.childcareTwinsFull} يوماً تام، و${P.childcareMaxTimes} مرات خلال الخدمة.</p>
   <p><b>7. العدة:</b> ${P.iddahDays} يوماً براتب تام.</p>
   <p><b>8. الطارئة:</b> بحدود ${P.emergencyPerYear} أيام في السنة، يسجّلها موظف الإجازات (ويجوز بأثر رجعي)، ولا يقدّمها الموظف من حسابه.</p>

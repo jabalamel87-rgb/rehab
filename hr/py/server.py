@@ -231,7 +231,7 @@ def sync_export():
             return [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll=?", (coll,))]
         out["employees"] = [{k: e.get(k) for k in ("id", "empNo", "name", "jobTitle", "deptId", "status")} for e in rows("employees")]
         out["departments"] = rows("departments")
-        MED = ("sick", "longsick", "maternity", "childcare", "iddah")   # أسباب طبية/شخصية لا تُصدَّر
+        MED = ("sick", "longsick", "maternity", "prenatal", "postnatal", "childcare", "iddah")   # أسباب طبية/شخصية لا تُصدَّر
         out["leaves"] = [{**{k: l.get(k) for k in ("id", "ref", "empId", "type", "from", "to", "hours", "time", "status", "reason", "fromInquiry", "fromOpen")}, **({"reason": ""} if l.get("type") in MED else {})}
                          for l in rows("leaves") if (l.get("status") in SYNC_LEAVE_STATUS or (l.get("status") == "pending_paper" and l.get("type") == "hourly" and l.get("fromOpen"))) and (l.get("status") == "awaiting_report" or (l.get("to") or l.get("from") or "") >= lo)]
         out["duties"] = [{k: x.get(k) for k in ("id", "empId", "mode", "from", "to", "leaveAt", "place", "purpose")}

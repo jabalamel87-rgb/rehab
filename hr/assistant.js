@@ -212,20 +212,20 @@ function openAssistant() {
 
 
 /* ---------- الأيقونة العائمة: موظف بزي رسمي، تدخل من الجانب وترحّب، ويمكن سحبها إلى أي مكان ---------- */
-const AS_MAN = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="url(#asg)"/><defs><radialGradient id="asg" cx=".35" cy=".3"><stop offset="0" stop-color="#4cc3b4"/><stop offset="1" stop-color="#0f766e"/></radialGradient></defs>
-  <path d="M10 66C10 50 19 43.5 32 43.5S54 50 54 66Z" fill="#1f3550"/>
-  <path d="M26.5 43.6 32 55.5 37.5 43.6Z" fill="#fff"/>
-  <path d="M30.6 45.2h2.8l.9 2.6-1.1 8.4-1.2 1.6-1.2-1.6-1.1-8.4Z" fill="#b8323a"/><path d="M30.6 45.2h2.8l-.5 2.2h-1.8Z" fill="#8e2129"/>
-  <path d="M26.5 43.6 31.4 55 27.6 48.8 24.6 49.6Z M37.5 43.6 32.6 55 36.4 48.8 39.4 49.6Z" fill="#162740"/>
-  <rect x="28.8" y="36" width="6.4" height="8" rx="2" fill="#dba985"/>
-  <ellipse cx="23.2" cy="28" rx="1.9" ry="2.8" fill="#e6b791"/><ellipse cx="40.8" cy="28" rx="1.9" ry="2.8" fill="#e6b791"/>
-  <ellipse cx="32" cy="27.2" rx="9" ry="10.6" fill="#f0c7a2"/>
-  <path d="M23.2 28.5C23.8 36 27.8 38.8 32 38.8S40.2 36 40.8 28.5C39.6 33 36.4 35.2 32 35.2S24.4 33 23.2 28.5Z" fill="#2a2019" opacity=".9"/>
-  <path d="M28.6 33.2Q32 31.6 35.4 33.2Q32 32.6 28.6 33.2Z" fill="#2a2019"/>
-  <path d="M22.9 26.5C22 16.5 27.5 13.2 32.6 13.2 38.8 13.2 42.3 17.2 41.1 26.5 40.3 21.2 36.6 19.4 32 19.6 27.6 19.4 24 21.4 22.9 26.5Z" fill="#2a2019"/>
-  <circle cx="28.4" cy="26.6" r="1.2" fill="#2a2019"/><circle cx="35.6" cy="26.6" r="1.2" fill="#2a2019"/>
-  <path d="M26.6 23.6q1.8-1 3.6 0M33.8 23.6q1.8-1 3.6 0" stroke="#2a2019" stroke-width=".9" fill="none" stroke-linecap="round"/>
-  <path d="M29.6 34.2q2.4 1.6 4.8 0" stroke="#7a3b2e" stroke-width="1" fill="none" stroke-linecap="round"/></svg>`;
+const AS_MAN = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="asg" cx=".35" cy=".3"><stop offset="0" stop-color="#4cc3b4"/><stop offset="1" stop-color="#0f766e"/></radialGradient></defs>
+  <circle cx="32" cy="32" r="32" fill="url(#asg)"/>
+  <path d="M7 66C7 46 17.5 38.2 32 38.2S57 46 57 66Z" fill="#34465f"/>
+  <path d="M25.6 38.6 32 53.5 38.4 38.6Z" fill="#fff"/>
+  <path d="M25.6 38.6 29.4 44.6 31.6 40.2Z M38.4 38.6 34.6 44.6 32.4 40.2Z" fill="#fff" stroke="#cfd6de" stroke-width=".5"/>
+  <path d="M30.3 40.1h3.4l-.7 2.6h-2Z" fill="#9e2a2f"/><path d="M30.6 42.6h2.8l1.4 10-2.8 3.4-2.8-3.4Z" fill="#c9363d"/>
+  <path d="M25.4 38.8 31.8 56 22.4 44.4 25.6 42.4 22.9 40.6Z M38.6 38.8 32.2 56 41.6 44.4 38.4 42.4 41.1 40.6Z" fill="#24344b"/>
+  <path d="M41.6 48.3h4.6l-.9 1.8h-3Z" fill="#fff"/><circle cx="32" cy="59.6" r="1.1" fill="#16222f"/>
+  <rect x="28.9" y="30.5" width="6.2" height="8.6" rx="2.4" fill="#e3b08c"/>
+  <ellipse cx="24" cy="23.6" rx="1.7" ry="2.5" fill="#ecbe98"/><ellipse cx="40" cy="23.6" rx="1.7" ry="2.5" fill="#ecbe98"/>
+  <ellipse cx="32" cy="23" rx="8" ry="9.4" fill="#f3cdab"/>
+  <path d="M23.9 22C23.2 13.6 27.6 11 32.6 11 38.2 11 41 14.2 40.3 21.6 39.5 17.6 37.4 16.5 34 16.7 30.8 16.9 28.3 15.8 26.6 15.3 25.2 17 24.4 19 23.9 22Z" fill="#3a2b20"/>
+  <circle cx="28.9" cy="23.6" r="1" fill="#3a2b20"/><circle cx="35.1" cy="23.6" r="1" fill="#3a2b20"/>
+  <path d="M29.6 27.9q2.4 1.9 4.8 0" stroke="#a4553f" stroke-width="1.1" fill="none" stroke-linecap="round"/></svg>`;
 const AS_HI2 = ["شلون أكدر أساعدك اليوم؟", "تدلل، شتحتاج أساعدك بيه؟", "عندك سؤال عن إجازتك أو رصيدك؟ آني حاضر", "إذا محتار بشي إداري، اسألني"];
 let AS_BT = null;
 

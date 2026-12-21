@@ -241,7 +241,10 @@ function roleLabel(u) {
   return pr ? pr[0] : (u.perms || []).length ? "موظف: " + u.perms.map(x => PERMS[x].split(" (")[0]).join(" + ") : "بدون صلاحيات";
 }
 function navFor() {
-  const mine = ["admin", "hr"].includes(S.me.role) && S.me.empId ? [["myleaves", "إجازاتي", "me"]] : [];   // إجازات مدير الموارد البشرية وموظفيها لأنفسهم
+  // مدير الموارد البشرية وموظفوها ومدير المركز: صفحات شؤونهم الوظيفية (ملفي، إجازاتي، دوامي) إن كان الحساب مرتبطًا بملف موظف
+  const own = ["admin", "hr", "manager"].includes(S.me.role) && S.me.empId;
+  const mine = own ? [["me", "ملفي", "me"], ...(S.me.role !== "manager" ? [["myleaves", "إجازاتي", "leave"]] : []), ["myatt", "دوامي", "clock"]] : [];
+  if (S.me.role === "manager") { const p = PAGES.manager.filter(x => x[0] !== "myleaves"); return own ? [...p.slice(0, 3), ["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"], ...p.slice(3)] : PAGES.manager; }
   if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
   [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
@@ -280,7 +283,7 @@ function render() {
   bellSync();
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");
-  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
+  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
   v.onclick = e => {
     const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"); S.sub[k] = val; render(); return; }
     const g = e.target.closest("[data-go]"); if (g && !e.target.closest("button,a,input,select")) location.hash = g.dataset.go;
@@ -1397,8 +1400,9 @@ function pgMyHome(v) {
   ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
   ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
+  <div class="card"><h3>سجل العلاوات والترقيات</h3>${d.retire ? `<p class="hint">الإحالة على التقاعد: ${fmt(d.retire)} (بعمر ${cfg().retirementAge} سنة)</p>` : ""}${promoTable(S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>
   <div class="card"><h3>كتب الشكر والأوامر</h3>${docTable(S.d.documents.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>`;
-  $("#nl").onclick = () => editLeave(); bindLeaveRows(v);
+  $("#nl").onclick = () => editLeave({ self: true }); bindLeaveRows(v);
 }
 function pgMyAtt(v) { const e = emp(S.me.empId); v.innerHTML = e ? myInquiriesCard(e) + dutyCard(e, false) + exemptCard(e, false) + attEmpView(e) : `<div class="empty">حسابك غير مرتبط بملف موظف.</div>`; }
 

@@ -416,7 +416,7 @@ function bindLeaveRows(v) {
 
 /* ---------- نموذج الطلب / التسجيل ---------- */
 function editLeave(pre = {}) {
-  const isEmp = !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
+  const isEmp = !!pre.self || !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
   const typeList = Object.entries(TYPES).filter(([k]) => byHR || !HR_ONLY.includes(k));
   modal({
     title: byHR ? "تسجيل إجازة / حالة مرضية" : "طلب إجازة جديد",
@@ -481,6 +481,7 @@ function editLeave(pre = {}) {
       const r = el._read(), v = validate(r); if (v.err.length) throw new Error("الطلب غير مستوفٍ للضوابط");
       const direct = byHR && g("direct")?.checked;
       const l = { ...r, days: v.days, pay: v.pay, split: v.split, status: direct ? "approved" : "pending_paper", history: [] };
+      if (pre.self && ["admin", "hr"].includes(S.me.role)) l.selfReq = true;
       if (direct) l.archived = true;
       hist(l, direct ? "إدخال إجازة معتمدة مسبقاً (أرشفة)" : byHR ? "تسجيل الطلب من موظف الإجازات" : "تقديم الطلب");
       if (direct && needsOrder(l)) l.wantOrder = true;
@@ -865,7 +866,7 @@ function pgMyLeaves(v) {
   v.innerHTML = `${cur ? `<div class="lmsg ok">أنت في إجازة ${esc(tn(cur))} حتى ${fmt(cur.to)}</div>` : ""}<div class="kpis">${leaveCards(e)}</div>
   ${lateAbsCard(e)}${sickCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
   <p class="hint">الإجازة المرضية والطارئة يسجّلها موظف الإجازات في شعبة الموارد البشرية.</p>`;
-  $("#nl").onclick = () => editLeave(); bindLeaveRows(v);
+  $("#nl").onclick = () => editLeave({ self: true }); bindLeaveRows(v);
   $$("[data-lateabs]", v).forEach(btn => btn.onclick = () => requestLateAbs(e, btn.dataset.lateabs));
 }
 function lateAbsCard(e) {
@@ -874,7 +875,7 @@ function lateAbsCard(e) {
     ${D.map(d => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${longDate(d)}</span><button class="btn sm" data-lateabs="${d}">طلب احتسابه إجازة اعتيادية</button></div>`).join("")}</div>`;
 }
 function requestLateAbs(e, d) {
-  const r = { empId: e.id, type: "regular", from: d, to: d, lateAbs: true, reason: "احتساب الغياب الناتج عن التأخير إجازة اعتيادية", byHR: false }, v = validate(r);
+  const r = { empId: e.id, type: "regular", from: d, to: d, lateAbs: true, reason: "احتساب الغياب الناتج عن التأخير إجازة اعتيادية", byHR: false, ...(["admin", "hr"].includes(S.me.role) ? { selfReq: true } : {}) }, v = validate(r);
   modal({ title: "احتساب غياب التأخير إجازة اعتيادية", size: "sm", ok: "تقديم الطلب",
     body: `<p>${longDate(d)}</p>${msgs(v)}`,
     onMount: el => { $("[data-ok]", el.closest(".modal-bg")).disabled = v.err.length > 0; },

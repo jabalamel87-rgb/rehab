@@ -241,9 +241,10 @@ function roleLabel(u) {
   return pr ? pr[0] : (u.perms || []).length ? "موظف: " + u.perms.map(x => PERMS[x].split(" (")[0]).join(" + ") : "بدون صلاحيات";
 }
 function navFor() {
-  if (S.me.role !== "hr") return PAGES[S.me.role];
+  const mine = ["admin", "hr"].includes(S.me.role) && S.me.empId ? [["myleaves", "إجازاتي", "me"]] : [];   // إجازات مدير الموارد البشرية وموظفيها لأنفسهم
+  if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
-  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => can(pm) && out.push(all.find(x => x[0] === pg)));
+  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
   return out;
 }
 
@@ -423,7 +424,7 @@ function pgHome(v) {
   const series = wd.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
   const al = alertsList();
   const todayLeaves = act.filter(e => leaveOn(e.id, t));
-  v.innerHTML = `${S.me.role === "manager" ? supCard() : ""}
+  v.innerHTML = `${["manager", "admin"].includes(S.me.role) ? supCard() : ""}
   ${!isWorkday(t) ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
   <div class="kpis">
     ${kpi("الموظفون المستمرون", num(act.length), `${num(S.d.employees.length)} في السجل الكلي`, "var(--pri)", "#/employees")}

@@ -26,7 +26,9 @@ service cloud.firestore {
     // سجل التغييرات: يُضاف بالترتيب فقط ولا يُعدَّل
     match /log/{id} {
       allow read: if staff();
+      // كل تغيير يحمل معرّف حساب الدخول الذي كتبه (لا يمكن انتحاله) ليُعرف صاحب أي تعديل
       allow create: if staff()
+        && request.resource.data.au == request.auth.uid
         && request.resource.data.v is int
         && id == string(request.resource.data.v)
         && request.resource.data.v > get(metaPath()).data.v
@@ -123,6 +125,7 @@ service cloud.firestore {
     match /hr_log/{id} {
       allow read: if hrFull();
       allow create: if hrFull()
+        && request.resource.data.au == request.auth.uid
         && request.resource.data.v is int
         && id == string(request.resource.data.v)
         && request.resource.data.v > get(hrMetaPath()).data.v

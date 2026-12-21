@@ -269,9 +269,12 @@ function render() {
     <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
     <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span>
     <div class="row"><button id="chpw">كلمة المرور</button><button id="logout">خروج</button></div></div><div class="credit">فكرة وتصميم وتنفيذ <b>سيف الباوي</b></div></aside>
-    <div class="main"><div class="top"><button class="menu-btn" id="menu">${icon("menu", 24)}</button><h2>${title}</h2><span class="date">${longDate(today())}</span></div>
+    <div class="main"><header class="top"><button class="menu-btn" id="menu" aria-label="القائمة">${icon("menu", 24)}</button>
+      <a class="hbrand" href="#/home"><img src="assets/logo.png" class="hlogo" alt="شعار المركز" onerror="this.style.display='none'"><span class="htx"><b class="hname">${esc(cfg().centerName)}</b><small>دوامي — نظام إدارة الموارد البشرية</small></span></a>
+      <span class="hright"><span class="date">${longDate(today())}</span><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
+    <div class="ptitle"><h2>${title}</h2><span class="pwho">${esc(S.me.name || S.me.username)} · ${roleLabel(S.me)}</span></div>
     <div class="content" id="view"></div></div></div>`;
-  $("#logout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
+  $("#logout").onclick = $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
   $("#chpw").onclick = changePassword;
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");

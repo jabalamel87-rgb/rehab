@@ -406,8 +406,8 @@ function editLeave(pre = {}) {
           g("sub").innerHTML = mates.length ? `<option value="">— اختر —</option>` + mates.map(x => { const busy = from && overlaps(x, from, to).find(l => l.type !== "hourly");
             return `<option value="${esc(x.name)}" ${busy ? "disabled" : ""} ${cur === x.name && !busy ? "selected" : ""}>${esc(x.name)} — ${esc(x.jobTitle || "")}${busy ? ` (مجاز ${fmt(busy.from)}–${fmt(busy.to)})` : ""}</option>`; }).join("") : `<option value="">لا يوجد موظفون آخرون في هذه الوحدة</option>`; }
         const ok = $("[data-ok]", el.closest(".modal-bg"));
-        if (sk) { const ov = e && g("from").value ? overlaps(e, g("from").value, g("from").value) : [];
-          $("#chk", el).innerHTML = `<div class="lmsg info">${g("path").value === "referral" ? `تُسجَّل الإحالة الآن فلا يُعدّ الموظف غائباً، وعند عودة الاستمارة يُسجَّل ما منحته الجهة الصحية (على الاستمارة، أو بكتاب رسمي، أو لم تُمنح إجازة). إذا لم تُعد خلال ${LV().sickFormOverdueDays} يوم يظهر تنبيه.` : "تُسجَّل الحالة الآن فلا يُعدّ الموظف غائباً، وعند وصول التقرير والكتاب تُعتمد الإجازة بأثر رجعي ويصدر الأمر الإداري."}</div>${ov.length ? `<div class="lmsg err">✖ للموظف إجازة أو حالة مسجّلة في هذا التاريخ.</div>` : ""}`;
+        if (sk) { const ov = e && g("from").value ? overlaps(e, g("from").value, g("from").value) : [], si = e ? sickInfo(e) : null;
+          $("#chk", el).innerHTML = (si ? `<div class="lmsg ok">رصيد المرضية المتاح لهذه الحالة: <b>${num(si.nowF)}</b> يوم براتب تام و<b>${num(si.nowH)}</b> بنصف راتب، ثم ${num(si.reg)} يوم من الاعتيادية.${si.open ? " <b>للموظف حالة مرضية مفتوحة أصلاً.</b>" : ""}</div>` : "") + `<div class="lmsg info">${g("path").value === "referral" ? `تُسجَّل الإحالة الآن فلا يُعدّ الموظف غائباً، وعند عودة الاستمارة يُسجَّل ما منحته الجهة الصحية (على الاستمارة، أو بكتاب رسمي، أو لم تُمنح إجازة). إذا لم تُعد خلال ${LV().sickFormOverdueDays} يوم يظهر تنبيه.` : "تُسجَّل الحالة الآن فلا يُعدّ الموظف غائباً، وعند وصول التقرير والكتاب تُعتمد الإجازة بأثر رجعي ويصدر الأمر الإداري."}</div>${ov.length ? `<div class="lmsg err">✖ للموظف إجازة أو حالة مسجّلة في هذا التاريخ.</div>` : ""}`;
           ok.disabled = !e || !g("from").value || ov.length > 0; return; }
         const r = read(); if (!r.from) { $("#chk", el).innerHTML = `<div class="lmsg info">السند: ${esc(TYPES[t].law)}</div>`; ok.disabled = true; return; }
         const v = validate(r); $("#chk", el).innerHTML = `<div class="lmsg info">السند: ${esc(TYPES[t].law)}</div>` + msgs(v);
@@ -676,11 +676,11 @@ function lvCal(b) {
   $("#cm").onchange = e => { S.sub.lvm = e.target.value || today().slice(0, 7); render(); };
 }
 function lvBal(b) {
-  const P = LV(); const rows = activeEmps().map(e => ({ e, b: balances(e) })).sort((a, c) => a.b.regular - c.b.regular);
+  const P = LV(); const rows = activeEmps().map(e => ({ e, b: balances(e), s: sickInfo(e) })).sort((a, c) => a.b.regular - c.b.regular);
   b.innerHTML = `<p class="hint">الاعتيادية: ${P.monthLeaveCap} أيام رصيد شهري تُضاف أول كل شهر، وما يتبقى منها آخر الشهر يُرحَّل إلى الرصيد المتراكم (الرصيد الافتتاحي في «تاريخ احتساب الرصيد» هو أول المتراكم، والحد الأعلى ${P.regularMax}). الزمنية تتجمع وكل ${P.hoursPerDay} ساعات = يوم من المتراكم (أو من الشهري إن لم يتوفر متراكم). المرضية: ${P.sickFullPerYear} تام و${P.sickHalfPerYear} نصف عن كل سنة. تُدخل الأرصدة الافتتاحية المدقّقة من سجل الخدمة في ملف كل موظف.</p>
   <div class="toolbar"><span class="grow"></span><button class="btn sec" id="bx">تصدير Excel</button></div>
-  <div class="card" style="padding:0">${table(["الموظف", "الاعتيادية (المجموع)", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية", "تاريخ الاحتساب"], rows.map(({ e, b }) => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(num(b.regular) + " يوم", b.regular < 5 ? "bad" : b.regular >= P.regularMax - 10 ? "acc" : "ok")}</td><td>${num(b.monthly)}</td><td>${num(b.accum)}</td><td>${num(b.sickFull)}</td><td>${num(b.sickHalf)}</td><td>${b.emergencyLeft}</td><td>${fmt(balStart(e))}</td></tr>`))}</div>`;
-  $("#bx").onclick = () => csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الوحدة", "الاعتيادية", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], rows.map(({ e, b }) => [e.empNo, e.name, deptName(e.deptId), b.regular, b.monthly, b.accum, b.sickFull, b.sickHalf, b.emergencyLeft]));
+  <div class="card" style="padding:0">${table(["الموظف", "الاعتيادية (المجموع)", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "المتاح لحالة مرضية جديدة", "الطارئة المتبقية", "تاريخ الاحتساب"], rows.map(({ e, b, s }) => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(num(b.regular) + " يوم", b.regular < 5 ? "bad" : b.regular >= P.regularMax - 10 ? "acc" : "ok")}</td><td>${num(b.monthly)}</td><td>${num(b.accum)}</td><td>${num(b.sickFull)}</td><td>${num(b.sickHalf)}</td><td>${num(s.nowF)} تام + ${num(s.nowH)} نصف${s.open ? ` ${pill("حالة مفتوحة", "warn")}` : ""}</td><td>${b.emergencyLeft}</td><td>${fmt(balStart(e))}</td></tr>`))}</div>`;
+  $("#bx").onclick = () => csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الوحدة", "الاعتيادية", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "المرضية المستخدمة خلال 5 سنوات (تام)", "المرضية المستخدمة خلال 5 سنوات (نصف)", "المتاح لحالة جديدة (تام)", "المتاح لحالة جديدة (نصف)", "الطارئة المتبقية"], rows.map(({ e, b, s }) => [e.empNo, e.name, deptName(e.deptId), b.regular, b.monthly, b.accum, b.sickFull, b.sickHalf, s.y5F, s.y5H, s.nowF, s.nowH, b.emergencyLeft]));
 }
 const LV_FIELDS = [["regularMax", "الحد الأعلى لتراكم الاعتيادية (يوم)"], ["regularPerInstance", "أقصى اعتيادية براتب تام دفعة واحدة"], ["hoursPerDay", "ساعات الدوام = يوم اعتيادية"], ["hourlyDayMax", "الحد الأعلى للزمنية في اليوم (ساعة)"], ["hourlyMonthCap", "سقف الزمنية في الشهر (ساعة) — يشمل التأخر"], ["monthLeaveCap", "الرصيد الشهري — يُضاف أول كل شهر (يوم)"], ["minNoticeDays", "تُقدَّم الاعتيادية قبل (يوم)"], ["emergencyPerYear", "سقف الطارئة السنوي (يوم)"],
   ["sickFullPerYear", "مرضية تام عن كل سنة"], ["sickHalfPerYear", "مرضية نصف عن كل سنة"], ["sickCaseFull", "مرضية تام في الحالة الواحدة"], ["sickCaseHalf", "مرضية نصف في الحالة الواحدة"], ["sick5yFull", "سقف المرضية تام خلال 5 سنوات"], ["sick5yHalf", "سقف المرضية نصف خلال 5 سنوات"], ["sickLetterAfterDays", "المرضية التي تزيد على (يوم) تُمنح بكتاب رسمي"], ["sickFormOverdueDays", "تنبيه إذا لم تُعد الاستمارة المرضية بعد (يوم)"], ["longSickMax", "الحد الأعلى للمرضية الطويلة (يوم)"], ["unpaidSickMax", "المرضية بدون راتب (يوم)"],
@@ -743,11 +743,42 @@ function leaveCards(e) {
     kpi(`الطارئة المتبقية (${today().slice(0, 4)})`, b.emergencyLeft, `من ${P.emergencyPerYear} أيام`, "var(--warn)") +
     (isF(e) ? kpi("رعاية الطفل المستخدمة", `${b.childcareUsed}/${P.childcareMaxTimes}`, "مرة خلال الخدمة", "var(--acc)") : "");
 }
+/* رصيد الإجازة المرضية وفق الضوابط المدخلة في النظام:
+   - يُستحق عن كل سنة خدمة كاملة (من تاريخ احتساب الرصيد) sickFullPerYear تام و sickHalfPerYear نصف، يُضاف إليها الرصيد الافتتاحي.
+   - في الحالة الواحدة: حتى sickCaseFull تام ثم sickCaseHalf نصف.
+   - خلال أي خمس سنوات: حتى sick5yFull تام و sick5yHalf نصف.
+   - عند نفاد المرضية تُحتسب من الاعتيادية، ثم بدون راتب حتى unpaidSickMax، وبعدها اللجنة الطبية. */
+function sickInfo(e, asOf = today()) {
+  const P = LV(), b = balances(e, asOf), start = balStart(e), yrs = Math.floor(yearsBetween(start, asOf));
+  const L = S.d.leaves.filter(l => l.empId === e.id && l.type === "sick" && l.split && !DEAD.includes(l.status) && l.from >= start);
+  const usedF = L.reduce((a, l) => a + (l.split.full || 0), 0), usedH = L.reduce((a, l) => a + (l.split.half || 0), 0);
+  const y5 = sick5y(e, asOf), r5F = Math.max(0, P.sick5yFull - y5.f), r5H = Math.max(0, P.sick5yHalf - y5.h);
+  const nowF = Math.max(0, Math.min(b.sickFull, P.sickCaseFull, r5F)), nowH = Math.max(0, Math.min(b.sickHalf, P.sickCaseHalf, r5H));
+  let next = start; while (next <= asOf) next = `${+next.slice(0, 4) + 1}${next.slice(4)}`;
+  const open = S.d.leaves.find(l => l.empId === e.id && SICK_OPEN.includes(l.status));
+  return { yrs, next, earnF: Number(e.openSickFull || 0) + yrs * P.sickFullPerYear, earnH: Number(e.openSickHalf || 0) + yrs * P.sickHalfPerYear,
+    usedF, usedH, remF: b.sickFull, remH: b.sickHalf, y5F: y5.f, y5H: y5.h, r5F, r5H, nowF, nowH, reg: b.regular, open, cases: L.length };
+}
+function sickCard(e) {
+  const P = LV(), s = sickInfo(e), row = (l, v, h = "") => `<div class="prow"><span>${l}${h ? `<div class="small muted">${h}</div>` : ""}</span><b>${v}</b></div>`;
+  return `<div class="card"><h3>رصيد الإجازة المرضية<span class="sp"></span><span class="small muted" style="font-weight:400">حسب الضوابط المدخلة في النظام</span></h3>
+    ${s.open ? `<div class="lmsg warn">للموظف حالة مرضية مفتوحة منذ ${fmt(s.open.from)} (${esc(ST[s.open.status]?.[0] || s.open.status)}).</div>` : ""}
+    <div class="g2 grid" style="gap:6px 24px">
+      <div>${row("المستحق براتب تام", `${num(s.earnF)} يوم`, `${num(Number(e.openSickFull || 0))} افتتاحي + ${s.yrs} سنة × ${P.sickFullPerYear}`)}
+        ${row("المستخدم براتب تام", `${num(s.usedF)} يوم`)}${row("المتبقي براتب تام", `<span style="color:var(--ok)">${num(s.remF)} يوم</span>`)}</div>
+      <div>${row("المستحق بنصف راتب", `${num(s.earnH)} يوم`, `${num(Number(e.openSickHalf || 0))} افتتاحي + ${s.yrs} سنة × ${P.sickHalfPerYear}`)}
+        ${row("المستخدم بنصف راتب", `${num(s.usedH)} يوم`)}${row("المتبقي بنصف راتب", `<span style="color:var(--ok)">${num(s.remH)} يوم</span>`)}</div>
+    </div>
+    <div style="margin-top:10px">${row("المستخدم خلال آخر خمس سنوات", `${num(s.y5F)} تام · ${num(s.y5H)} نصف`, `السقف ${P.sick5yFull} تام و${P.sick5yHalf} نصف، والمتبقي منه ${num(s.r5F)} تام و${num(s.r5H)} نصف`)}
+      ${row("المتاح لحالة مرضية جديدة", `${num(s.nowF)} تام + ${num(s.nowH)} نصف`, `أقل قيمة بين المتبقي وسقف الحالة الواحدة (${P.sickCaseFull} تام / ${P.sickCaseHalf} نصف) وسقف الخمس سنوات`)}
+      ${row("بعد نفادها", `${num(s.reg)} يوم من الاعتيادية، ثم بدون راتب حتى ${P.unpaidSickMax} يوماً`, "بعدها يُحال الموظف إلى اللجنة الطبية")}
+      ${row("الاستحقاق القادم", `${fmt(s.next)}`, `يُضاف ${P.sickFullPerYear} تام و${P.sickHalfPerYear} نصف عند اكتمال سنة الخدمة`)}</div></div>`;
+}
 function pgMyLeaves(v) {
   const e = emp(S.me.empId); if (!e) { v.innerHTML = `<div class="empty">حسابك غير مرتبط بملف موظف.</div>`; return; }
   const cur = S.d.leaves.find(l => l.empId === e.id && l.status === "approved" && l.from <= today() && l.to >= today());
   v.innerHTML = `${cur ? `<div class="lmsg ok">أنت في إجازة ${esc(tn(cur))} حتى ${fmt(cur.to)}</div>` : ""}<div class="kpis">${leaveCards(e)}</div>
-  ${lateAbsCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
+  ${lateAbsCard(e)}${sickCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
   <p class="hint">الإجازة المرضية والطارئة يسجّلها موظف الإجازات في شعبة الموارد البشرية.</p>`;
   $("#nl").onclick = () => editLeave(); bindLeaveRows(v);
   $$("[data-lateabs]", v).forEach(btn => btn.onclick = () => requestLateAbs(e, btn.dataset.lateabs));
@@ -782,7 +813,7 @@ function empLeavesTab(e) {
   const sum = {}; L.filter(l => l.status === "approved").forEach(l => sum[l.type] = (sum[l.type] || 0) + (l.type === "hourly" ? Number(l.hours) : l.days));
   return `<div class="kpis">${leaveCards(e)}</div><div style="margin-bottom:10px">${Object.entries(sum).map(([k, x]) => pill(`${TYPES[k].n}: ${x}${k === "hourly" ? " ساعة" : " يوم"}`, "info")).join(" ")}</div>
   <div class="toolbar no-print"><span class="muted small">تاريخ احتساب الرصيد: ${fmt(balStart(e))} · الرصيد الافتتاحي: ${num(e.openRegular ?? e.carryLeave ?? 0)} اعتيادية، ${num(e.openSickFull || 0)}/${num(e.openSickHalf || 0)} مرضية</span><span class="grow"></span>${can("leaves") ? `<button class="btn" id="nlE">+ تسجيل إجازة</button>` : ""}</div>
-  <div class="card" style="padding:0">${leaveTable(L, false)}</div>`;
+  ${sickCard(e)}<div class="card" style="padding:0">${leaveTable(L, false)}</div>`;
 }
 // قسم الإجازات في لوحة موظف الإجازات
 function leaveClerkKpis() {

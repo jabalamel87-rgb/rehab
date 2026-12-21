@@ -1747,7 +1747,7 @@ def return_moved(c, k, since, who):
 # ============== المزامنة مع نظام «دوامي» (الموارد البشرية): الإجازات والواجبات والعطل ==============
 HR_SECS = 60
 HR_T = [0.0]
-HR_TYPE_N = {"regular": "اعتيادية", "sick": "مرضية", "longsick": "مرضية طويلة", "maternity": "أمومة", "prenatal": "ما قبل الوضع", "postnatal": "ما بعد الوضع", "childcare": "رعاية طفل", "iddah": "عدّة",
+HR_TYPE_N = {"regular": "اعتيادية", "sick": "مرضية", "longsick": "مرضية طويلة", "maternity": "أمومة", "prenatal": "ما قبل الوضع", "postnatal": "ما بعد الوضع", "abroad": "اعتيادية خارج العراق", "childcare": "رعاية طفل", "iddah": "عدّة",
              "study": "دراسية", "hajj": "حج", "emergency": "طارئة", "unpaid": "بدون راتب"}
 
 

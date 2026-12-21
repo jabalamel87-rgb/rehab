@@ -1064,7 +1064,7 @@ function decideInquiry(a, k) {
         const E = emp(a.empId), h = +$('[name="hours"]', el).value || 0, P = LV(); if (E && d.value === "hourly") { const b = balances(E), m = a.date.slice(0, 7);
           const u = monthUsage(E, m), capW = [];
           if (h > P.hourlyDayMax) capW.push(`تتجاوز الحد اليومي ${P.hourlyDayMax} ساعة`); if (u.hrs + h > P.hourlyMonthCap) capW.push(`تتجاوز سقف الزمنية الشهري ${P.hourlyMonthCap} ساعات (المستخدم ${u.hrs})`);
-          $("#hh", el).innerHTML = `تُضاف ${h} ساعة إلى رصيد الزمنية (المتراكم ${b.hourlyAcc}/${P.hoursPerDay}) · كل ${P.hoursPerDay} ساعات = يوم من الرصيد المتراكم (${b.accum}) أو من الشهري (${b.monthly}) إن لم يتوفر متراكم${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
+          $("#hh", el).innerHTML = `تُستقطع ${h} ساعة من الرصيد الشهري (المتبقي ${dayHrs(b.monthly)}؛ كل ${P.hoursPerDay} ساعات = يوم)، وما زاد عليه فمن المتراكم (${b.accum})${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
       d.onchange = upd; $('[name="hours"]', el).oninput = upd; upd(); },
     onOk: async el => {
       const v = formVals(el), x = { ...a }, nq = { ...q };

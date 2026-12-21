@@ -17,7 +17,10 @@ const LV_DEFAULTS = {
   sickCaseFull: 120, sickCaseHalf: 90,
   sick5yFull: 180, sick5yHalf: 180,
   longSickMax: 730, unpaidSickMax: 180,
-  unpaidShortMax: 15,        // بلا راتب لمن لم يتوفر له رصيد اعتيادي (م 43) — يوم
+  unpaidShortMax: 15,        // (قديم، لم يعد يُستعمل)
+  unpaidShortCenter: 60,     // بلا راتب لعدم توفر الرصيد: صلاحية المركز (يوم) — ما زاد يحتاج موافقة الجهة الأعلى
+  unpaidShortCareer: 730,    // بلا راتب لعدم توفر الرصيد: الحد الأعلى خلال الخدمة الوظيفية (يوم = سنتان)
+  abroadMax: 15,             // الإجازة الاعتيادية خارج العراق (يوم) — من الرصيد المتراكم
   unpaidSpouseMaxYears: 0,   // مصاحبة الزوج خارج العراق (م 44) — 0 = طوال مدة وجود الزوج
   unpaidLongMaxYears: 5,     // الإجازة طويلة الأمد براتب اسمي (م 27/أولاً من قانون الموازنة 13 لسنة 2023) — سنة
   unpaidLongMinService: 1,   // خدمة فعلية دنيا لها (سنة)
@@ -53,6 +56,7 @@ const LV = () => ({ ...LV_DEFAULTS, ...(S.d?.settings?.leave || {}) });
 const TYPES = {
   regular: { n: "اعتيادية", law: "المادة (43) من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: false },
   hourly: { n: "زمنية (بالساعات)", law: "تعليمات الدوام الرسمي — تُحتسب من رصيد الإجازة الاعتيادية", cal: false },
+  abroad: { n: "اعتيادية خارج العراق", law: "المادة (43) من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل وتعليمات السفر خارج العراق", cal: false },
   emergency: { n: "طارئة / اضطرارية", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: false },
   sick: { n: "مرضية", law: "المادة (46) من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: true },
   longsick: { n: "مرضية طويلة (مرض مزمن/خطير)", law: "المادة (46) من قانون الخدمة المدنية المعدل — بقرار لجنة طبية مختصة", cal: true },
@@ -152,7 +156,8 @@ const ymDays = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
    - يُضاف الرصيد الشهري (monthLeaveCap) أول كل شهر، وما يتبقى منه آخر الشهر يُرحَّل إلى الرصيد المتراكم (حتى regularMax).
    - الاعتيادية تُخصم من الشهري أولاً، وما زاد عليه فمن المتراكم (ولا يُمنح إلا بطلب خطي).
    - احتساب غياب التأخير إجازة (lateAbs) يُخصم من الشهري فقط؛ وإن لم يكفِ بقي اليوم غياباً.
-   - الزمنية (ومنها ساعات التأخر) تتجمع، وكل hoursPerDay ساعات = يوم يُخصم من المتراكم، فإن لم يتوفر فمن الشهري.
+   - الزمنية (ومنها ساعات التأخر) تُستقطع من الرصيد الشهري (كل hoursPerDay ساعات = يوم)، فمجموع الاعتيادية والزمنية لا يتجاوز الشهري إلا بطلب خطي ومن المتراكم.
+   - الاعتيادية خارج العراق تُستقطع من المتراكم.
    - ما زاد من المرضية على أرصدتها يُخصم من المتراكم ثم الشهري.
    extra: طلب يُضاف للمحاكاة (للتحقق قبل الحفظ). */
 // أيام الإجازة بدون راتب (المعتمدة) في شهر
@@ -169,6 +174,7 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
   const ev = [];
   L.forEach(l => {
     if (l.type === "regular") countedDates(l).forEach(d => ev.push({ d, k: l.lateAbs ? "late" : "day", n: 1, id: l.id }));
+    else if (l.type === "abroad") countedDates(l).forEach(d => ev.push({ d, k: "abroad", n: 1, id: l.id }));
     else if (l.type === "hourly" && Number(l.hours)) ev.push({ d: l.from, k: "hrs", n: Number(l.hours), id: l.id });
     else if (l.type === "sick" && l.split?.reg) ev.push({ d: l.from, k: "sick", n: Number(l.split.reg), id: l.id });
   });
@@ -191,7 +197,10 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
       if (x.k === "day") { const f = Math.min(x.n, Math.max(0, M)); if (f) takeM(x.id, f); if (x.n > f) takeA(x.id, x.n - f); }
       else if (x.k === "late") { const f = Math.min(x.n, Math.max(0, M)); if (f) takeM(x.id, f); if (x.n > f) dr(x.id, "short", x.n - f); }
       else if (x.k === "sick") { const f = Math.min(x.n, Math.max(0, Math.floor(A))); if (f) takeA(x.id, f); const g = x.n - f, h = Math.min(g, Math.max(0, M)); if (h) takeM(x.id, h); if (g > h) takeA(x.id, g - h); }
-      else { hTot += x.n; hAcc += x.n; while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; if (A >= 1) takeA(x.id, 1); else if (M >= 1) takeM(x.id, 1); else takeA(x.id, 1); } }
+      else if (x.k === "abroad") takeA(x.id, x.n);
+      else { // الزمنية (ومنها ساعات التأخر) تُستقطع من الرصيد الشهري أولاً، كل hoursPerDay ساعات = يوم؛ وما زاد على الشهري فمن المتراكم (بطلب خطي)
+        hTot += x.n; hAcc += x.n; while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; }
+        const dd = x.n / H, f = +Math.min(dd, Math.max(0, M)).toFixed(4); if (f > 0) takeM(x.id, f); if (dd - f > 1e-4) takeA(x.id, +(dd - f).toFixed(4)); }
     }
     if (m === am) out = { A, M, credit };
     if (m < last) A = Math.min(Number(P.regularMax) || 1e9, A + M); // ترحيل المتبقي من الشهري إلى المتراكم
@@ -253,9 +262,11 @@ function leaveOn(empId, s) {
     (l.status === "referred" && l.from === s) || (l.status === "awaiting_report" && l.from <= s && s <= today())));
   return l ? { ...l, type: SICK_OPEN.includes(l.status) ? "حالة مرضية مفتوحة" : tn(l) } : null;
 }
+// عرض الأيام الكسرية بالأيام والساعات (الزمنية تُستقطع من الشهري)
+const dayHrs = x => { const H = Number(LV().hoursPerDay) || 7, v = Math.max(0, Number(x) || 0), d = Math.floor(v + 1e-6), h = Math.round((v - d) * H); return h ? `${d} يوم و${h} ساعة` : `${d} يوم`; };
 /* ---------- محرك الضوابط ---------- */
 function validate(r) {
-  const P = LV(), e = emp(r.empId), T = TYPES[r.type], err = [], warn = [], info = []; let days = 0, pay = "براتب تام", split = null;
+  const P = LV(), e = emp(r.empId), T = TYPES[r.type], err = [], warn = [], info = []; let days = 0, pay = "براتب تام", split = null, overCap = false;
   if (!e) return { err: ["اختر الموظف"], warn, info };
   if (T.female && !isF(e)) err.push("هذا النوع من الإجازات يخص الموظفات فقط.");
   if (r.type === "hourly") {
@@ -268,8 +279,11 @@ function validate(r) {
     if (dayH + Number(r.hours) > P.hourlyDayMax) err.push(`الحد الأعلى للإجازة الزمنية في اليوم ${P.hourlyDayMax} ساعة${dayH ? ` (مستخدم في هذا اليوم: ${dayH})` : ""}.`);
     if (moH + Number(r.hours) > P.hourlyMonthCap) err.push(`تجاوز سقف الإجازة الزمنية الشهري (${P.hourlyMonthCap} ساعات). المستخدم هذا الشهر: ${moH} ساعة${lateMo ? `، منها ${lateMo} ساعة تأخر` : ""}.`);
     const hb = regSim(e, r.from, null, r.id), hs = regSim(e, r.from, { ...r }, r.id), hd = hs.draws[hs.xid] || { m: 0, a: 0 }, newAcc = hb.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);
-    if (hs.minA < 0 && hs.minA < hb.minA) err.push("لا يوجد رصيد (متراكم أو شهري) يكفي لخصم يوم عند اكتمال الساعات الزمنية.");
-    info.push(`تُضاف ${r.hours} ساعة إلى رصيد الزمنية (المتراكم الآن ${hb.hourlyAcc} ساعة)${dd ? ` — يكتمل ${dd * P.hoursPerDay} ساعات فيُخصم ${dd} يوم من ${hd.m && !hd.a ? "الرصيد الشهري (لعدم توفر رصيد متراكم)" : "الرصيد المتراكم"} ويبقى ${+(newAcc - dd * P.hoursPerDay).toFixed(2)} ساعة` : ` ← ${+newAcc.toFixed(2)} من ${P.hoursPerDay} ساعات (عند اكتمالها يُخصم يوم من الرصيد المتراكم، أو من الشهري إن لم يتوفر متراكم)`}.`);
+    if (hd.a > 1e-4) { overCap = true;
+      if (hs.minA < 0 && hs.minA < hb.minA) err.push(`لا يتوفر رصيد شهري كافٍ (المتبقي ${dayHrs(hb.monthly)}) ولا رصيد متراكم يغطي الزيادة.`);
+      else if (!r.capOk) err.push(r.byHR ? `الطلب يتجاوز الرصيد الشهري (المتبقي ${dayHrs(hb.monthly)}). لا يُسجَّل إلا بطلب خطي من الموظف (أشّر «استُلم طلب خطي») ويُستقطع الزائد من المتراكم.` : `لا يتوفر لك رصيد شهري كافٍ (المتبقي ${dayHrs(hb.monthly)}). مجموع الاعتيادية والزمنية لا يتجاوز ${P.monthLeaveCap} أيام في الشهر. لتجاوزه قدّم طلباً خطياً إلى شعبة الموارد البشرية، ويُستقطع من رصيدك المتراكم إن توفر.`);
+      else info.push("يتجاوز الرصيد الشهري؛ مُستثنى بطلب خطي ويُستقطع الزائد من المتراكم."); }
+    info.push(`تُستقطع ${r.hours} ساعة من الرصيد الشهري (المتبقي قبل الطلب ${dayHrs(hb.monthly)}؛ كل ${P.hoursPerDay} ساعات = يوم).`);
     warn.push(`الإجازة الزمنية لا تُسقط التأخير، وبصمة الانصراف تبقى إلزامية بين ${cfg().outFrom || "14:15"} و${cfg().outTo || "15:00"}.`);
   } else {
     if (!r.from || !r.to) return { err: ["حدّد تاريخ البداية والنهاية"], warn, info };
@@ -281,7 +295,7 @@ function validate(r) {
     const du = (S.d.duties || []).find(x => x.empId === e.id && x.from <= r.to && r.from <= (x.to || x.from));
     if (du) warn.push(`للموظف واجب رسمي مسجّل في ${fmt(du.from)} — راجع التعارض.`);
   }
-  const b = balances(e, r.from, r.id), svcY = yearsBetween(e.hireDate || today(), r.from); let overCap = false;
+  const b = balances(e, r.from, r.id), svcY = yearsBetween(e.hireDate || today(), r.from);
   switch (r.type) {
     case "regular": {
       if (r.lateAbs) { // احتساب غياب التأخير إجازة اعتيادية — من الرصيد الشهري فقط
@@ -304,7 +318,16 @@ function validate(r) {
       if (d.a && ss.minA < 0 && ss.minA < sb.minA) err.push(`الرصيد غير كافٍ: ${d.m ? `يغطي الرصيد الشهري ${d.m} يوم، و` : "لا يتبقى رصيد شهري، و"}الباقي ${d.a} يوم يتجاوز الرصيد المتراكم المتاح (${b.accum} يوم).`);
       else info.push(`يُستقطع ${d.m ? `${d.m} يوم من الرصيد الشهري (${monTxt})` : ""}${d.m && d.a ? " و" : ""}${d.a ? `${d.a} يوم من الرصيد المتراكم` : ""}.`);
       if (d.a) { overCap = true; const txt = `الطلب يتجاوز الرصيد الشهري (${P.monthLeaveCap} أيام) بـ ${d.a} يوم تُستقطع من الرصيد المتراكم.`;
-        if (r.capOk) info.push(txt + " مُستثنى بطلب خطي."); else warn.push(txt + " لا تُمنح إلا بطلب خطي وتوفر رصيد متراكم."); }
+        if (r.capOk) info.push(txt + " مُستثنى بطلب خطي.");
+        else err.push(r.byHR ? txt + " لا يُسجَّل إلا بطلب خطي من الموظف (أشّر «استُلم طلب خطي») وتوفر رصيد متراكم." : `لا يتوفر لك رصيد شهري كافٍ (المتبقي ${dayHrs(sb.monthly)}). مجموع الاعتيادية والزمنية لا يتجاوز ${P.monthLeaveCap} أيام في الشهر. لتجاوزه قدّم طلباً خطياً إلى شعبة الموارد البشرية، ويُستقطع من رصيدك المتراكم إن توفر.`); }
+      break; }
+    case "abroad": {
+      if (days > P.abroadMax) err.push(`الإجازة الاعتيادية خارج العراق حدها ${P.abroadMax} يوماً.`);
+      if (!days) break;
+      const sb = regSim(e, r.from, null, r.id), ss = regSim(e, r.from, { ...r }, r.id);
+      if (ss.minA < 0 && ss.minA < sb.minA) err.push(`الرصيد المتراكم غير كافٍ (المتاح ${b.accum} يوم). تُستقطع الإجازة خارج العراق من الرصيد المتراكم.`);
+      else info.push(`تُستقطع ${days} يوم من الرصيد المتراكم (المتاح ${b.accum} يوم).`);
+      if (!r.reason) warn.push("اكتب البلد والغرض من السفر في حقل السبب.");
       break; }
     case "emergency":
       if (days > b.emergencyLeft) err.push(`تجاوز سقف الإجازة الطارئة السنوي (${P.emergencyPerYear} أيام). المتبقي ${b.emergencyLeft}.`);
@@ -377,7 +400,9 @@ function validate(r) {
       info.push("السند: " + uk(k).law);
       pay = k === "long" ? "براتب اسمي" : "بدون راتب";
       if (k === "short") {
-        if (days > P.unpaidShortMax) err.push(`الحد الأعلى لهذا النوع ${P.unpaidShortMax} يوماً.`);
+        const usedS = S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "unpaid" && l.unpaidKind === "short" && !DEAD.includes(l.status)).reduce((n, l) => n + (l.days || 0), 0);
+        if (usedS + days > P.unpaidShortCareer) err.push(`الحد الأعلى لهذا النوع ${P.unpaidShortCareer} يوماً (سنتان) خلال الخدمة الوظيفية. المستخدم ${usedS} يوماً.`);
+        if (days > P.unpaidShortCenter) { if (!r.committee) err.push(`صلاحية المركز ${P.unpaidShortCenter} يوماً؛ ما زاد عليها يحتاج موافقة الجهة الأعلى. أدخل رقم وتاريخ كتاب الموافقة.`); else info.push(`تزيد على صلاحية المركز (${P.unpaidShortCenter} يوماً)؛ استناداً إلى موافقة الجهة الأعلى.`); }
         if (b.regular >= days) err.push(`للموظف رصيد اعتيادي (${b.regular} يوم) يكفي؛ تُمنح هذه الإجازة بلا راتب فقط عند عدم توفر الرصيد. قدّم إجازة اعتيادية.`);
         else if (b.regular >= 1) warn.push(`للموظف رصيد اعتيادي ${b.regular} يوم؛ الأَولى استنفاده أولاً.`);
       }
@@ -639,7 +664,7 @@ async function syncLeaveAttendance(l) {
 function showLeave(id) {
   const l = S.d.leaves.find(x => x.id === id); if (!l) return; const e = emp(l.empId) || {}, clerk = can("leaves");
   const reg = clerk && l.status === "pending_paper", canCancel = clerk && l.status === "approved", P = LV();
-  const v = l.status === "pending_paper" ? validate({ ...l }) : null, bA = balances(e), rt = (S.d.syncret || []).find(x => x.leaveId === l.id);
+  const v = l.status === "pending_paper" ? validate({ ...l, capOk: true }) : null, bA = balances(e), rt = (S.d.syncret || []).find(x => x.leaveId === l.id);
   const row = (k, x) => x ? `<tr><th style="width:170px">${k}</th><td class="wrap">${x}</td></tr>` : "";
   modal({
     title: `إجازة ${esc(tn(l))} ${stPill(l.status)}`,
@@ -652,7 +677,7 @@ function showLeave(id) {
       ${row("البديل", esc(l.sub))}${row("العنوان/الهاتف", esc(l.addr))}${row("السبب", esc(l.reason))}${row("السند القانوني", esc(TYPES[l.type]?.law))}
       ${l.type === "regular" && !DEAD.includes(l.status) ? row("رصيد الاعتيادية", `قبل الإجازة: <b>${+(bA.regular + l.days).toFixed(2)}</b> — بعدها: <b>${bA.regular}</b> يوم <span class="small muted">(للنقل إلى الاستمارة)</span> · المتبقي: شهري ${bA.monthly} + متراكم ${bA.accum}`) : ""}
       ${l.lateAbs ? row("سبب الطلب", "احتساب الغياب الناتج عن التأخير إجازة اعتيادية (من الرصيد الشهري)") : ""}
-      ${l.type === "hourly" && !DEAD.includes(l.status) ? row("رصيد الزمنية", `المتراكم: <b>${bA.hourlyAcc}</b> من ${P.hoursPerDay} ساعات · الرصيد المتراكم: <b>${bA.accum}</b> · الشهري: <b>${bA.monthly}</b> يوم`) : ""}
+      ${l.type === "hourly" && !DEAD.includes(l.status) ? row("الرصيد بعد الإجازة", `الشهري: <b>${dayHrs(bA.monthly)}</b> · المتراكم: <b>${bA.accum}</b> يوم <span class="small muted">(الزمنية تُستقطع من الشهري، كل ${P.hoursPerDay} ساعات = يوم)</span>`) : ""}
       ${l.capOk ? row("تجاوز الرصيد الشهري", "مُستثنى بطلب خطي (من الرصيد المتراكم)") : ""}
       ${l.type === "sick" && l.split ? row("رصيد المرضية بعد الإجازة", `تام: <b>${bA.sickFull}</b> — نصف: <b>${bA.sickHalf}</b>`) : ""}
       ${l.paper ? row("الاستمارة الوزارية", `${l.paper.formNo ? "رقم/تاريخ الاستمارة: " + esc(l.paper.formNo) + "<br>" : ""}المسؤول المباشر: ${esc(l.paper.head)} (${fmt(l.paper.headDate)})<br>المدير/المخوَّل: ${esc(l.paper.mgr)} (${fmt(l.paper.mgrDate)})`) : ""}
@@ -689,7 +714,7 @@ function showLeave(id) {
         if (a === "cancel") { if (!note()) throw new Error("اكتب سبب الإلغاء أو القطع"); x.status = "cancelled"; hist(x, "إلغاء/قطع الإجازة بعد الاعتماد", note()); }
         if (a === "paper") {
           if (!g("head").value.trim() || !g("mgr").value.trim() || !g("headDate").value || !g("mgrDate").value) throw new Error("أدخل أسماء الموقّعين وتواريخ التوقيع");
-          const vv = validate({ ...l }); if (vv.err.length) throw new Error("الطلب يخالف الضوابط");
+          const vv = validate({ ...l, capOk: true }); if (vv.err.length) throw new Error("الطلب يخالف الضوابط");
           if (vv.overCap && !g("capOk")?.checked) throw new Error("الإجازة تتجاوز الرصيد الشهري — لا تُعتمد إلا بطلب خطي وتوفر رصيد متراكم");
           if (vv.overCap) x.capOk = true;
           x.paper = { formNo: g("formNo").value.trim(), head: g("head").value.trim(), headDate: g("headDate").value, mgr: g("mgr").value.trim(), mgrDate: g("mgrDate").value, at: new Date().toISOString(), by: S.me.name };
@@ -816,7 +841,7 @@ function lvRules(b, admin) {
    <div><label>الحج مرة واحدة خلال الخدمة</label><select data-lp="hajjOnce" ${dis}>${opts([["1", "نعم"], ["", "لا"]], P.hajjOnce ? "1" : "")}</select></div>
    <div class="full"><label>الجهة التي تصادق على الإجازات الطويلة</label><input data-lp="dohApproveAuth" value="${esc(P.dohApproveAuth)}" ${dis}></div></div></div>
   <div class="card"><h3>الإجازة بدون راتب — المدد والسند وجهة الموافقة</h3><p class="hint">عدّلها عند تغيّر الضوابط أو الصلاحيات المخوّلة للمركز. تظهر في التحقق من الطلب وفي تبويب «بدون راتب».</p>
-   ${[["short", "unpaidShortMax", "الحد الأعلى (يوم)"], ["spouse", "unpaidSpouseMaxYears", "الحد الأعلى (سنة، 0 = مدة وجود الزوج)"], ["long", "unpaidLongMaxYears", "الحد الأعلى (سنة)"], ["other", "unpaidOtherMaxDays", "الحد الأعلى (يوم، 0 = حسب القرار)"]].map(([k, mk, ml]) => `<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px"><b>${UNPAID_KINDS[k].n}</b>
+   ${[["short", "unpaidShortCenter", "صلاحية المركز (يوم)"], ["short", "unpaidShortCareer", "الحد خلال الخدمة (يوم)"], ["spouse", "unpaidSpouseMaxYears", "الحد الأعلى (سنة، 0 = مدة وجود الزوج)"], ["long", "unpaidLongMaxYears", "الحد الأعلى (سنة)"], ["other", "unpaidOtherMaxDays", "الحد الأعلى (يوم، 0 = حسب القرار)"]].map(([k, mk, ml]) => `<div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px"><b>${UNPAID_KINDS[k].n}</b>
     <div class="form" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr));margin-top:6px"><div><label>${ml}</label><input type="number" step="any" min="0" data-lp="${mk}" value="${P[mk]}" ${dis}></div>
      ${k === "long" ? `<div><label>الخدمة الفعلية الدنيا (سنة)</label><input type="number" step="any" min="0" data-lp="unpaidLongMinService" value="${P.unpaidLongMinService}" ${dis}></div>` : ""}
      <div><label>جهة الموافقة</label><input data-lp="u${UK_KEY[k]}Auth" value="${esc(P["u" + UK_KEY[k] + "Auth"])}" ${dis}></div>
@@ -855,7 +880,7 @@ function lvGuide(b) {
   <p><b>8. الطارئة:</b> بحدود ${P.emergencyPerYear} أيام في السنة، يسجّلها موظف الإجازات (ويجوز بأثر رجعي)، ولا يقدّمها الموظف من حسابه.</p>
   <p><b>9. الدراسية:</b> لحملة البكالوريوس فما فوق ممن أكملوا ${P.studyMinYears} سنة خدمة، بموافقة الوزارة.</p>
   <p><b>10. الحج:</b> ${P.hajjOnce ? "مرة واحدة خلال الخدمة" : "حسب التعليمات"} (${P.hajjDays} يوماً).</p>
-  <p><b>11. بدون راتب:</b> (أ) لعدم توفر رصيد اعتيادي حتى ${P.unpaidShortMax} يوماً عند الضرورة (م 43). (ب) مصاحبة الزوج أو الزوجة خارج العراق بموافقة الوزير، مرة واحدة خلال مدة وجود الزوج في مكان واحد (م 44). (ج) الإجازة طويلة الأمد براتب اسمي حتى ${P.unpaidLongMaxYears} سنوات لمن له خدمة فعلية ${P.unpaidLongMinService} سنة في الأقل (م 27/أولاً من قانون الموازنة 13 لسنة 2023)، تُحتسب للتقاعد بتسديد التوقيفات كاملة، ولا يُعيَّن بديل، ولا تُحتسب الشهادة التي يحصل عليها خلالها، وإذا قطعها لا تُسترجع الرواتب. (د) لأسباب خاصة بقرار الوزير أو المخوّل. (هـ) بعد نفاد المرضية والاعتيادية حتى ${P.unpaidSickMax} يوماً (م 46). ولا تُحتسب مدة الإجازة بدون راتب خدمة للعلاوة والترفيع${P.unpaidCreditMonthly ? "" : " ولا يُستحق عنها رصيد اعتيادي"} ما لم ينص القانون على خلاف ذلك.</p>
+  <p><b>11. بدون راتب:</b> (أ) لعدم توفر رصيد اعتيادي: حتى ${P.unpaidShortCareer} يوماً (سنتان) خلال الخدمة الوظيفية، وصلاحية المركز ${P.unpaidShortCenter} يوماً في المرة وما زاد بموافقة الجهة الأعلى (م 43). (ب) مصاحبة الزوج أو الزوجة خارج العراق بموافقة الوزير، مرة واحدة خلال مدة وجود الزوج في مكان واحد (م 44). (ج) الإجازة طويلة الأمد براتب اسمي حتى ${P.unpaidLongMaxYears} سنوات لمن له خدمة فعلية ${P.unpaidLongMinService} سنة في الأقل (م 27/أولاً من قانون الموازنة 13 لسنة 2023)، تُحتسب للتقاعد بتسديد التوقيفات كاملة، ولا يُعيَّن بديل، ولا تُحتسب الشهادة التي يحصل عليها خلالها، وإذا قطعها لا تُسترجع الرواتب. (د) لأسباب خاصة بقرار الوزير أو المخوّل. (هـ) بعد نفاد المرضية والاعتيادية حتى ${P.unpaidSickMax} يوماً (م 46). ولا تُحتسب مدة الإجازة بدون راتب خدمة للعلاوة والترفيع${P.unpaidCreditMonthly ? "" : " ولا يُستحق عنها رصيد اعتيادي"} ما لم ينص القانون على خلاف ذلك.</p>
   <p><b>تسلسل الاعتماد (الاستمارة الوزارية):</b> يُدخل الطلب في النظام فيُدقَّق الرصيد والضوابط ← يملأ الموظف الاستمارة الوزارية ← توقيع المسؤول المباشر ← توقيع المدير أو المخوَّل ← تسليم الأصل إلى شعبة الموارد البشرية فيسجّل موظف الإجازات التوقيعات وتُعتمد الإجازة ويُخصم الرصيد.</p>
   <p><b>الأمر الإداري:</b> يصدر للاعتيادية التي تزيد على ${P.orderMinRegularDays} أيام، وللمرضية الممنوحة بكتاب رسمي، وللإجازات الخاصة (الأمومة، رعاية الطفل، العدة، الدراسية، الحج، المرضية الطويلة، بدون راتب). أما ما دون ذلك والزمنية والطارئة والمرضية على الاستمارة فتكفي فيها الاستمارة الموقّعة. يُطبع بشعار الوزارة في الوسط، والتاريخ يُكتب باليد، والأرقام عربية.</p>
   <p><b>الربط مع الدوام:</b> الإجازة المعتمدة والحالة المرضية المفتوحة لا تُسجَّل غياباً، وعند اعتماد إجازة بأثر رجعي يُحذف الغياب المسجّل في أيامها تلقائياً.</p>
@@ -866,9 +891,8 @@ function lvGuide(b) {
 function leaveCards(e) {
   const P = LV(), b = balances(e), m = today().slice(0, 7);
   const u = monthUsage(e, m), lateM = autoLateHours(e.id, m + "-01", m + "-31");
-  return kpi("الرصيد الشهري المتبقي", `${num(b.monthly)}/${num(b.monthCredit)}`, `يوم · ${MONTHS[+m.slice(5) - 1]} · المتبقي آخر الشهر يُرحَّل إلى المتراكم`, b.monthly <= 0 ? "var(--bad)" : "var(--ok)") +
+  return kpi("الرصيد الشهري المتبقي", dayHrs(b.monthly), `من ${num(b.monthCredit)} أيام · ${MONTHS[+m.slice(5) - 1]} · تُستقطع منه الاعتيادية والزمنية (كل ${P.hoursPerDay} ساعات = يوم)، والمتبقي آخر الشهر يُرحَّل إلى المتراكم`, b.monthly <= 0 ? "var(--bad)" : "var(--ok)") +
     kpi("الرصيد المتراكم", num(b.accum), `يوم · الحد الأعلى ${P.regularMax} · يُستخدم بطلب خطي`, "var(--ok)") +
-    kpi("رصيد الزمنية المتراكم", `${num(b.hourlyAcc)}/${P.hoursPerDay}`, `ساعة · عند اكتمالها يُخصم يوم من المتراكم${b.lateHours ? ` · منها ${b.lateHours} ساعة تأخر` : ""}`, "var(--pri)") +
     kpi("الزمنية هذا الشهر", `${num(u.hrs)}/${P.hourlyMonthCap}`, `ساعة${lateM ? ` · منها ${lateM} تأخر` : ""}`, u.hrs > P.hourlyMonthCap ? "var(--bad)" : "var(--pri)") +
     (() => { const s = sickInfo(e); const aF = Math.max(0, Math.min(b.sickFull, s.r5F)), aH = Math.max(0, Math.min(b.sickHalf, s.r5H)); return kpi("المرضية المتاحة براتب تام", num(aF), `يوم خلال 5 سنوات (السقف ${P.sick5yFull}، استُخدم ${num(s.y5F)}) · دفعة واحدة حتى ${num(Math.min(aF, P.sickCaseFull))} (م 46)`, "var(--info)") + kpi("المرضية المتاحة بنصف راتب", num(aH), `يوم خلال 5 سنوات (السقف ${P.sick5yHalf}، استُخدم ${num(s.y5H)}) · دفعة واحدة حتى ${num(Math.min(aH, P.sickCaseHalf))} (م 46)`, "var(--info)"); })() +
     kpi(`الطارئة المتبقية (${today().slice(0, 4)})`, b.emergencyLeft, `من ${P.emergencyPerYear} أيام`, "var(--warn)") +

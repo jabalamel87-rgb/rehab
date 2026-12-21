@@ -89,10 +89,60 @@ def _rec(con, coll, rid):
 # تُطبَّق في الخادم على كل حفظ لإجازة مهما كان مصدره (الواجهة، الهاتف، الجهاز المناوب)، فلا يُقبل طلب يتجاوز السقف.
 # القيم الافتراضية مطابقة لـ LV_DEFAULTS في leaves.js، ويغلب عليها ما يحدده موظف الإجازات في «الضوابط».
 LEAVE_CAPS = {"maternityBefore": 21, "maternityAfter": 51, "iddahDays": 130, "hajjDays": 30, "childcareFull": 180, "childcareHalf": 180,
-              "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayMax": 2, "unpaidShortMax": 15}
+              "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayMax": 2,
+              "monthLeaveCap": 3, "hoursPerDay": 7, "abroadMax": 15, "unpaidShortCenter": 60, "unpaidShortCareer": 730}
 LEAVE_N = {"regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
-           "postnatal": "ما بعد الوضع", "childcare": "رعاية الطفل", "iddah": "العدة", "hajj": "الحج", "unpaid": "بدون راتب"}
+           "postnatal": "ما بعد الوضع", "abroad": "الاعتيادية خارج العراق", "childcare": "رعاية الطفل", "iddah": "العدة", "hajj": "الحج", "unpaid": "بدون راتب"}
 LEAVE_DEAD = ("rejected", "cancelled", "closed_nogrant")
+
+
+def _emp_leaves(con, it):
+    """إجازات الموظف نفسه السارية (عدا هذا الطلب)."""
+    out = []
+    for r in con.execute("SELECT data FROM records WHERE coll='leaves' AND id!=?", (it.get("id") or "",)):
+        d = json.loads(r["data"])
+        if d.get("empId") == it.get("empId") and d.get("status") not in LEAVE_DEAD + ("referred", "awaiting_report"):
+            out.append(d)
+    return out
+
+
+def _month_share(d, ym):
+    """نصيب الشهر ym (YYYY-MM) من أيام الإجازة، بنسبة أيامها التقويمية فيه."""
+    try:
+        a, b = date.fromisoformat(str(d.get("from"))[:10]), date.fromisoformat(str(d.get("to") or d.get("from"))[:10])
+    except ValueError:
+        return 0.0
+    span = (b - a).days + 1
+    if span <= 0:
+        return 0.0
+    y, m = int(ym[:4]), int(ym[5:7])
+    m1 = date(y, m, 1)
+    m2 = date(y + (m == 12), m % 12 + 1, 1)
+    ov = max(0, min((b - max(a, m1)).days + 1, (m2 - max(a, m1)).days))
+    return float(d.get("days") or 0) * ov / span
+
+
+def month_cap_err(con, it, cap):
+    """مجموع الاعتيادية والزمنية في الشهر لا يتجاوز الرصيد الشهري إلا بطلب خطي (capOk) يسجّله موظف الإجازات."""
+    if it.get("capOk") or it.get("lateAbs"):
+        return None
+    H, M0 = cap("hoursPerDay") or 7, cap("monthLeaveCap")
+    if not M0:
+        return None
+    f, to = str(it.get("from") or "")[:10], str(it.get("to") or it.get("from") or "")[:10]
+    months = sorted({f[:7], to[:7]})
+    L = _emp_leaves(con, it)
+    for ym in months:
+        tot = 0.0
+        for d in L + [it]:
+            if d.get("type") == "regular":
+                tot += _month_share(d, ym)
+            elif d.get("type") == "hourly" and str(d.get("from") or "").startswith(ym):
+                tot += float(d.get("hours") or 0) / H
+        if tot > M0 + 1e-6:
+            return (f"مرفوض: لا يتوفر رصيد شهري كافٍ. مجموع الاعتيادية والزمنية لا يتجاوز {int(M0) if float(M0).is_integer() else M0} أيام في الشهر "
+                    f"(المطلوب مع ما سبق في {ym[5:7]}/{ym[:4]}: {round(tot, 2)} يوم). لتجاوزه يُقدَّم طلب خطي إلى شعبة الموارد البشرية ويُستقطع من الرصيد المتراكم إن توفر.")
+    return None
 
 
 def leave_cap_err(con, it):
@@ -106,7 +156,7 @@ def leave_cap_err(con, it):
         h = float(it.get("hours") or 0)
         if h > cap("hourlyDayMax"):
             return f"مرفوض: الإجازة الزمنية حدها {n(cap('hourlyDayMax'))} ساعة في اليوم، والمطلوب {n(h)}."
-        return None
+        return month_cap_err(con, it, cap)
     f, to = str(it.get("from") or "")[:10], str(it.get("to") or "")[:10]
     if not f or not to:
         return None if it.get("status") in ("referred", "awaiting_report") else "حدّد تاريخ بداية الإجازة ونهايتها."
@@ -126,9 +176,20 @@ def leave_cap_err(con, it):
     if t == "childcare":
         lim = cap("childcareTwinsFull") if it.get("twins") else cap("childcareFull") + cap("childcareHalf")
     elif t == "unpaid" and it.get("unpaidKind") == "short":
-        lim = cap("unpaidShortMax")
+        lim = None
+        prev = sum(float(d.get("days") or 0) for d in _emp_leaves(con, it) if d.get("type") == "unpaid" and d.get("unpaidKind") == "short")
+        if prev + days > cap("unpaidShortCareer"):
+            return f"مرفوض: الإجازة بدون راتب لعدم توفر الرصيد حدها {n(cap('unpaidShortCareer'))} يوماً (سنتان) خلال الخدمة الوظيفية؛ المستخدم {n(prev)}."
+        if days > cap("unpaidShortCenter") and not str(it.get("committee") or "").strip():
+            return f"مرفوض: صلاحية المركز {n(cap('unpaidShortCenter'))} يوماً؛ ما زاد يحتاج كتاب موافقة الجهة الأعلى (أدخل رقمه وتاريخه)."
+    elif t == "abroad":
+        lim, used = cap("abroadMax"), days
     elif t == "regular":
         lim, used = cap("regularPerInstance"), days
+        if days <= lim:
+            e2 = month_cap_err(con, it, cap)
+            if e2:
+                return e2
     elif t == "emergency":
         yr = f[:4]
         prev = sum(float(json.loads(r["data"]).get("days") or 0) for r in con.execute("SELECT data FROM records WHERE coll='leaves' AND id!=?", (it.get("id") or "",))

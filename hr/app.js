@@ -265,7 +265,7 @@ function render() {
   const title = pg === "emp" ? "ملف الموظف" : navFor().find(p => p[0] === pg)?.[1];
   const pend = can("leaves") ? S.d.leaves.filter(l => l.status === "pending_paper" || sickOverdue(l)).length : 0;
   root.innerHTML = `<div class="app"><aside class="side" id="side">
-    <div class="brand">${logoHTML()}<div><b>${esc(cfg().centerName)}</b><small>نظام إدارة الموارد البشرية</small></div></div>
+    <div class="brand">${logoHTML()}<div><b>${esc(cfg().centerName)}</b></div></div>
     <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
     <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span>
     <div class="row"><button id="chpw">كلمة المرور</button><button id="logout">خروج</button></div></div><div class="credit">فكرة وتصميم وتنفيذ <b>سيف الباوي</b></div></aside>

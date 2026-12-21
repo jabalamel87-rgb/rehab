@@ -335,10 +335,10 @@ a.btn{text-decoration:none}
 @media (max-width:700px){.top .date{display:none}.hright{gap:6px}.hib,.hav{width:34px;height:34px}}
 
 /* ---------- ترويسة باسم الموظف وصورته، والشعار أعلى القائمة الجانبية ---------- */
-.side .brand{flex-direction:row-reverse;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px))}
+.side .brand{align-items:center;gap:12px;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px))}
 .side .brand>div{flex:1;min-width:0}
-.side .brand .logo{width:54px;height:54px;border-radius:50%;background:#fff;object-fit:contain;padding:2px}
-.side .brand b{font-size:14px}
+.side .brand .logo{width:64px;height:64px;border-radius:50%;background:#fff;object-fit:contain;padding:2px;flex:none}
+.side .brand b{font-size:14.5px;line-height:1.45;font-weight:800}
 .side{padding-top:0}
 .hme{background:none;border:0;padding:0;cursor:pointer;font:inherit;text-align:start}
 .hme .hav{width:48px;height:48px;border-width:2px}

@@ -476,6 +476,8 @@ function editLeave(pre = {}) {
         show("wSub", !sk && t !== "hourly"); show("wAddr", !sk); $("#wDirect", el) && show("wDirect", !sk);
         $("#lFrom", el).textContent = sk ? (g("path").value === "referral" ? "تاريخ سحب الاستمارة" : "تاريخ الانقطاع عن الدوام") : t === "hourly" ? "التاريخ" : "من تاريخ";
         const P = LV(); if (g("from").value && !g("to").value) { const fx = { prenatal: P.maternityBefore, maternity: P.maternityBefore, iddah: P.iddahDays, hajj: P.hajjDays }[t]; if (fx) g("to").value = addDays(g("from").value, fx - 1); }
+        { const cd = { prenatal: P.maternityBefore, postnatal: P.maternityAfter, iddah: P.iddahDays, hajj: P.hajjDays, childcare: g("twins")?.value ? P.childcareTwinsFull : P.childcareFull + P.childcareHalf }[t];   // لا يسمح التقويم بتجاوز السقف
+          g("to").max = cd && g("from").value ? addDays(g("from").value, cd - 1) : ""; g("to").min = g("from").value || ""; }
         if (t === "postnatal" && g("birth").value && g("birth").value !== el.dataset.mb) { el.dataset.mb = g("birth").value; g("from").value = addDays(g("birth").value, 1); g("to").value = addDays(g("birth").value, P.maternityAfter); }
         // البديل: من نفس الوحدة، والمجاز في الفترة غير متاح
         if (e) { const from = g("from").value, to = t === "hourly" ? from : (g("to").value || from), cur = g("sub").value;

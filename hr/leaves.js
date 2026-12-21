@@ -677,7 +677,7 @@ function printOrder(id) {
 
 /* ---------- الصفحات ---------- */
 function pgLeaves(v) {
-  const clerk = can("leaves"), admin = S.me.role === "admin";
+  const clerk = can("leaves"), admin = S.me.role === "admin" || clerk;
   const T = clerk ? [["paper", "الاستمارات المعلّقة"], ["sick", "الحالات المرضية"], ["unpaid", "بدون راتب"], ["all", "سجل الإجازات"], ["cal", "التقويم"], ["bal", "الأرصدة"], ["rules", "الضوابط"], ["guide", "دليل الضوابط"]]
     : [["all", "سجل الإجازات"], ["unpaid", "بدون راتب"], ["cal", "التقويم"], ["bal", "الأرصدة"], ["guide", "دليل الضوابط"]];
   let tab = curTab("lv", T[0][0]); if (!T.some(x => x[0] === tab)) tab = T[0][0];
@@ -764,7 +764,7 @@ const LV_FIELDS = [["regularMax", "الحد الأعلى لتراكم الاعت
   ["maternityDays", "إجازة الأمومة (يوم)"], ["maternityBefore", "الحد الأعلى قبل الولادة (يوم)"], ["childcareFull", "رعاية الطفل براتب تام (يوم)"], ["childcareHalf", "رعاية الطفل بنصف راتب (يوم)"], ["childcareTwinsFull", "رعاية التوأم براتب تام (يوم)"], ["childcareMaxTimes", "مرات رعاية الطفل خلال الخدمة"], ["iddahDays", "إجازة العدة (يوم)"], ["hajjDays", "إجازة الحج (يوم)"], ["studyMinYears", "خدمة دنيا للإجازة الدراسية (سنة)"], ["dohApproveDays", "تنبيه مصادقة الجهة الأعلى للإجازة التي تزيد على (يوم، 0 = بلا تنبيه)"], ["unitCoveragePct", "نسبة المجازين القصوى في الوحدة %"], ["orderMinRegularDays", "يصدر أمر إداري للاعتيادية التي تزيد على (يوم)"]];
 function lvRules(b, admin) {
   const P = LV(), dis = admin ? "" : "disabled";
-  b.innerHTML = `<div class="card"><h3>الضوابط القابلة للتعديل</h3><div class="lmsg warn">القيم الافتراضية مأخوذة من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل وما هو معمول به. طابقها مع آخر إعمامات وزارة الصحة ودائرة صحة كربلاء وعدّلها هنا عند صدور تعليمات جديدة.${admin ? "" : " (التعديل من صلاحية مدير الموارد البشرية)"}</div>
+  b.innerHTML = `<div class="card"><h3>الضوابط القابلة للتعديل</h3><div class="lmsg warn">القيم الافتراضية مأخوذة من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل وما هو معمول به. طابقها مع آخر إعمامات وزارة الصحة ودائرة صحة كربلاء وعدّلها هنا عند صدور تعليمات جديدة.${admin ? "" : " (التعديل من صلاحية مدير الموارد البشرية وموظف الإجازات)"}</div>
   <div class="form" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${LV_FIELDS.map(([k, l]) => `<div><label>${l}</label><input type="number" step="any" data-lp="${k}" value="${P[k]}" ${dis}></div>`).join("")}
    <div class="full"><label>احتساب العطل في الاعتيادية والطارئة والزمنية</label><select data-lp="holidayMode" ${dis}>${opts([["edges", "لا تُحتسب إذا صادفت بداية الإجازة أو نهايتها فقط، وتُحتسب إذا وقعت داخلها"], ["none", "لا تُحتسب أي عطلة"], ["all", "تُحتسب جميع الأيام (تقويمية)"]], P.holidayMode)}</select></div>
    <div><label>الحج مرة واحدة خلال الخدمة</label><select data-lp="hajjOnce" ${dis}>${opts([["1", "نعم"], ["", "لا"]], P.hajjOnce ? "1" : "")}</select></div>

@@ -177,7 +177,7 @@ function asStyle() {
   .as-t{display:block;margin-bottom:4px;color:var(--pri,#0f766e)}.as-law{margin-top:6px;font-size:12px;color:#555;border-top:1px dashed #cfd8d6;padding-top:5px}
   .as-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.as-chip{border:1px solid var(--pri,#0f766e);color:var(--pri,#0f766e);background:#fff;border-radius:16px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
   .as-more{margin-top:8px;font-size:12px;color:#666}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}
-  #as-fab{position:fixed;bottom:22px;z-index:900;width:64px;height:64px;border-radius:50%;border:3px solid #fff;padding:0;cursor:pointer;touch-action:none;
+  #as-fab{position:fixed;bottom:22px;z-index:900;width:52px;height:52px;border-radius:50%;border:2.5px solid #fff;padding:0;cursor:pointer;touch-action:none;
     background:radial-gradient(circle at 35% 30%,#3fb3a5,var(--pri,#0f766e) 70%);box-shadow:0 6px 18px rgba(0,0,0,.28);transition:left .35s ease,right .35s ease,opacity .25s,transform .25s}
   #as-fab svg{width:100%;height:100%;display:block;border-radius:50%;animation:as-bob 3.2s ease-in-out infinite}
   #as-fab::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--pri,#0f766e);animation:as-ring 3.2s ease-out infinite;pointer-events:none}
@@ -233,7 +233,7 @@ function asSide() { try { return JSON.parse(localStorage.getItem("hr_fab") || "{
 function asPlace(fab, pos) {
   const side = pos.side === "r" ? "r" : "l";
   fab.classList.remove("as-l", "as-r"); fab.classList.add("as-" + side); fab.style.left = fab.style.right = "";
-  fab.style.bottom = Math.max(12, Math.min(window.innerHeight - 90, pos.b ?? 22)) + "px";
+  fab.style.bottom = Math.max(12, Math.min(window.innerHeight - 78, pos.b ?? 22)) + "px";
 }
 function asBubble(html, ms) {
   let b = document.getElementById("as-bub"); clearTimeout(AS_BT);
@@ -272,8 +272,8 @@ function asFab() {
     if (!st.moved && Math.hypot(dx, dy) < 8) return;
     if (!st.moved) { st.moved = true; fab.classList.add("as-drag"); asBubble(false); }
     fab.classList.remove("as-l", "as-r"); fab.style.right = "";
-    fab.style.left = Math.max(4, Math.min(window.innerWidth - 68, st.r.left + dx)) + "px";
-    fab.style.bottom = Math.max(4, Math.min(window.innerHeight - 68, window.innerHeight - st.r.bottom - dy)) + "px";
+    fab.style.left = Math.max(4, Math.min(window.innerWidth - 56, st.r.left + dx)) + "px";
+    fab.style.bottom = Math.max(4, Math.min(window.innerHeight - 56, window.innerHeight - st.r.bottom - dy)) + "px";
   });
   const end = ev => {
     if (!st) return; const moved = st.moved; st = null; fab.classList.remove("as-drag");

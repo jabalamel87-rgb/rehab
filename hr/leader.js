@@ -8,6 +8,10 @@ const leaseRef = F.doc(db, C("meta"), "lease");
 const LEASE = 150000, ACTIVE = 60 * 60000;
 let leader = false, unsubs = [], timers = [], pubT = null, started = false;
 const lastH = new Map(), seen = new Map(), busy = new Set(), memCache = new Map();
+// الربط مع نظام إدارة المرضى: لقطة الإجازات والواجبات والعطل تُكتب في xsync/hr، وإشعارات العودة تُقرأ من xsync/rehab
+const xHr = F.doc(db, "xsync", "hr"), xRe = F.doc(db, "xsync", "rehab");
+let reDoc = null, xh = null, xRq = 0, exT = null;
+const acked = new Map();
 
 async function sha(s) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -42,6 +46,38 @@ async function setLeader(on) {
   }), e => console.warn("inbox", e)));
   timers.push(setInterval(cleanup, 5 * 60000));
   publishAll();
+  unsubs.push(F.onSnapshot(xRe, s => { reDoc = s.exists() ? s.data() : null; applyRets(); exportNow(); }, e => console.warn("xsync", e)));
+  timers.push(setInterval(() => exportNow(), 60000));
+}
+
+// ------------------------------------------------------------ الربط مع نظام إدارة المرضى
+// تُنشر اللقطة فقط إن فعّل مدير نظام المرضى الربط (أو طلب «اختبار الاتصال» خلال آخر يوم)، وفقط إن تغيّرت
+async function exportNow() {
+  if (!leader || !reDoc) return;
+  const want = reDoc.on || Date.now() - (reDoc.req || 0) < 86400000;
+  if (!want) return;
+  try {
+    const j = await E.read(B => B.sync_export_json());
+    const { now, ...rest } = JSON.parse(j), h = await sha(JSON.stringify(rest));
+    if (xh === null) { const g = await F.getDoc(xHr).catch(() => null); if (g && g.exists()) { xh = g.data().h; xRq = g.data().rq || 0; } }
+    const rq = reDoc.req || 0;
+    if (h === xh && rq === xRq) return;
+    const z = await E.gz(new TextEncoder().encode(j), "c");
+    await F.setDoc(xHr, { z: F.Bytes.fromUint8Array(z), h, rq, at: Date.now() });
+    xh = h; xRq = rq;
+  } catch (e) { console.warn("xsync export", e); }
+}
+const exportSoon = () => { if (leader) { clearTimeout(exT); exT = setTimeout(exportNow, 3000); } };
+
+// إشعارات «عاد المعالج من خروجه الزمني» الواردة من نظام المرضى
+async function applyRets() {
+  const r = (reDoc && reDoc.r) || {};
+  const list = Object.entries(r).filter(([k, v]) => acked.get(k) !== v.at + "|" + v.by).map(([k, v]) => ({ leaveId: k, at: v.at, by: v.by }));
+  if (!list.length) return;
+  try {
+    await E.run(B => B.sync_ack(JSON.stringify(list)));
+    list.forEach(x => acked.set(x.leaveId, x.at + "|" + x.by));
+  } catch (e) { console.warn("xsync ack", e); }
 }
 
 // نشر بيانات موظف واحد (فقط إن تغيّرت)
@@ -122,7 +158,7 @@ async function cleanup() {
 
 export function start() {
   if (started) return; started = true;
-  E.onChange(() => { if (leader) { clearTimeout(pubT); pubT = setTimeout(publishAll, 2500); } });
+  E.onChange(() => { if (leader) { clearTimeout(pubT); pubT = setTimeout(publishAll, 2500); exportSoon(); } });
   tryLease();
   setInterval(tryLease, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tryLease(); });

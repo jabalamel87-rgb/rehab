@@ -33,6 +33,7 @@ const J = async (m, u, b) => {
     for (const d of qs.docs) { await F.deleteDoc(d.ref); await F.deleteDoc(F.doc(E.db, "pub", "p_" + d.id)).catch(() => { }); }
     return { n: qs.size };
   }
+  if ((u === "/api/hrsync/test" || u === "/api/hrsync/now") && m === "POST") await L.hrFeed().catch(e => console.warn("xsync", e));
   if (u === "/api/logout" && m === "POST") { await E.signOutAll(); localStorage.removeItem(EXPK); return {}; }
   let before = null;
   if (u.startsWith("/api/users/") && (m === "DELETE" || m === "PATCH")) before = E.users().find(x => x.id === u.split("/").pop());
@@ -40,6 +41,7 @@ const J = async (m, u, b) => {
   let d = {};
   try { d = r.body ? JSON.parse(r.body) : {} } catch (e) { }
   if (r.status < 200 || r.status >= 300) { const e = new Error(d.error || "تعذر تنفيذ الطلب."); e.status = r.status; throw e; }
+  if (u.startsWith("/api/hrsync/") && m === "POST") await L.hrAfter().catch(e => console.warn("xsync", e));
   // حسابات الدخول (Firebase) للموظفين
   try {
     if (u === "/api/users" && m === "POST") {

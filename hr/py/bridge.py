@@ -294,3 +294,33 @@ def backup_bytes():
     with open(tmp, "rb") as f: b = f.read()
     os.remove(tmp)
     return b
+
+
+# ------------------------------------------------------------ الربط مع نظام إدارة المرضى (نسخة الإنترنت)
+# بدل أن يسحب نظام المرضى البيانات من خادم دوامي بمفتاح المزامنة، يكتب جهاز الموارد البشرية المناوب
+# اللقطة نفسها (sync_export) في Firestore، ويقرأ منها إشعارات «عودة» المعالجين من الخروج الزمني.
+def sync_export_json():
+    return json.dumps(S.sync_export(), ensure_ascii=False)
+
+
+def sync_ack(payload):
+    """مثل /api/sync/ack في الخادم: يحفظ إشعارات العودة الواردة من نظام المرضى (الجديدة فقط)."""
+    rets = json.loads(payload or "[]")
+    c = _c(); n = 0
+    c.execute("begin immediate")
+    try:
+        for r in rets[:200]:
+            lid = str((r or {}).get("leaveId") or "")
+            if not lid or not c.execute("SELECT 1 FROM records WHERE coll='leaves' AND id=?", (lid,)).fetchone(): continue
+            at, by = str(r.get("at") or "")[:19], str(r.get("by") or "")[:80]
+            old = c.execute("SELECT data FROM records WHERE coll='syncret' AND id=?", (lid,)).fetchone()
+            if old:
+                o = json.loads(old[0])
+                if o.get("at") == at and o.get("by") == by: continue
+            it = {"id": lid, "leaveId": lid, "at": at, "by": by, "recvAt": S.now()}
+            c.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("syncret", lid, None, json.dumps(it, ensure_ascii=False), S.now()))
+            n += 1
+        c.execute("commit")
+    except Exception:
+        c.execute("rollback"); raise
+    return n

@@ -20,6 +20,9 @@ def _load_server(src):
     src = src.replace('c.execute("pragma journal_mode=wal")', 'c.execute("pragma journal_mode=delete")')
     src = src.replace("تسجيل الحضور الذاتي متاح من داخل المركز فقط (شبكة الواي فاي الخاصة بالمركز).",
                       "لتسجيل حضورك يجب أن تكون داخل المركز وأن تسمح للبوابة بمعرفة موقع هاتفك.")
+    # قائمة موظفي دوامي لا تُعاد كتابتها ما لم تتغير (حتى لا تُرسل كل دقيقة تغييرًا لكل الأجهزة)
+    src = src.replace('''    c.execute("insert or replace into docs values('settings','hremps',?)", (json.dumps({"list": data.get("employees") or [], "at": n}, ensure_ascii=False),))\n    want_l''',
+                      '''    if ((getdoc(c, "settings", "hremps") or {}).get("list") or []) != (data.get("employees") or []):\n        c.execute("insert or replace into docs values('settings','hremps',?)", (json.dumps({"list": data.get("employees") or [], "at": n}, ensure_ascii=False),))\n    want_l''')
     m = types.ModuleType("server"); m.__file__ = "/app/server.py"
     sys.modules["server"] = m
     exec(compile(src, "server.py", "exec"), m.__dict__)
@@ -39,6 +42,11 @@ def _load_server(src):
         return dict(r) if r else None
     S.H.auth = _auth
     S.lan_ip = lambda ip: ip == "center"              # «داخل المركز» = مسح رمز الحضور المتغير المعروض على شاشة المركز
+    # الربط مع «دوامي» عبر Firestore بدل الاتصال المباشر بخادمه (انظر قسم «الربط مع دوامي» أدناه)
+    S.hr_http = _hr_http
+    _cfg0 = S.hr_cfg
+    S.hr_cfg = lambda c: {**_cfg0(c), "url": "firebase", "key": "firebase"}
+    S.run_hr_sync = _run_hr_sync
 
 
 def _c():
@@ -330,3 +338,76 @@ def portal_act(pid, path, body, cin_ok):
         sys.stdout = so
         _c().execute("delete from psessions where tok=?", (hh,))
     return json.dumps({"status": st["code"], "body": h.wfile.getvalue().decode("utf-8", "replace")}, ensure_ascii=False)
+
+
+# ------------------------------------------------------------ الربط مع «دوامي» (نسخة الإنترنت)
+# يكتب جهاز الموارد البشرية المناوب لقطة الإجازات والواجبات والعطل في Firestore (xsync/hr)، ويقرؤها هنا
+# الجهاز المناوب لنظام المرضى ويطبّقها بنفس منطق الخادم (hr_apply). وما يسجّله الاستقبال من «عودة» المعالج
+# من خروجه الزمني يُجمع في HR_OUT ليكتبه الجهاز المناوب في xsync/rehab فيقرؤه دوامي.
+HR_IN = [None]     # آخر لقطة من دوامي
+HR_OUT = []        # إشعارات العودة بانتظار الإرسال إلى دوامي
+NO_HR = "لم تصل بيانات من «دوامي» بعد. افتح دوامي مرة على أي جهاز بحساب الموارد البشرية أو المدير (ويبقى الربط يعمل ما دام أحد أجهزته مفتوحًا)."
+
+
+def _hr_http(cfg, path, body=None):
+    if path == "/api/sync/export":
+        if HR_IN[0] is None: raise Exception(NO_HR)
+        return HR_IN[0]
+    if path == "/api/sync/ack":
+        HR_OUT.extend((body or {}).get("returns") or [])
+        return {"ok": True}
+    raise Exception("مسار غير معروف")
+
+
+def _run_hr_sync(force=False):
+    """مثل run_hr_sync في الخادم، لكن حالة المزامنة لا تُحفظ في كل دورة إلا إذا تغيّر شيء (لتوفير الكتابات)."""
+    c = _c(); cfg = S.hr_cfg(c)
+    if not cfg["on"] and not force: return None
+    old = S.getdoc(c, "settings", "hrstatus") or {}
+
+    def status(**kw):
+        nw = dict(old); nw.update(at=S.ms(), **kw)
+        if not force and old.get("ok") == nw.get("ok") and old.get("err", "") == nw.get("err", "") and S.ms() - (old.get("at") or 0) < 15 * 60000 \
+                and not sum((kw.get("counts") or {}).values()):
+            return old
+        c.execute("begin immediate")
+        c.execute("insert or replace into docs values('settings','hrstatus',?)", (json.dumps(nw, ensure_ascii=False),)); c.execute("commit")
+        return nw
+    data = HR_IN[0]
+    if data is None: return status(ok=False, err=NO_HR)
+    c.execute("begin immediate")
+    try:
+        cnt = S.hr_apply(c, data)
+        c.execute("commit")
+    except Exception as e:
+        c.execute("rollback"); return status(ok=False, err="خطأ أثناء التطبيق: %s" % str(e)[:150])
+    rets = [x for x in S.alldocs(c, "hrret").values() if not x.get("sent")]
+    if rets:
+        HR_OUT.extend({"leaveId": x["leaveId"], "at": x["at"], "by": x["by"]} for x in rets)
+        c.execute("begin immediate")
+        for x in rets: x["sent"] = True; c.execute("insert or replace into docs values('hrret',?,?)", (x["id"], json.dumps(x, ensure_ascii=False)))
+        c.execute("commit")
+    return status(ok=True, err="", counts=cnt, emps=len(data.get("employees") or []), first=False, src=data.get("now") or "")
+
+
+def hr_feed(payload):
+    """يستلم آخر لقطة من دوامي (JSON) ويُرجع هل المزامنة مفعّلة."""
+    HR_IN[0] = json.loads(payload) if payload else None
+    return bool(S.hr_cfg(_c())["on"])
+
+
+def hr_on():
+    return bool(S.hr_cfg(_c())["on"])
+
+
+def hr_sync():
+    """دورة مزامنة (للجهاز المناوب). تُرجع إشعارات العودة التي يجب إرسالها إلى دوامي."""
+    so = sys.stdout; sys.stdout = io.StringIO()
+    try: _run_hr_sync()
+    finally: sys.stdout = so
+    return hr_out()
+
+
+def hr_out():
+    out = json.dumps(HR_OUT, ensure_ascii=False); HR_OUT.clear()
+    return out

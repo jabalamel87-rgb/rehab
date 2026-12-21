@@ -9,6 +9,10 @@ const LEASE = 150000, DAY = 86400000, SESS_DAYS = 180, ACTIVE = 30 * 60000;
 const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 56]).join("");
 let leader = false, unsubs = [], timers = [], dispKey = null, lastDisp = "", pubT = null;
 const sess = new Map(), lastP = new Map(), busy = new Set(), seen = new Map();   // seen: آخر مرة فتح فيها المريض بوابته
+// الربط مع «دوامي»: لقطته في xsync/hr يكتبها جهاز الموارد البشرية المناوب، وإشعارات العودة تُكتب في xsync/rehab
+const xHr = F.doc(db, "xsync", "hr"), xRe = F.doc(db, "xsync", "rehab");
+const pendRet = new Map();
+let hrOnSent = null, hrT = null;
 
 // المسافة بالأمتار بين نقطتين
 function dist(a, b) {
@@ -50,6 +54,46 @@ function setLeader(on) {
   unsubs.push(F.onSnapshot(F.collection(db, "inbox"), s => s.docs.forEach(d => { const x = d.data(); if (!x.res && !busy.has(d.id)) { busy.add(d.id); handle(d.ref, x).finally(() => busy.delete(d.id)); } })));
   timers.push(setInterval(publish, 20000), setInterval(cleanup, 5 * 60000));
   publish();
+  unsubs.push(F.onSnapshot(xHr, async s => { try { await hrFeedDoc(s); await hrCycle(); } catch (e) { console.warn("hrsync", e); } }, e => console.warn("xsync", e)));
+  timers.push(setInterval(hrCycle, 120000));
+}
+
+// ------------------------------------------------------------ الربط مع «دوامي»
+async function hrFeedDoc(s) {
+  const j = s && s.exists() ? new TextDecoder().decode(await E.gz(s.data().z.toUint8Array(), "d")) : "";
+  await E.run(B => B.hr_feed(j));
+}
+// لجهاز المدير قبل «اختبار الاتصال» و«مزامنة الآن»: يطلب من دوامي لقطة جديدة ويقرأ آخر لقطة متاحة
+export async function hrFeed() {
+  const req = Date.now();
+  await F.setDoc(xRe, { req }, { merge: true }).catch(e => console.warn("xsync", e));
+  // ننتظر حتى 10 ثوانٍ ردّ جهاز دوامي المفتوح، وإلا نستعمل آخر لقطة متاحة
+  const s = await new Promise(res => {
+    let last = null, done = false, u = null;
+    const fin = x => { if (done) return; done = true; clearTimeout(t); if (u) u(); res(x); };
+    const t = setTimeout(() => fin(last), 10000);
+    u = F.onSnapshot(xHr, x => { last = x; if (x.exists() && (x.data().rq || 0) >= req) fin(x); }, () => fin(last));
+    if (done) u();
+  });
+  await hrFeedDoc(s);
+}
+async function hrCycle() {
+  if (!leader) return;
+  try { queueRets(JSON.parse(await E.run(B => B.hr_sync()))); await hrAfter(); }
+  catch (e) { console.warn("hrsync", e); }
+}
+function queueRets(a) { for (const x of a || []) pendRet.set(String(x.leaveId), { at: String(x.at || ""), by: String(x.by || "") }); }
+// يرسل إلى دوامي حالة التفعيل وإشعارات العودة المعلّقة (تُحفظ آخر 7 أيام فقط)
+export async function hrAfter() {
+  queueRets(JSON.parse(await E.run(B => B.hr_out())));
+  const on = await E.run(B => B.hr_on());
+  if (on === hrOnSent && !pendRet.size) return;
+  const g = await F.getDoc(xRe), d = g.exists() ? g.data() : {}, r = { ...(d.r || {}) };
+  for (const [k, v] of pendRet) r[k] = v;
+  const lo = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+  for (const k of Object.keys(r)) if (String(r[k].at || "").slice(0, 10) < lo) delete r[k];
+  await F.setDoc(xRe, { ...d, on, r, upd: Date.now() });
+  pendRet.clear(); hrOnSent = on;
 }
 
 async function publish() {
@@ -139,7 +183,7 @@ async function cleanup() {
 }
 
 export function start() {
-  E.onChange(() => { if (leader) { clearTimeout(pubT); pubT = setTimeout(publish, 2500); } });
+  E.onChange(() => { if (leader) { clearTimeout(pubT); pubT = setTimeout(publish, 2500); clearTimeout(hrT); hrT = setTimeout(hrCycle, 5000); } });
   tryLease();
   setInterval(tryLease, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tryLease(); });

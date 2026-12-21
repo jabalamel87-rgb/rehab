@@ -269,3 +269,45 @@ a.btn{text-decoration:none}
   body.plet .lsheet .latt{font-size:9pt;margin-top:12mm}
   body.plet .lsheet .lsg{margin-right:8mm}
 }
+
+/* ---------- الترويسة (مثل نظام إدارة المرضى) ---------- */
+.top{background:linear-gradient(135deg,#13756e 0%,#0e5b56 100%);color:#fff;border-bottom:0;padding:12px 22px;gap:12px;box-shadow:0 2px 10px rgba(14,91,86,.25);padding-top:calc(12px + env(safe-area-inset-top,0px))}
+.top .menu-btn{color:#fff;background:rgba(255,255,255,.14);border-radius:10px;padding:7px;line-height:0}
+.hbrand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;min-width:0;flex:1 1 auto}
+.hlogo{width:46px;height:46px;border-radius:50%;background:#fff;flex:none;object-fit:contain;padding:2px;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.htx{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.hname{font-size:15px;font-weight:800;color:#fff}
+.htx small{font-size:12px;opacity:.88}
+.hright{display:flex;align-items:center;gap:10px;margin-inline-start:auto;flex:none}
+.top .date{margin:0;color:#e3f3f1;font-size:13px}
+.hib{background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:50%;width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.hib:hover,.top .menu-btn:hover{background:rgba(255,255,255,.26)}
+.ptitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:16px 26px 0;max-width:1400px}
+.ptitle h2{margin:0;font-size:20px;color:var(--pri)}
+.pwho{color:var(--mut);font-size:12.5px;margin-inline-start:auto}
+.side .brand{display:none}
+.side{padding-top:env(safe-area-inset-top,0px)}
+
+/* ---------- عناوين البطاقات والأزرار: تلتف بدل أن تخرج عن الشاشة ---------- */
+.card h3{flex-wrap:wrap;row-gap:6px}
+.card h3 .btn{flex:none}
+.modal .foot,.modal-foot{flex-wrap:wrap}
+
+@media (max-width:900px){
+  .top{padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px));gap:10px}
+  .hlogo{width:40px;height:40px}
+  .hname{font-size:13px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .htx small{font-size:11px}
+  .ptitle{padding:12px 12px 0}
+  .ptitle h2{font-size:18px}
+  .card h3>.sp{flex-basis:100%;height:0;margin:0}
+  .card h3>.btn,.card h3>.small{margin-top:2px}
+  .toolbar>.btn,.toolbar>a.btn{flex:0 1 auto}
+  .content{overflow-x:hidden}
+}
+@media print{.ptitle{display:none}}
+@media (max-width:700px){
+  .tbl-wrap table:not(.nocard) td{min-width:0!important;flex-wrap:wrap}
+  .tbl-wrap table:not(.nocard) td>div{flex-wrap:wrap;min-width:0}
+  .tbl-wrap table:not(.nocard) td.wrap:not(:first-child){justify-content:flex-end}
+}

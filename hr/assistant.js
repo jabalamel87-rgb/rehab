@@ -176,19 +176,112 @@ function asStyle() {
   .as-m.bot{align-self:flex-end;background:#f1f5f4;border:1px solid #e2e8e6;border-bottom-left-radius:4px}.as-m ul,.as-m ol{margin:4px 0;padding-inline-start:20px}.as-m p{margin:4px 0}
   .as-t{display:block;margin-bottom:4px;color:var(--pri,#0f766e)}.as-law{margin-top:6px;font-size:12px;color:#555;border-top:1px dashed #cfd8d6;padding-top:5px}
   .as-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.as-chip{border:1px solid var(--pri,#0f766e);color:var(--pri,#0f766e);background:#fff;border-radius:16px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
-  .as-more{margin-top:8px;font-size:12px;color:#666}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}`;
+  .as-more{margin-top:8px;font-size:12px;color:#666}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}
+  #as-fab{position:fixed;bottom:22px;z-index:900;width:64px;height:64px;border-radius:50%;border:3px solid #fff;padding:0;cursor:pointer;touch-action:none;
+    background:radial-gradient(circle at 35% 30%,#3fb3a5,var(--pri,#0f766e) 70%);box-shadow:0 6px 18px rgba(0,0,0,.28);transition:left .35s ease,right .35s ease,opacity .25s,transform .25s}
+  #as-fab svg{width:100%;height:100%;display:block;border-radius:50%;animation:as-bob 3.2s ease-in-out infinite}
+  #as-fab::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--pri,#0f766e);animation:as-ring 3.2s ease-out infinite;pointer-events:none}
+  #as-fab.as-l{left:16px}#as-fab.as-r{right:16px}#as-fab.as-drag{transition:none}#as-fab.as-off{opacity:0;pointer-events:none;transform:scale(.6)}
+  #as-fab.as-in-l{animation:as-inl .8s cubic-bezier(.2,1.3,.4,1) both}#as-fab.as-in-r{animation:as-inr .8s cubic-bezier(.2,1.3,.4,1) both}
+  @keyframes as-bob{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-3px) rotate(-3deg)}50%{transform:translateY(-5px) rotate(0)}75%{transform:translateY(-2px) rotate(3deg)}}
+  @keyframes as-ring{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(1.45);opacity:0}}
+  @keyframes as-inl{from{transform:translateX(-140px) rotate(-200deg)}to{transform:none}}@keyframes as-inr{from{transform:translateX(140px) rotate(200deg)}to{transform:none}}
+  #as-bub{position:fixed;z-index:901;max-width:min(260px,calc(100vw - 110px));background:#fff;color:#1d2b2a;border-radius:14px;padding:9px 13px;box-shadow:0 6px 22px rgba(0,0,0,.2);
+    font-size:14px;line-height:1.6;cursor:pointer;opacity:0;transform:translateY(8px) scale(.95);transition:opacity .3s,transform .3s;pointer-events:none}
+  #as-bub.on{opacity:1;transform:none;pointer-events:auto}#as-bub b{color:var(--pri,#0f766e)}#as-bub .x{float:left;margin-inline-start:8px;color:#999;font-size:16px;line-height:1}
+  #as-bub::after{content:"";position:absolute;bottom:14px;width:12px;height:12px;background:#fff;transform:rotate(45deg)}#as-bub.as-l::after{left:-5px}#as-bub.as-r::after{right:-5px}
+  @media (prefers-reduced-motion:reduce){#as-fab svg,#as-fab::after,#as-fab.as-in-l,#as-fab.as-in-r{animation:none}}
+  @media print{#as-fab,#as-bub{display:none!important}}`;
   document.head.appendChild(s);
 }
 
 function openAssistant() {
   asStyle();
   const nm = (S.me && (S.me.name || S.me.username) || "").split(" ")[0];
-  if (!AS_LOG.length) AS_LOG.push({ h: `<p>أهلاً ${esc(nm)}، أنا <b>المساعد الإداري</b>. أجيبك عن الإجازات والرصيد والدوام والعلاوة والترفيع وفق الضوابط النافذة في المركز، ومن بياناتك المسجّلة في النظام. اكتب سؤالك أو اختر:</p>
+  if (!AS_LOG.length) AS_LOG.push({ h: `<p>هلا ${esc(nm)}، آني <b>مساعدك الإداري</b>. أجاوبك عن الإجازات والرصيد والدوام والعلاوة والترفيع حسب الضوابط النافذة بالمركز ومن بياناتك بالنظام. اكتب سؤالك أو اختار:</p>
     <div class="as-chips">${AS_SUG.map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>` });
   const bg = modal({ title: "المساعد الإداري", body: `<div class="as-wrap"><div class="as-log"></div>
     <form class="as-in"><input type="text" placeholder="اكتب سؤالك… مثلاً: كم رصيدي؟" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">إرسال</button></form>
     <div class="as-note">الأجوبة إرشادية مبنية على الضوابط المعتمدة في النظام، والمرجع الملزم شعبة الموارد البشرية.</div></div>` });
-  const box = $(".as-wrap", bg), inp = $(".as-in input", bg);
+  const box = $(".as-wrap", bg), inp = $(".as-in input", bg), fab = document.getElementById("as-fab");
+  asBubble(false);
+  if (fab) { fab.classList.add("as-off"); const mo = new MutationObserver(() => { if (!bg.isConnected) { fab.classList.remove("as-off"); mo.disconnect(); } }); mo.observe(document.body, { childList: true }); }
   $(".as-in", bg).onsubmit = ev => { ev.preventDefault(); asAsk(box, inp.value); inp.value = ""; inp.focus(); };
   asRender(box);
+}
+
+
+/* ---------- الأيقونة العائمة: موظف بزي رسمي، تدخل من الجانب وترحّب، ويمكن سحبها إلى أي مكان ---------- */
+const AS_MAN = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="url(#asg)"/><defs><radialGradient id="asg" cx=".35" cy=".3"><stop offset="0" stop-color="#4cc3b4"/><stop offset="1" stop-color="#0f766e"/></radialGradient></defs>
+  <path d="M10 66C10 50 19 43.5 32 43.5S54 50 54 66Z" fill="#1f3550"/>
+  <path d="M26.5 43.6 32 55.5 37.5 43.6Z" fill="#fff"/>
+  <path d="M30.6 45.2h2.8l.9 2.6-1.1 8.4-1.2 1.6-1.2-1.6-1.1-8.4Z" fill="#b8323a"/><path d="M30.6 45.2h2.8l-.5 2.2h-1.8Z" fill="#8e2129"/>
+  <path d="M26.5 43.6 31.4 55 27.6 48.8 24.6 49.6Z M37.5 43.6 32.6 55 36.4 48.8 39.4 49.6Z" fill="#162740"/>
+  <rect x="28.8" y="36" width="6.4" height="8" rx="2" fill="#dba985"/>
+  <ellipse cx="23.2" cy="28" rx="1.9" ry="2.8" fill="#e6b791"/><ellipse cx="40.8" cy="28" rx="1.9" ry="2.8" fill="#e6b791"/>
+  <ellipse cx="32" cy="27.2" rx="9" ry="10.6" fill="#f0c7a2"/>
+  <path d="M23.2 28.5C23.8 36 27.8 38.8 32 38.8S40.2 36 40.8 28.5C39.6 33 36.4 35.2 32 35.2S24.4 33 23.2 28.5Z" fill="#2a2019" opacity=".9"/>
+  <path d="M28.6 33.2Q32 31.6 35.4 33.2Q32 32.6 28.6 33.2Z" fill="#2a2019"/>
+  <path d="M22.9 26.5C22 16.5 27.5 13.2 32.6 13.2 38.8 13.2 42.3 17.2 41.1 26.5 40.3 21.2 36.6 19.4 32 19.6 27.6 19.4 24 21.4 22.9 26.5Z" fill="#2a2019"/>
+  <circle cx="28.4" cy="26.6" r="1.2" fill="#2a2019"/><circle cx="35.6" cy="26.6" r="1.2" fill="#2a2019"/>
+  <path d="M26.6 23.6q1.8-1 3.6 0M33.8 23.6q1.8-1 3.6 0" stroke="#2a2019" stroke-width=".9" fill="none" stroke-linecap="round"/>
+  <path d="M29.6 34.2q2.4 1.6 4.8 0" stroke="#7a3b2e" stroke-width="1" fill="none" stroke-linecap="round"/></svg>`;
+const AS_HI2 = ["شلون أكدر أساعدك اليوم؟", "تدلل، شتحتاج أساعدك بيه؟", "عندك سؤال عن إجازتك أو رصيدك؟ آني حاضر", "إذا محتار بشي إداري، اسألني"];
+let AS_BT = null;
+
+function asSide() { try { return JSON.parse(localStorage.getItem("hr_fab") || "{}"); } catch (e) { return {}; } }
+function asPlace(fab, pos) {
+  const side = pos.side === "r" ? "r" : "l";
+  fab.classList.remove("as-l", "as-r"); fab.classList.add("as-" + side); fab.style.left = fab.style.right = "";
+  fab.style.bottom = Math.max(12, Math.min(window.innerHeight - 90, pos.b ?? 22)) + "px";
+}
+function asBubble(html, ms) {
+  let b = document.getElementById("as-bub"); clearTimeout(AS_BT);
+  if (html === false) { if (b) b.classList.remove("on"); return; }
+  const fab = document.getElementById("as-fab"); if (!fab || fab.classList.contains("as-off")) return;
+  if (!b) { b = document.createElement("div"); b.id = "as-bub"; document.body.appendChild(b);
+    b.onclick = ev => { if (ev.target.classList.contains("x")) { asBubble(false); return; } openAssistant(); }; }
+  const r = fab.getBoundingClientRect(), left = r.left < window.innerWidth / 2;
+  b.className = left ? "as-l" : "as-r"; b.innerHTML = `<span class="x" aria-label="إخفاء">×</span>${html}`;
+  b.style.bottom = (window.innerHeight - r.bottom + 8) + "px"; b.style.left = left ? (r.right + 12) + "px" : ""; b.style.right = left ? "" : (window.innerWidth - r.left + 12) + "px";
+  requestAnimationFrame(() => b.classList.add("on"));
+  if (ms) AS_BT = setTimeout(() => asBubble(false), ms);
+}
+function asGreet() {
+  const nm = esc(((S.me && (S.me.name || S.me.username)) || "").split(" ")[0]), h = new Date().getHours();
+  const hi = h < 12 ? "صباح الخير" : h < 18 ? "هلا بيك" : "مساء الخير";
+  asBubble(`${hi} <b>${nm}</b> 👋`, 0);
+  AS_BT = setTimeout(() => asBubble(AS_HI2[Math.floor(Math.random() * AS_HI2.length)], 9000), 1800);
+}
+function asFab() {
+  let fab = document.getElementById("as-fab");
+  if (!S.me) { if (fab) fab.remove(); asBubble(false); AS_LOG = []; return; }
+  if (fab) return;
+  asStyle();
+  fab = document.createElement("button"); fab.id = "as-fab"; fab.type = "button"; fab.title = "المساعد الإداري"; fab.setAttribute("aria-label", "المساعد الإداري");
+  fab.innerHTML = AS_MAN; document.body.appendChild(fab);
+  const pos = asSide(); asPlace(fab, pos);
+  // الدخول من الجانب مع الترحيب: مرة في كل فتح للنظام
+  const k = "hr_fab_hi_" + S.me.id, first = !sessionStorage.getItem(k);
+  if (first) { sessionStorage.setItem(k, "1"); fab.classList.add(pos.side === "r" ? "as-in-r" : "as-in-l"); setTimeout(() => { fab.classList.remove("as-in-l", "as-in-r"); asGreet(); }, 850); }
+  // السحب: يُحفظ الجانب والارتفاع، والنقرة دون سحب تفتح المساعد
+  let st = null;
+  fab.addEventListener("pointerdown", ev => { st = { x: ev.clientX, y: ev.clientY, r: fab.getBoundingClientRect(), moved: false }; fab.setPointerCapture(ev.pointerId); });
+  fab.addEventListener("pointermove", ev => {
+    if (!st) return; const dx = ev.clientX - st.x, dy = ev.clientY - st.y;
+    if (!st.moved && Math.hypot(dx, dy) < 8) return;
+    if (!st.moved) { st.moved = true; fab.classList.add("as-drag"); asBubble(false); }
+    fab.classList.remove("as-l", "as-r"); fab.style.right = "";
+    fab.style.left = Math.max(4, Math.min(window.innerWidth - 68, st.r.left + dx)) + "px";
+    fab.style.bottom = Math.max(4, Math.min(window.innerHeight - 68, window.innerHeight - st.r.bottom - dy)) + "px";
+  });
+  const end = ev => {
+    if (!st) return; const moved = st.moved; st = null; fab.classList.remove("as-drag");
+    if (!moved) { openAssistant(); return; }
+    const r = fab.getBoundingClientRect(), p = { side: r.left + r.width / 2 < window.innerWidth / 2 ? "l" : "r", b: Math.round(window.innerHeight - r.bottom) };
+    localStorage.setItem("hr_fab", JSON.stringify(p)); asPlace(fab, p);
+  };
+  fab.addEventListener("click", ev => { if (ev.detail === 0) openAssistant(); });   // لوحة المفاتيح
+  fab.addEventListener("pointerup", end); fab.addEventListener("pointercancel", () => { st = null; fab.classList.remove("as-drag"); });
+  window.addEventListener("resize", () => { const f = document.getElementById("as-fab"); if (f) asPlace(f, asSide()); });
 }

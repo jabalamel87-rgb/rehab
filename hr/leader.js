@@ -48,6 +48,9 @@ async function setLeader(on) {
   publishAll();
   unsubs.push(F.onSnapshot(xRe, s => { reDoc = s.exists() ? s.data() : null; applyRets(); exportNow(); }, e => console.warn("xsync", e)));
   timers.push(setInterval(() => exportNow(), 60000));
+  // تذكير الموظف وموظف الإجازات قبل يوم من انتهاء الإجازة (كل 30 دقيقة، ولا يتكرر الإشعار)
+  const remind = () => { if (leader) E.run(B => B.leave_reminders()).catch(e => console.warn("remind", e)); };
+  setTimeout(remind, 15000); timers.push(setInterval(remind, 30 * 60000));
 }
 
 // ------------------------------------------------------------ الربط مع نظام إدارة المرضى

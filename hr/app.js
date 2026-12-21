@@ -262,6 +262,7 @@ const PAGES = {
 
 function render() {
   const root = $("#root");
+  if (typeof asFab === "function") asFab();   // أيقونة المساعد الإداري العائمة
   if (!S.me) return renderLogin(root);
   const [page, param] = (location.hash.replace(/^#\//, "") || "home").split("/");
   const allowed = navFor().map(p => p[0]).concat(["admin", "hr", "manager"].includes(S.me.role) ? ["emp"] : []);

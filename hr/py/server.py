@@ -276,6 +276,36 @@ def emp_name(con, emp_id):
     return (_rec(con, "employees", emp_id) or {}).get("name") or "موظف"
 
 
+REMIND_ST = ("approved", "awaiting_report", "referred")
+
+
+def leave_end_reminders(con):
+    """تذكير قبل يوم من انتهاء الإجازة: للموظف صاحب الإجازة ولموظف الإجازات.
+    معرّف الإشعار ثابت لكل إجازة ومستلم، فتكرار التشغيل (أو من أكثر من جهاز) لا يكرر التذكير."""
+    from datetime import timedelta
+    td = date.today(); t0, t1 = td.isoformat(), (td + timedelta(days=1)).isoformat()
+    sent = 0
+    for r in con.execute("SELECT data FROM records WHERE coll='leaves'").fetchall():
+        l = json.loads(r["data"])
+        to, fr = l.get("to") or "", l.get("from") or ""
+        if l.get("status") not in REMIND_ST or l.get("type") == "hourly" or not (t0 <= to <= t1) or fr > t0:
+            continue
+        lid, lt, en = l.get("id"), l.get("type"), emp_name(con, l.get("empId"))
+        when = "غداً" if to == t1 else "اليوم"
+        dm = lambda x: "/".join(reversed(x.split("-")))
+        back = dm((date.fromisoformat(to) + timedelta(days=1)).isoformat()); to_s = dm(to)
+        msgs = [(uid, f"تذكير: تنتهي إجازتك {when}", "myleave", f"آخر يوم {to_s}، والمباشرة بالدوام {back}") for uid in users_of_emp(con, l.get("empId"))]
+        msgs += [(uid, f"تذكير: تنتهي {when} إجازة {en}", "hrleave", f"آخر يوم {to_s}، والمباشرة المتوقعة {back}") for uid in staff_with(con, "leaves")]
+        for uid, title, kind, text in msgs:
+            nid = f"rem-{lid}-{to}-{uid}"[:80]
+            if con.execute("SELECT 1 FROM records WHERE coll='notifs' AND id=?", (nid,)).fetchone():
+                continue
+            n = {"id": nid, "uid": uid, "title": title[:140], "text": text[:300], "kind": kind, "ref": lid, "lt": lt, "at": now(), "read": False}
+            con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("notifs", nid, uid, json.dumps(n, ensure_ascii=False), now()))
+            sent += 1
+    return sent
+
+
 LEAVE_ST = {"approved": "اعتُمدت إجازتك", "rejected": "رُفض طلب إجازتك", "cancelled": "أُلغيت إجازتك", "awaiting_report": "سُجّلت إجازتك المرضية (بانتظار التقرير)"}
 
 
@@ -503,6 +533,8 @@ def backup_loop():
             st = json.loads(r["data"]) if r else {}
             bt = st.get("backupTime", "13:30")
             today = date.today().isoformat()
+            with db() as con:
+                leave_end_reminders(con)
             if done_day != today and datetime.now().strftime("%H:%M") >= bt:
                 do_backup("auto")
                 done_day = today

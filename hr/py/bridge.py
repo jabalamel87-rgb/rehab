@@ -324,3 +324,9 @@ def sync_ack(payload):
     except Exception:
         c.execute("rollback"); raise
     return n
+
+
+def leave_reminders():
+    """تذكيرات انتهاء الإجازات (قبل يوم). يشغّلها الجهاز المناوب دوريًا؛ لا تكرار لأن معرّف الإشعار ثابت."""
+    with S.db() as con:
+        return S.leave_end_reminders(con)

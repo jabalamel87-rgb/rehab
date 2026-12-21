@@ -46,6 +46,7 @@ const DEFAULTS = {
   workStart: "08:00", workEnd: "14:30", lateGrace: 15, outFrom: "14:15", outTo: "15:00", inqReplyDays: 1, inqInAfter: "09:00", autoHourlyFrom: "08:36", autoHourlyHours: 1, lateMaxPerMonth: 4, graceMode: "full", weekend: [5, 6],
   retirementAge: 60, backupTime: "13:30", stagesPerGrade: 11,
   promoYears: { 10: 4, 9: 4, 8: 4, 7: 4, 6: 4, 5: 5, 4: 5, 3: 5, 2: 5, 1: 5 },
+  divisions: [{ id: "dv1", name: "شعبة الأطراف والمساند الصناعية" }, { id: "dv2", name: "شعبة التأهيل الطبي" }, { id: "dv3", name: "شعبة إدارة الموارد البشرية" }],
   categories: ["طبيب", "معالج طبيعي", "معالج وظيفي", "معالج نطق", "فني أطراف ومساند", "ممرض", "صيدلي", "إداري", "محاسب", "خدمات"],
   employmentTypes: ["ملاك دائم", "عقد", "أجر يومي", "منسَّب من دائرة أخرى"],
 };
@@ -314,7 +315,7 @@ function pgHome(v) {
   const series = wd.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
   const al = alertsList();
   const todayLeaves = act.filter(e => leaveOn(e.id, t));
-  v.innerHTML = `
+  v.innerHTML = `${S.me.role === "manager" ? supCard() : ""}
   ${!isWorkday(t) ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
   <div class="kpis">
     ${kpi("الموظفون المستمرون", num(act.length), `${num(S.d.employees.length)} في السجل الكلي`, "var(--pri)", "#/employees")}
@@ -948,12 +949,12 @@ function decideInquiry(a, k) {
       ${q.status === "open" ? `<div class="form" style="grid-template-columns:1fr"><div><label>تسجيل جواب الموظف (من الاستفسار الورقي)</label><select name="answerKind">${opts(Object.entries(INQ_ANS[k]))}</select></div><div><label>الأسباب كما وردت في الجواب</label><textarea name="answer"></textarea></div></div>` : ""}
       <div class="form" style="grid-template-columns:1fr;margin-top:8px"><div><label>القرار</label><select name="decision">${opts(Object.entries(INQ_DEC[k]), q.decision || INQ_DEF[q.answerKind] || Object.keys(INQ_DEC[k])[0])}</select></div>
       ${k === "in" ? `<div id="hw"><label>عدد الساعات الزمنية</label><input type="number" name="hours" min="1" max="6" value="${q.hours || lateH}"><div class="hint" id="hh"></div></div>` : ""}<div><label>ملاحظة</label><input name="note" value="${esc(q.decisionNote || "")}"></div></div>
-      <p class="hint">${k === "out" ? "«بمثابة الباصم»: يُعدّ اليوم سليماً. «متغيب»: يُسجَّل اليوم غياباً." : "«بلا إجراء»: لا يُحتسب التأخير. «ساعة زمنية»: تُسجَّل إجازة زمنية معتمدة تُخصم من رصيد الاعتيادية ولا يُحتسب التأخير. «غياب»: يُسجَّل اليوم غياباً."}</p>`,
+      <p class="hint">${k === "out" ? "«بمثابة الباصم»: يُعدّ اليوم سليماً. «متغيب»: يُسجَّل اليوم غياباً." : "«بلا إجراء»: لا يُحتسب التأخير. «ساعة زمنية»: تُسجَّل إجازة زمنية معتمدة (تتجمع الساعات وكل يوم كامل منها يُخصم من الرصيد المتراكم ثم الشهري) ولا يُحتسب التأخير. «غياب»: يُسجَّل اليوم غياباً."}</p>`,
     onMount: el => { const d = $('[name="decision"]', el), hw = $("#hw", el); if (!hw) return; const upd = () => { hw.classList.toggle("hide", d.value !== "hourly");
         const E = emp(a.empId), h = +$('[name="hours"]', el).value || 0, P = LV(); if (E && d.value === "hourly") { const b = balances(E), m = a.date.slice(0, 7);
-          const u = monthUsage(E, m), tot = +(u.total + h / P.hoursPerDay).toFixed(2), capW = [];
+          const u = monthUsage(E, m), capW = [];
           if (h > P.hourlyDayMax) capW.push(`تتجاوز الحد اليومي ${P.hourlyDayMax} ساعة`); if (u.hrs + h > P.hourlyMonthCap) capW.push(`تتجاوز سقف الزمنية الشهري ${P.hourlyMonthCap} ساعات (المستخدم ${u.hrs})`);
-          $("#hh", el).innerHTML = `تُضاف ${h} ساعة إلى رصيد الزمنية (المتراكم ${b.hourlyAcc}/${P.hoursPerDay}) · رصيد الاعتيادية: ${b.regular} · إجازات الشهر بعدها: ${tot}/${P.monthLeaveCap} يوم${tot > P.monthLeaveCap ? ` <span class="pill warn">تتجاوز سقف الإجازات الشهري</span>` : ""}${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
+          $("#hh", el).innerHTML = `تُضاف ${h} ساعة إلى رصيد الزمنية (المتراكم ${b.hourlyAcc}/${P.hoursPerDay}) · كل ${P.hoursPerDay} ساعات = يوم من الرصيد المتراكم (${b.accum}) أو من الشهري (${b.monthly}) إن لم يتوفر متراكم${capW.map(x => ` <span class="pill bad">${x}</span>`).join("")}`; } };
       d.onchange = upd; $('[name="hours"]', el).oninput = upd; upd(); },
     onOk: async el => {
       const v = formVals(el), x = { ...a }, nq = { ...q };
@@ -1175,7 +1176,7 @@ function pgReports(v) {
       const k = b.dataset.x, E = id => emp(id) || {};
       if (k === "emp") csv("سجل الموظفين", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "اسم الأم", "الحالة الزوجية", "الأطفال", "الهاتف", "العنوان", "العنوان الوظيفي", "القسم", "الفئة", "التحصيل", "الاختصاص", "نوع التعيين", "تاريخ التعيين", "المباشرة", "انتهاء العقد", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"], S.d.employees.map(e => [e.empNo, e.name, e.gender, e.birthDate, e.motherName, e.marital, e.children, e.phone, e.address, e.jobTitle, deptName(e.deptId), e.category, e.qualification, e.specialty, e.employmentType, e.hireDate, e.centerJoinDate, e.contractEnd, e.grade, e.stage, e.lastAllowanceDate, e.lastPromotionDate, e.status]));
       if (k === "lv") exportLeaves();
-      if (k === "bal") csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الاعتيادية", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], activeEmps().map(e => { const b = balances(e); return [e.empNo, e.name, b.regular, b.sickFull, b.sickHalf, b.emergencyLeft]; }));
+      if (k === "bal") csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الاعتيادية", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], activeEmps().map(e => { const b = balances(e); return [e.empNo, e.name, b.regular, b.monthly, b.accum, b.sickFull, b.sickHalf, b.emergencyLeft]; }));
       if (k === "doc") csv("الكتب والعقوبات", ["الرقم الوظيفي", "الاسم", "النوع", "التفصيل", "الرقم", "التاريخ", "الموضوع", "الأشهر"], S.d.documents.map(d => [E(d.empId).empNo, E(d.empId).name, d.kind, d.subtype, d.number, d.date, d.subject, d.months]));
       if (k === "pr") csv("العلاوات والترقيات", ["الرقم الوظيفي", "الاسم", "النوع", "التاريخ", "من درجة", "من مرحلة", "إلى درجة", "إلى مرحلة", "رقم الأمر"], S.d.promotions.map(p => [E(p.empId).empNo, E(p.empId).name, p.kind, p.date, p.fromGrade, p.fromStage, p.toGrade, p.toStage, p.orderNo]));
       if (k === "att") { const m = S.sub.exM || t.slice(0, 7); csv("الدوام " + m, ["التاريخ", "الرقم الوظيفي", "الاسم", "القسم", "الحضور", "الانصراف", "الحالة", "دقائق التأخير", "دقائق الخروج المبكر", "المصدر", "ملاحظة"], S.d.attendance.filter(a => a.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date)).map(a => [a.date, E(a.empId).empNo, E(a.empId).name, deptName(E(a.empId).deptId), a.in, a.out, a.status, lateMins(a), earlyMins(a), a.source || "يدوي", a.flag || ""])); }
@@ -1186,7 +1187,7 @@ function pgReports(v) {
 /* ---------- الإعدادات ---------- */
 async function pgSettings(v) {
   const tab = curTab("st", "gen"); const c = cfg();
-  v.innerHTML = tabs("st", [["gen", "الإعدادات العامة"], ["dept", "الأقسام"], ["cl", "العطل والتعطيل"], ["users", "المستخدمون"], ["bk", "النسخ الاحتياطي"], ["log", "سجل العمليات"]]) + `<div id="sb"><div class="empty">جارٍ التحميل...</div></div>`;
+  v.innerHTML = tabs("st", [["gen", "الإعدادات العامة"], ["dept", "الشعب والوحدات"], ["cl", "العطل والتعطيل"], ["users", "المستخدمون"], ["bk", "النسخ الاحتياطي"], ["log", "سجل العمليات"]]) + `<div id="sb"><div class="empty">جارٍ التحميل...</div></div>`;
   const b = $("#sb");
   if (tab === "gen") {
     b.innerHTML = `<div class="card"><div class="form">
@@ -1209,11 +1210,23 @@ async function pgSettings(v) {
     ["#g1", "#g2", "#g4"].forEach(k => $(k).addEventListener("input", gx)); $('[name="inqInAfter"]').addEventListener("input", gx); gx();
     $("#sg").onclick = guard(async () => { const vv = formVals(b); const py = {}; $$("[data-py]", b).forEach(i => py[i.dataset.py] = Number(i.value)); await save("settings", { ...S.d.settings, ...vv, promoYears: py, weekend: [5, 6] }); toast("تم حفظ الإعدادات"); render(); });
   } else if (tab === "dept") {
-    b.innerHTML = `<div class="toolbar"><span class="grow"></span><button class="btn" id="nd">+ قسم جديد</button></div><div class="card" style="padding:0">${table(["القسم / الوحدة", "عدد الموظفين", ""], S.d.departments.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${S.d.employees.filter(e => e.deptId === d.id).length}</td><td><button class="btn sm sec" data-ed="${d.id}">تعديل</button> <button class="btn sm sec" data-dd="${d.id}">حذف</button></td></tr>`))}</div>`;
-    const ed = (d = {}) => modal({ title: d.id ? "تعديل القسم" : "قسم جديد", size: "sm", body: `<label class="small"><b>اسم القسم</b></label><input name="name" value="${esc(d.name)}">`, onOk: async el => { const n = formVals(el).name; if (!n) throw new Error("أدخل الاسم"); await save("departments", { ...d, name: n }); render(); } });
-    $("#nd").onclick = () => ed();
+    const DV = cfg().divisions, empOpts = sel => `<option value="">— لا يوجد —</option>` + activeEmps().slice().sort((a, c) => a.name.localeCompare(c.name, "ar")).map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} — ${esc(deptName(e.deptId))}</option>`).join("");
+    const hn = id => id ? esc(emp(id)?.name || "—") : `<span class="muted">—</span>`;
+    const unitRows = L => table(["الوحدة", "المسؤول المباشر", "عدد الموظفين", ""], L.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${hn(d.headEmpId)}</td><td>${S.d.employees.filter(e => e.deptId === d.id).length}</td><td><button class="btn sm sec" data-ed="${d.id}">تعديل / نقل</button> <button class="btn sm sec" data-dd="${d.id}">حذف</button></td></tr>`), "لا توجد وحدات");
+    const free = S.d.departments.filter(d => !DV.some(x => x.id === d.divId));
+    b.innerHTML = `<p class="hint">المسؤول المباشر للموظف هو مسؤول وحدته، فإن لم يُحدَّد فمسؤول شعبته، وإلا مدير المركز. يوافق على طلبات الإجازة من حسابه قبل أن تعتمدها شعبة الموارد البشرية، ويجب أن يكون له حساب «مسؤول وحدة» (أو «مدير المركز»).</p>
+    <div class="toolbar"><span class="grow"></span><button class="btn sec" id="nv">+ شعبة جديدة</button></div>
+    ${DV.map(x => { const L = S.d.departments.filter(d => d.divId === x.id); return `<div class="card"><h3>${esc(x.name)}<span class="sp"></span><span class="small muted" style="font-weight:400">مسؤول الشعبة: ${hn(x.headEmpId)}</span> <button class="btn sm sec" data-ev="${x.id}">تعديل الشعبة</button>${L.length ? "" : ` <button class="btn sm sec" data-dv="${x.id}">حذف الشعبة</button>`} <button class="btn sm" data-nu="${x.id}">+ وحدة</button></h3><div class="tbl-wrap">${unitRows(L)}</div></div>`; }).join("")}
+    ${free.length ? `<div class="card" style="border-color:var(--warn)"><h3>وحدات غير مرتبطة بشعبة<span class="sp"></span><button class="btn sm" data-nu="">+ وحدة</button></h3><p class="hint">اضغط «تعديل / نقل» واختر شعبة كل وحدة.</p><div class="tbl-wrap">${unitRows(free)}</div></div>` : ""}`;
+    const ed = (d = {}) => modal({ title: d.id ? "تعديل الوحدة" : "وحدة جديدة", size: "sm", body: `<div class="form" style="grid-template-columns:1fr"><div><label>اسم الوحدة</label><input name="name" value="${esc(d.name)}"></div><div><label>الشعبة التابعة لها</label><select name="divId">${opts(DV.map(x => [x.id, x.name]), d.divId, "— بلا شعبة —")}</select></div><div><label>المسؤول المباشر (مسؤول الوحدة)</label><select name="headEmpId">${empOpts(d.headEmpId)}</select><div class="hint">إن تُرك فارغاً يكون مسؤول الشعبة هو المسؤول المباشر.</div></div></div>`, onOk: async el => { const vv = formVals(el); if (!vv.name) throw new Error("أدخل اسم الوحدة"); await save("departments", { ...d, name: vv.name, divId: vv.divId || "", headEmpId: vv.headEmpId || "" }); render(); } });
+    const saveDV = async list => { await save("settings", { ...S.d.settings, divisions: list }); render(); };
+    const edv = (dv = {}) => modal({ title: dv.id ? "تعديل الشعبة" : "شعبة جديدة", size: "sm", body: `<div class="form" style="grid-template-columns:1fr"><div><label>اسم الشعبة</label><input name="name" value="${esc(dv.name)}"></div><div><label>مسؤول الشعبة</label><select name="headEmpId">${empOpts(dv.headEmpId)}</select></div></div>`, onOk: async el => { const vv = formVals(el); if (!vv.name) throw new Error("أدخل اسم الشعبة"); await saveDV(dv.id ? DV.map(y => y.id === dv.id ? { ...y, name: vv.name, headEmpId: vv.headEmpId || "" } : y) : [...DV, { id: "dv" + uid(), name: vv.name, headEmpId: vv.headEmpId || "" }]); } });
+    $("#nv").onclick = () => edv();
+    $$("[data-ev]", b).forEach(x => x.onclick = () => edv({ ...DV.find(y => y.id === x.dataset.ev) }));
+    $$("[data-dv]", b).forEach(x => x.onclick = () => confirmBox("حذف هذه الشعبة؟ (لا وحدات فيها)", async () => { await saveDV(DV.filter(y => y.id !== x.dataset.dv)); }, "حذف"));
+    $$("[data-nu]", b).forEach(x => x.onclick = () => ed({ divId: x.dataset.nu }));
     $$("[data-ed]", b).forEach(x => x.onclick = () => ed({ ...S.d.departments.find(d => d.id === x.dataset.ed) }));
-    $$("[data-dd]", b).forEach(x => x.onclick = () => { if (S.d.employees.some(e => e.deptId === x.dataset.dd)) return toast("لا يمكن حذف قسم فيه موظفون — انقلهم أولاً", true); confirmBox("حذف القسم؟", async () => { await del("departments", x.dataset.dd); render(); }, "حذف"); });
+    $$("[data-dd]", b).forEach(x => x.onclick = () => { if (S.d.employees.some(e => e.deptId === x.dataset.dd)) return toast("لا يمكن حذف وحدة فيها موظفون — انقلهم أولاً", true); confirmBox("حذف الوحدة؟", async () => { await del("departments", x.dataset.dd); render(); }, "حذف"); });
   } else if (tab === "cl") {
     const L = [...S.d.closures].sort((a, b) => b.date.localeCompare(a.date));
     b.innerHTML = `<p class="hint">أيام العطل الرسمية والتعطيل الطارئ (ظروف جوية، تعطيل حكومي محلي). يمكن إضافتها مسبقاً أو في اليوم نفسه أو بأثر رجعي — تُستثنى من الدوام والغياب وحساب الإجازات تلقائياً. الجمعة والسبت عطلة ثابتة.</p>
@@ -1261,7 +1274,7 @@ function pgMyHome(v) {
   v.innerHTML = `<div class="card">${person(e)}</div>
   <div class="kpis">${kpi("دوام اليوم", !isWorkday(t) ? "عطلة" : leaveOn(e.id, t) ? "مجاز" : a ? a.status : "لم يُسجَّل", a?.in ? `${a.in} – ${a.out || "…"}` : "", "var(--pri)")}
   ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
-  ${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
+  ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
   <div class="card"><h3>كتب الشكر والأوامر</h3>${docTable(S.d.documents.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>`;
   $("#nl").onclick = () => editLeave(); bindLeaveRows(v);

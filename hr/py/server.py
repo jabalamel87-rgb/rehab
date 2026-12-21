@@ -53,7 +53,7 @@ EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "las
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
 SELF_ROLES = {"employee", "head", "manager"}
 SELF_LEAVE_FIELDS = {"id", "type", "from", "to", "hours", "time", "birth", "twins", "committee", "report", "addr", "sub",
-                     "reason", "days", "pay", "split", "history", "byHR"}
+                     "reason", "days", "pay", "split", "history", "byHR", "lateAbs"}
 VALID_ROLES = ("admin", "hr", "employee", "head", "manager")
 
 
@@ -69,6 +69,48 @@ def next_seq(con, field, year, sep):
         except ValueError:
             pass  # رقم مرجعي مكتوب يدويًا بصيغة غير رقمية: يُتجاهل
     return n + 1
+
+
+# ---------------- موافقة المسؤول المباشر (إلكترونياً) ----------------
+DEFAULT_DIVS = [{"id": "dv1", "name": "شعبة الأطراف والمساند الصناعية"}, {"id": "dv2", "name": "شعبة التأهيل الطبي"},
+                {"id": "dv3", "name": "شعبة إدارة الموارد البشرية"}]
+SUP_FREE = {"sick", "longsick"}   # الحالات المرضية تُسجَّل بإحالة ولا تنتظر موافقة المسؤول
+
+
+def _rec(con, coll, rid):
+    r = con.execute("SELECT data FROM records WHERE coll=? AND id=?", (coll, rid or "")).fetchone()
+    return json.loads(r["data"]) if r else None
+
+
+def divisions(con):
+    st = _rec(con, "settings", "main") or {}
+    return st.get("divisions") or DEFAULT_DIVS
+
+
+def supervisor_of(con, emp_id):
+    """المسؤول المباشر للموظف: مسؤول وحدته، وإلا مسؤول شعبته. "" = مدير المركز."""
+    e = _rec(con, "employees", emp_id) or {}
+    d = _rec(con, "departments", e.get("deptId")) or {}
+    dv = next((x for x in divisions(con) if x.get("id") == d.get("divId")), {})
+    for c in (d.get("headEmpId"), dv.get("headEmpId")):
+        if c and c != emp_id:
+            return c
+    return ""
+
+
+def supervised(con, head_emp):
+    out = set()
+    for r in con.execute("SELECT id FROM records WHERE coll='employees'"):
+        if supervisor_of(con, r["id"]) == head_emp:
+            out.add(r["id"])
+    return out
+
+
+def sup_online(con, sup):
+    """هل للمسؤول المباشر حساب يوافق منه؟ (وإلا يُكتفى بتوقيعه الورقي كالسابق)"""
+    if sup.get("empId"):
+        return bool(con.execute("SELECT 1 FROM users WHERE emp_id=? AND active=1 AND role IN ('head','manager')", (sup["empId"],)).fetchone())
+    return bool(con.execute("SELECT 1 FROM users WHERE active=1 AND role='manager'").fetchone())
 
 
 PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties"}  # تُصفّى للموظف
@@ -366,7 +408,7 @@ class H(BaseHTTPRequestHandler):
                     me = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (u["emp_id"],)).fetchone()
                     dept = json.loads(me["data"]).get("deptId") if me else None
                     dept_ids = {json.loads(r["data"])["id"] for r in con.execute("SELECT data FROM records WHERE coll='employees'")
-                                if json.loads(r["data"]).get("deptId") == dept}
+                                if json.loads(r["data"]).get("deptId") == dept} | supervised(con, u["emp_id"]) | {u["emp_id"]}
                 for c in COLLECTIONS:
                     if c in ("letters", "parties") and (u["role"] not in ("admin", "hr") or (u["role"] == "hr" and "documents" not in user_perms(u))):
                         out[c] = []   # الكتب الرسمية لا تُعرض إلا لمن يملك صلاحيتها
@@ -680,6 +722,37 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             return self.err("غير موجود", 404)
 
+        if p == "/api/leave/sup" and method == "POST":
+            # موافقة أو رفض المسؤول المباشر على طلب إجازة
+            if role not in ("head", "manager"):
+                return self.err("هذه الموافقة للمسؤول المباشر فقط", 403)
+            with lock, db() as con:
+                lid = str(data.get("id") or "")
+                l = _rec(con, "leaves", lid)
+                if not l:
+                    return self.err("الطلب غير موجود", 404)
+                sup = l.get("sup") or {}
+                if l.get("status") != "pending_paper" or sup.get("status") != "pending":
+                    return self.err("هذا الطلب لم يعد بانتظار موافقتك؛ حدّث الصفحة", 409)
+                if l.get("empId") == u["emp_id"]:
+                    return self.err("لا يمكنك الموافقة على طلبك", 403)
+                if not (sup.get("empId") and sup.get("empId") == u["emp_id"]) and role != "manager":
+                    return self.err("لست المسؤول المباشر لهذا الموظف", 403)
+                ok = bool(data.get("ok")); note = str(data.get("note") or "").strip()[:500]
+                if not ok and not note:
+                    return self.err("اكتب سبب الرفض")
+                who = u["name"] or uname
+                l["sup"] = {**sup, "status": "approved" if ok else "rejected", "by": who, "byEmp": u["emp_id"], "at": now(), "note": note}
+                l.setdefault("history", []).append({"by": who, "role": "المسؤول المباشر" if role == "head" else "مدير المركز",
+                                                    "act": "موافقة المسؤول المباشر في النظام" if ok else "رفض المسؤول المباشر",
+                                                    "at": datetime.now().isoformat(timespec="seconds"), "note": note})
+                if not ok:
+                    l["status"] = "rejected"
+                l["updatedAt"] = now()
+                con.execute("UPDATE records SET data=?, updated=? WHERE coll='leaves' AND id=?", (json.dumps(l, ensure_ascii=False), now(), lid))
+                audit(con, uname, "موافقة المسؤول المباشر" if ok else "رفض المسؤول المباشر", f"{l.get('ref')} ({l.get('type')})")
+            return self.send_json(l)
+
         if p == "/api/backup/now":
             if role != "admin":
                 return self.err("غير مسموح", 403)
@@ -783,6 +856,13 @@ class H(BaseHTTPRequestHandler):
                                     return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات", 403)
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
                                 it.update({"empId": u["emp_id"], "status": "pending_paper", "byHR": False})
+                        if od and "sup" in od:
+                            it["sup"] = od["sup"]          # لا يُعدَّل قرار المسؤول إلا من حسابه
+                        elif not od and it.get("status") == "pending_paper" and it.get("type") not in SUP_FREE:
+                            it["sup"] = {"status": "pending", "empId": supervisor_of(con, it.get("empId"))}
+                        if it.get("status") == "approved" and od and od.get("status") == "pending_paper" \
+                                and (it.get("sup") or {}).get("status") == "pending" and sup_online(con, it["sup"]):
+                            return self.err("لا تُعتمد الإجازة قبل موافقة المسؤول المباشر في النظام. الطلب ما زال بانتظار موافقته.")
                         if it.get("status") == "approved" and (not od or od.get("status") != "approved") \
                                 and it.get("type") != "sick" and not it.get("paper") and not it.get("archived"):
                             return self.err("لا تُعتمد الإجازة قبل تسجيل الاستمارة الوزارية الموقّعة من المسؤول المباشر والمدير")

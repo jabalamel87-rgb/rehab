@@ -8,7 +8,7 @@ const LV_DEFAULTS = {
   hoursPerDay: 7,            // ساعات الدوام التي تعادل يوماً من الاعتيادية
   hourlyDayMax: 2,           // الحد الأعلى للإجازة الزمنية في اليوم (ساعة)
   hourlyMonthCap: 7,         // سقف الزمنية في الشهر (ساعة) — تُحسب منه ساعات التأخر
-  monthLeaveCap: 3,          // سقف مجموع الاعتيادية والزمنية في الشهر (يوم) — يُتجاوز بطلب خطي بموافقة المسؤول المباشر والمدير
+  monthLeaveCap: 3,          // الرصيد الشهري (يوم) يُضاف أول كل شهر، ولا يُتمتع بأكثر منه في الشهر إلا بطلب خطي ومن الرصيد المتراكم
   regularPer10Days: 1,       // يوم عن كل 10 أيام خدمة (م43)
   regularMax: 180,           // الحد الأعلى لتراكم الاعتيادية
   regularPerInstance: 120,   // أقصى ما يمنح دفعة واحدة براتب تام
@@ -60,6 +60,31 @@ const SICK_OPEN = ["referred", "awaiting_report"];
 const DEGREES = [["prep", "دون الإعدادية"], ["secondary", "إعدادية"], ["diploma", "دبلوم"], ["bachelor", "بكالوريوس"], ["master", "ماجستير"], ["phd", "دكتوراه"]];
 const tn = l => TYPES[l.type]?.n || l.type;
 const stPill = s => pill(...(ST[s] || [s, ""]));
+/* موافقة المسؤول المباشر */
+const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
+const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
+  return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
+const supMine = l => l.status === "pending_paper" && l.sup?.status === "pending" && l.empId !== S.me.empId && (l.sup.empId ? l.sup.empId === S.me.empId : S.me.role === "manager");
+function supCard() {
+  const L = S.d.leaves.filter(supMine).sort((a, c) => a.from.localeCompare(c.from));
+  setTimeout(() => $$("[data-sup]").forEach(b => b.onclick = ev => { ev.stopPropagation(); supDecide(b.dataset.sup); }));
+  if (!L.length) return "";
+  return `<div class="card" style="border:2px solid var(--warn)"><h3>طلبات إجازة بانتظار موافقتك <span class="pill warn">${L.length}</span></h3>${table(["الموظف", "النوع", "الفترة", "المدة", ""], L.map(l => `<tr><td>${person(emp(l.empId), "رقم الطلب " + (l.ref || ""))}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.from)}${l.to && l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td><td><b>${dur(l)}</b></td><td><button class="btn sm" data-sup="${l.id}">مراجعة</button></td></tr>`))}</div>`;
+}
+function supDecide(id) {
+  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {};
+  modal({ title: `طلب إجازة ${esc(tn(l))} — ${esc(e.name)}`, size: "sm",
+    body: `<p>${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}</p><p><b>الفترة:</b> ${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + dur(l)}</p>${l.sub ? `<p><b>البديل:</b> ${esc(l.sub)}</p>` : ""}${l.reason && !["sick", "longsick", "maternity", "childcare", "iddah"].includes(l.type) ? `<p><b>السبب:</b> ${esc(l.reason)}</p>` : ""}
+      <label class="small"><b>ملاحظة</b> (إلزامية عند الرفض)</label><textarea name="note"></textarea>
+      <div class="toolbar" style="margin:12px 0 0"><button class="btn ok" data-d="1">موافقة</button><button class="btn bad" data-d="0">رفض</button></div>`,
+    onMount: bg => $$("[data-d]", bg).forEach(b => b.onclick = guard(async () => {
+      const ok = b.dataset.d === "1", note = $('[name="note"]', bg).value.trim();
+      if (!ok && !note) throw new Error("اكتب سبب الرفض");
+      b.disabled = true;
+      try { await api("POST", "/api/leave/sup", { id, ok, note }); } finally { b.disabled = false; }
+      bg.closest(".modal-bg").remove(); await load(); render(); toast(ok ? "تمت الموافقة، وأُرسل الطلب إلى الموارد البشرية" : "تم رفض الطلب");
+    })) });
+}
 const isF = e => e?.gender === "أنثى";
 const arDig = s => String(s ?? "").replace(/[0-9]/g, d => "٠١٢٣٤٥٦٧٨٩"[d]);
 
@@ -97,23 +122,71 @@ function leaveDays(type, from, to) {
 }
 const yearsBetween = (a, b) => Math.max(0, daysBetween(a, b) / 365.25);
 const balStart = e => e.balDate || e.hireDate || `${today().slice(0, 4)}-01-01`;
+const ymAdd = (m, k) => { let y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1 + k; y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12; return `${y}-${String(mo + 1).padStart(2, "0")}`; };
+const ymDays = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+/* محاكاة رصيد الاعتيادية شهراً بشهر:
+   - يُضاف الرصيد الشهري (monthLeaveCap) أول كل شهر، وما يتبقى منه آخر الشهر يُرحَّل إلى الرصيد المتراكم (حتى regularMax).
+   - الاعتيادية تُخصم من الشهري أولاً، وما زاد عليه فمن المتراكم (ولا يُمنح إلا بطلب خطي).
+   - احتساب غياب التأخير إجازة (lateAbs) يُخصم من الشهري فقط؛ وإن لم يكفِ بقي اليوم غياباً.
+   - الزمنية (ومنها ساعات التأخر) تتجمع، وكل hoursPerDay ساعات = يوم يُخصم من المتراكم، فإن لم يتوفر فمن الشهري.
+   - ما زاد من المرضية على أرصدتها يُخصم من المتراكم ثم الشهري.
+   extra: طلب يُضاف للمحاكاة (للتحقق قبل الحفظ). */
+function regSim(e, asOf = today(), extra = null, excludeId = null) {
+  const P = LV(), start = balStart(e), M0 = Number(P.monthLeaveCap) || 0, H = Number(P.hoursPerDay) || 7, xid = extra ? extra.id || "__new" : null;
+  const L = S.d.leaves.filter(l => l.empId === e.id && l.id !== excludeId && l.id !== xid && !DEAD.includes(l.status) && !SICK_OPEN.includes(l.status) && l.from >= start);
+  if (extra) L.push({ ...extra, id: xid });
+  const ev = [];
+  L.forEach(l => {
+    if (l.type === "regular") countedDates(l).forEach(d => ev.push({ d, k: l.lateAbs ? "late" : "day", n: 1, id: l.id }));
+    else if (l.type === "hourly" && Number(l.hours)) ev.push({ d: l.from, k: "hrs", n: Number(l.hours), id: l.id });
+    else if (l.type === "sick" && l.split?.reg) ev.push({ d: l.from, k: "sick", n: Number(l.split.reg), id: l.id });
+  });
+  S.d.attendance.forEach(a => { if (a.empId === e.id && a.date >= start) { const h = autoLateHour(a); if (h) ev.push({ d: a.date, k: "hrs", n: h, id: "late:" + a.date }); } });
+  const sk = x => x.k === "late" ? x.d.slice(0, 7) + "-99" : x.d; // غياب التأخير يأخذ ما يتبقى من الشهري آخر الشهر فقط
+  ev.sort((a, b) => sk(a).localeCompare(sk(b)));
+  const sm = start.slice(0, 7), am = asOf.slice(0, 7), lastEv = ev.length ? ev[ev.length - 1].d.slice(0, 7) : sm, last = [am, lastEv, sm].sort().pop();
+  let A = Number(e.openRegular ?? e.carryLeave ?? 0), M = 0, credit = 0, hAcc = 0, hDays = 0, hTot = 0, futA = 0, minA = A, out = null, i = 0;
+  const draws = {}, dr = (id, f, x) => { (draws[id] ||= { m: 0, a: 0, short: 0, mon: {} })[f] += x; };
+  for (let m = sm; m <= last; m = ymAdd(m, 1)) {
+    const sd = +start.slice(8, 10) || 1;
+    credit = m === sm && sd > 1 ? Math.floor(M0 * (ymDays(m) - sd + 1) / ymDays(m)) : M0; M = credit;
+    const fut = m > am;
+    const takeA = (id, x) => { A -= x; dr(id, "a", x); if (fut) futA += x; if (A < minA) minA = A; };
+    const takeM = (id, x) => { M -= x; dr(id, "m", x); const o = draws[id].mon; o[m] = (o[m] || 0) + x; };
+    while (i < ev.length && ev[i].d.slice(0, 7) <= m) {
+      const x = ev[i++];
+      if (x.k === "day") { const f = Math.min(x.n, Math.max(0, M)); if (f) takeM(x.id, f); if (x.n > f) takeA(x.id, x.n - f); }
+      else if (x.k === "late") { const f = Math.min(x.n, Math.max(0, M)); if (f) takeM(x.id, f); if (x.n > f) dr(x.id, "short", x.n - f); }
+      else if (x.k === "sick") { const f = Math.min(x.n, Math.max(0, Math.floor(A))); if (f) takeA(x.id, f); const g = x.n - f, h = Math.min(g, Math.max(0, M)); if (h) takeM(x.id, h); if (g > h) takeA(x.id, g - h); }
+      else { hTot += x.n; hAcc += x.n; while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; if (A >= 1) takeA(x.id, 1); else if (M >= 1) takeM(x.id, 1); else takeA(x.id, 1); } }
+    }
+    if (m === am) out = { A, M, credit };
+    if (m < last) A = Math.min(Number(P.regularMax) || 1e9, A + M); // ترحيل المتبقي من الشهري إلى المتراكم
+  }
+  if (!out) out = { A: Number(e.openRegular ?? e.carryLeave ?? 0), M: 0, credit: 0 };
+  const accum = +(out.A - futA).toFixed(2), monthly = +out.M.toFixed(2);
+  return { accum, monthly, credit: out.credit, regular: +(accum + monthly).toFixed(2), minA, draws, xid, hourlyAcc: +hAcc.toFixed(2), hourlyDays: hDays, hourlyTotal: hTot };
+}
 function balances(e, asOf = today(), excludeId = null) {
   const P = LV(), start = balStart(e);
   const L = S.d.leaves.filter(l => l.empId === e.id && l.id !== excludeId && !DEAD.includes(l.status) && l.from >= start);
-  const svc = Math.max(0, daysBetween(start, asOf));
-  const reg = Number(e.openRegular ?? e.carryLeave ?? 0) + Math.floor(svc / 10) * P.regularPer10Days;
-  let regUsed = 0, hours = 0;
-  L.forEach(l => { if (l.type === "regular") regUsed += l.days || 0; if (l.type === "hourly") hours += Number(l.hours || 0); if (l.type === "sick" && l.split) regUsed += l.split.reg || 0; });
-  const lateH = autoLateHours(e.id, start, asOf); hours += lateH; // ساعات التأخر (08:36–09:00) تُضاف إلى رصيد الزمنية
-  const hDays = Math.floor(hours / P.hoursPerDay), hAcc = +(hours - hDays * P.hoursPerDay).toFixed(2); // كل 7 ساعات = يوم من الاعتيادية
-  const regBal = Math.min(P.regularMax, reg) - regUsed - hDays;
+  const R = regSim(e, asOf, null, excludeId), lateH = autoLateHours(e.id, start, asOf);
   const yrs = Math.floor(yearsBetween(start, asOf));
   let sf = Number(e.openSickFull || 0) + yrs * P.sickFullPerYear, sh = Number(e.openSickHalf || 0) + yrs * P.sickHalfPerYear;
   L.filter(l => l.type === "sick" && l.split).forEach(l => { sf -= l.split.full; sh -= l.split.half; });
   const yr = asOf.slice(0, 4);
   const emerg = L.filter(l => l.type === "emergency" && l.from.startsWith(yr)).reduce((a, l) => a + (l.days || 0), 0);
-  return { lateHours: lateH, hourlyTotal: hours, hourlyDays: hDays, hourlyAcc: hAcc, regular: +regBal.toFixed(2), sickFull: sf, sickHalf: sh, emergencyLeft: P.emergencyPerYear - emerg,
+  return { lateHours: lateH, hourlyTotal: R.hourlyTotal, hourlyDays: R.hourlyDays, hourlyAcc: R.hourlyAcc, regular: R.regular, accum: R.accum, monthly: R.monthly, monthCredit: R.credit,
+    sickFull: sf, sickHalf: sh, emergencyLeft: P.emergencyPerYear - emerg,
     childcareUsed: Number(e.childcareCount || 0) + L.filter(l => l.type === "childcare").length, hajjUsed: !!e.hajjUsed || L.some(l => l.type === "hajj") };
+}
+// أيام الغياب الناتج عن تجاوز عدد التأخيرات (لم يُقدَّم عنها طلب احتساب بعد)
+function lateAbsDays(e, months = 2) {
+  const out = [], m0 = today().slice(0, 7);
+  for (let k = 0; k < months; k++) { const m = ymAdd(m0, -k);
+    S.d.attendance.filter(a => a.empId === e.id && a.date.startsWith(m) && lateExcess(a)).forEach(a => {
+      if (!S.d.leaves.some(l => l.empId === e.id && l.type === "regular" && !DEAD.includes(l.status) && l.from <= a.date && a.date <= l.to)) out.push(a.date); }); }
+  return out.sort();
 }
 // للتوافق مع بقية النظام
 function balance(e) { const b = balances(e); return { ...b, left: b.regular }; }
@@ -161,9 +234,9 @@ function validate(r) {
     const dayH = hrsOf(r.from, r.from) + autoLateHours(e.id, r.from, r.from), lateMo = autoLateHours(e.id, m + "-01", m + "-31"), moH = hrsOf(m + "-01", m + "-31") + lateMo;
     if (dayH + Number(r.hours) > P.hourlyDayMax) err.push(`الحد الأعلى للإجازة الزمنية في اليوم ${P.hourlyDayMax} ساعة${dayH ? ` (مستخدم في هذا اليوم: ${dayH})` : ""}.`);
     if (moH + Number(r.hours) > P.hourlyMonthCap) err.push(`تجاوز سقف الإجازة الزمنية الشهري (${P.hourlyMonthCap} ساعات). المستخدم هذا الشهر: ${moH} ساعة${lateMo ? `، منها ${lateMo} ساعة تأخر` : ""}.`);
-    const bh = balances(e, r.from, r.id), newAcc = bh.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);
-    if (dd > bh.regular) err.push("رصيد الإجازة الاعتيادية لا يكفي لخصم يوم عند اكتمال الساعات الزمنية.");
-    info.push(`تُضاف ${r.hours} ساعة إلى رصيد الزمنية (المتراكم الآن ${bh.hourlyAcc} ساعة)${dd ? ` — يكتمل ${dd * P.hoursPerDay} ساعات فيُخصم ${dd} يوم من الاعتيادية ويبقى ${+(newAcc - dd * P.hoursPerDay).toFixed(2)} ساعة` : ` ← ${+newAcc.toFixed(2)} من ${P.hoursPerDay} ساعات (عند اكتمالها يُخصم يوم من الاعتيادية)`}.`);
+    const hb = regSim(e, r.from, null, r.id), hs = regSim(e, r.from, { ...r }, r.id), hd = hs.draws[hs.xid] || { m: 0, a: 0 }, newAcc = hb.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);
+    if (hs.minA < 0 && hs.minA < hb.minA) err.push("لا يوجد رصيد (متراكم أو شهري) يكفي لخصم يوم عند اكتمال الساعات الزمنية.");
+    info.push(`تُضاف ${r.hours} ساعة إلى رصيد الزمنية (المتراكم الآن ${hb.hourlyAcc} ساعة)${dd ? ` — يكتمل ${dd * P.hoursPerDay} ساعات فيُخصم ${dd} يوم من ${hd.m && !hd.a ? "الرصيد الشهري (لعدم توفر رصيد متراكم)" : "الرصيد المتراكم"} ويبقى ${+(newAcc - dd * P.hoursPerDay).toFixed(2)} ساعة` : ` ← ${+newAcc.toFixed(2)} من ${P.hoursPerDay} ساعات (عند اكتمالها يُخصم يوم من الرصيد المتراكم، أو من الشهري إن لم يتوفر متراكم)`}.`);
     warn.push(`الإجازة الزمنية لا تُسقط التأخير، وبصمة الانصراف تبقى إلزامية بين ${cfg().outFrom || "14:15"} و${cfg().outTo || "15:00"}.`);
   } else {
     if (!r.from || !r.to) return { err: ["حدّد تاريخ البداية والنهاية"], warn, info };
@@ -175,13 +248,31 @@ function validate(r) {
     const du = (S.d.duties || []).find(x => x.empId === e.id && x.from <= r.to && r.from <= (x.to || x.from));
     if (du) warn.push(`للموظف واجب رسمي مسجّل في ${fmt(du.from)} — راجع التعارض.`);
   }
-  const b = balances(e, r.from, r.id), svcY = yearsBetween(e.hireDate || today(), r.from);
+  const b = balances(e, r.from, r.id), svcY = yearsBetween(e.hireDate || today(), r.from); let overCap = false;
   switch (r.type) {
-    case "regular":
-      if (daysBetween(today(), r.from) < P.minNoticeDays) { if (r.byHR) warn.push(`الطلب مقدَّم بعد الموعد (تُقدَّم الاعتيادية قبل ${P.minNoticeDays} يوم على الأقل). يُسجَّل استثناءً من موظف الإجازات.`); else err.push(`يجب تقديم طلب الإجازة الاعتيادية قبل ${P.minNoticeDays} يوم على الأقل. أقرب تاريخ يمكنك طلبه: ${fmt(addDays(today(), P.minNoticeDays))}.`); }
+    case "regular": {
+      if (r.lateAbs) { // احتساب غياب التأخير إجازة اعتيادية — من الرصيد الشهري فقط
+        const a = S.d.attendance.find(x => x.empId === e.id && x.date === r.from);
+        if (r.to !== r.from) err.push("يُقدَّم طلب احتساب غياب التأخير ليوم واحد.");
+        if (!a || !lateExcess(a)) err.push("هذا اليوم ليس غياباً ناتجاً عن تجاوز عدد التأخيرات المسموح بها.");
+      } else if (daysBetween(today(), r.from) < P.minNoticeDays) { if (r.byHR) warn.push(`الطلب مقدَّم بعد الموعد (تُقدَّم الاعتيادية قبل ${P.minNoticeDays} يوم على الأقل). يُسجَّل استثناءً من موظف الإجازات.`); else err.push(`يجب تقديم طلب الإجازة الاعتيادية قبل ${P.minNoticeDays} يوم على الأقل. أقرب تاريخ يمكنك طلبه: ${fmt(addDays(today(), P.minNoticeDays))}.`); }
       if (days > P.regularPerInstance) err.push(`لا يجوز منح أكثر من ${P.regularPerInstance} يوماً اعتيادية براتب تام دفعة واحدة.`);
-      if (days > b.regular) err.push(`الرصيد غير كافٍ. الرصيد المتاح ${b.regular} يوماً.`);
-      break;
+      if (!days) break;
+      const sb = regSim(e, r.from, null, r.id), ss = regSim(e, r.from, { ...r }, r.id), d = ss.draws[ss.xid] || { m: 0, a: 0, short: 0, mon: {} };
+      if (!r.lateAbs) { // لا يُزاح غياب تأخير محتسب من الشهري: ما يأخذه الطلب منه يُعدّ من المتراكم
+        const sh = S => Object.entries(S.draws).reduce((n, [k, x]) => k === S.xid ? n : n + x.short, 0), dl = sh(ss) - (sb.xid ? sh(sb) : Object.values(sb.draws).reduce((n, x) => n + x.short, 0));
+        if (dl > 0) { const k = Math.min(dl, d.m); d.m -= k; d.a += k; const o = d.mon[r.from.slice(0, 7)]; if (o) d.mon[r.from.slice(0, 7)] = o - k; } }
+      const monTxt = Object.entries(d.mon).filter(([, x]) => x > 0).map(([m, x]) => `${x} من ${MONTHS[+m.slice(5) - 1]}`).join(" و");
+      if (r.lateAbs) {
+        if (d.short) err.push(`لا يتوفر رصيد شهري في ${MONTHS[+r.from.slice(5, 7) - 1]} (المتبقي ${sb.monthly} يوم)، فيبقى اليوم غياباً. لا يُستقطع غياب التأخير من الرصيد المتراكم.`);
+        else info.push(`يُستقطع يوم من الرصيد الشهري لـ ${MONTHS[+r.from.slice(5, 7) - 1]} (لا من المتراكم)، ويُعدّ اليوم إجازة اعتيادية بدل الغياب.`);
+        break;
+      }
+      if (d.a && ss.minA < 0 && ss.minA < sb.minA) err.push(`الرصيد غير كافٍ: ${d.m ? `يغطي الرصيد الشهري ${d.m} يوم، و` : "لا يتبقى رصيد شهري، و"}الباقي ${d.a} يوم يتجاوز الرصيد المتراكم المتاح (${b.accum} يوم).`);
+      else info.push(`يُستقطع ${d.m ? `${d.m} يوم من الرصيد الشهري (${monTxt})` : ""}${d.m && d.a ? " و" : ""}${d.a ? `${d.a} يوم من الرصيد المتراكم` : ""}.`);
+      if (d.a) { overCap = true; const txt = `الطلب يتجاوز الرصيد الشهري (${P.monthLeaveCap} أيام) بـ ${d.a} يوم تُستقطع من الرصيد المتراكم.`;
+        if (r.capOk) info.push(txt + " مُستثنى بطلب خطي."); else warn.push(txt + " لا تُمنح إلا بطلب خطي وتوفر رصيد متراكم."); }
+      break; }
     case "emergency":
       if (days > b.emergencyLeft) err.push(`تجاوز سقف الإجازة الطارئة السنوي (${P.emergencyPerYear} أيام). المتبقي ${b.emergencyLeft}.`);
       break;
@@ -232,13 +323,6 @@ function validate(r) {
       pay = "بدون راتب"; warn.push("الإجازة بدون راتب لا تُحتسب خدمة لأغراض العلاوة والترفيع والتقاعد ما لم ينص القانون على خلاف ذلك.");
       break;
   }
-  let overCap = false;
-  if (["regular", "hourly"].includes(r.type) && r.from) { // سقف مجموع الاعتيادية والزمنية الشهري
-    const add = {}; if (r.type === "hourly") add[r.from.slice(0, 7)] = Number(r.hours || 0) / P.hoursPerDay; else countedDates(r).forEach(d => { const m = d.slice(0, 7); add[m] = (add[m] || 0) + 1; });
-    Object.entries(add).forEach(([m, x]) => { const u = monthUsage(e, m, r.id), tot = +(u.total + x).toFixed(2);
-      if (tot > P.monthLeaveCap) { overCap = true; const txt = `مجموع الاعتيادية والزمنية في ${MONTHS[+m.slice(5) - 1]} سيصبح ${tot} يوم (المستخدم ${u.total}: ${u.reg} يوم + ${u.hrs} ساعة) ويتجاوز السقف الشهري ${P.monthLeaveCap} أيام.`;
-        if (r.capOk) info.push(txt + " مُستثنى بطلب خطي بموافقة المسؤول المباشر والمدير."); else warn.push(txt + " لا تُمنح إلا بطلب خطي وموافقة المسؤول المباشر والمدير."); } });
-  }
   if (["longsick", "study"].includes(r.type) || days > 30) warn.push("قد تتطلب هذه الإجازة مصادقة دائرة صحة كربلاء/الوزارة وفق الصلاحيات المخوّلة.");
   if (r.from && r.type !== "hourly") { // تغطية الوحدة
     const unit = activeEmps().filter(x => x.deptId === e.deptId); const tot = unit.length;
@@ -264,9 +348,9 @@ function leaveTable(L, showEmp = true) {
   return table([...(showEmp ? ["الموظف"] : []), "النوع", "الفترة", "المدة", "الراتب", "الحالة", "الأمر الإداري", ""], L.map(l => {
     const e = emp(l.empId);
     return `<tr>${showEmp ? `<td>${person(e, (l.ref ? "رقم الطلب " + l.ref + " · " : "") + deptName(e?.deptId))}</td>` : ""}
-      <td>${pill(tn(l), "info")}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}${!showEmp && l.ref ? `<div class="small muted">${l.ref}</div>` : ""}</td>
+      <td>${pill(tn(l), "info")}${l.lateAbs ? `<div class="small muted">عن غياب التأخير</div>` : ""}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}${!showEmp && l.ref ? `<div class="small muted">${l.ref}</div>` : ""}</td>
       <td>${fmt(l.from)}${l.type === "hourly" ? (l.time ? ` <span class="small muted">${l.time}</span>` : "") : l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td>
-      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}</td>
+      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}${l.status === "pending_paper" && l.sup ? `<div style="margin-top:3px">${supPill(l)}</div>` : ""}</td>
       <td>${l.orderNo ? `<span class="small">${esc(l.orderNo)}<br>${fmt(l.orderDate)}</span>` : l.status === "approved" ? `<span class="small muted">غير مطلوب</span>` : "—"}</td>
       <td><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn sm sec" data-lv="${l.id}">تفاصيل</button>${l.orderNo ? `<button class="btn sm acc" data-lvprint="${l.id}">طباعة الأمر</button>` : ""}</div></td></tr>`;
   }), "لا توجد إجازات");
@@ -300,7 +384,7 @@ function editLeave(pre = {}) {
       <div id="wAddr"><label>العنوان خلال الإجازة / الهاتف</label><input name="addr"></div>
       <div id="wSub" class="full"><label id="lSub">البديل المقترح</label><select name="sub"></select></div>
       <div class="full"><label>السبب / الملاحظات</label><textarea name="reason"></textarea></div>
-      ${byHR ? `<div class="full hide" id="wCap"><label style="display:flex;gap:8px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" name="capOk" style="width:auto"> استُلم طلب خطي بموافقة المسؤول المباشر والمدير لتجاوز سقف الإجازات الشهري</label></div>` : ""}
+      ${byHR ? `<div class="full hide" id="wCap"><label style="display:flex;gap:8px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" name="capOk" style="width:auto"> استُلم طلب خطي لتجاوز الرصيد الشهري (الاستقطاع من الرصيد المتراكم)</label></div>` : ""}
       ${byHR ? `<div class="full" id="wDirect"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="direct" style="width:auto"> إدخال إجازة معتمدة مسبقاً (أرشفة لإجازة سابقة موقّعة ورقياً)</label></div>` : ""}
       <div class="full" id="chk"></div></div>`,
     ok: byHR ? "تسجيل" : "تقديم الطلب",
@@ -347,8 +431,8 @@ function editLeave(pre = {}) {
       const s = await saveLeave(l); render();
       if (!direct) { const b = balances(emp(s.empId)); modal({ title: "تم تسجيل الطلب ✔", size: "sm",
         body: `<div style="text-align:center;margin:6px 0 14px"><div class="muted">رقم الطلب في النظام</div><div style="font-size:34px;font-weight:800;color:var(--pri);letter-spacing:2px">${esc(s.ref)}</div></div>
-        <div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة واكتب هذا الرقم في هامشها.<br>2. احصل على توقيع المسؤول المباشر ثم المدير.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
-        ${["regular", "hourly"].includes(s.type) ? `<div class="lmsg ok">رصيد الاعتيادية بعد هذا الطلب: <b>${b.regular}</b> يوم</div>` : ""}` }); }
+        <div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة واكتب هذا الرقم في هامشها.<br>2. ${s.sup ? `ينتظر الطلب موافقة مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) في النظام، ` : ""}واحصل على توقيع المسؤول المباشر ثم المدير على الاستمارة.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
+        ${["regular", "hourly"].includes(s.type) ? `<div class="lmsg ok">بعد هذا الطلب: الرصيد الشهري <b>${b.monthly}</b> يوم · الرصيد المتراكم <b>${b.accum}</b> يوم</div>` : ""}` }); }
       else toast("سُجّلت الإجازة المعتمدة" + (s.orderNo ? " وصدر الأمر " + s.orderNo : ""));
     }
   });
@@ -458,10 +542,12 @@ function showLeave(id) {
       ${row("وقت العودة في نظام المرضى", rt ? `<b>${esc(rt.at.slice(11, 16))}</b> — سجّله ${esc(rt.by || "—")} <span class="small muted">(للمقارنة فقط؛ القرار لموظف الإجازات)</span>` : "")}${row("الراتب", esc(l.pay))}${row("الحالة المرضية", l.sickCase ? `${l.sickCase.path === "referral" ? "إحالة أثناء الدوام" : "حالة مفاجئة"} — ${l.sickCase.dest === "in" ? "داخل المركز" : "خارج المركز"} ${esc(l.sickCase.destName || "")}` : "")}
       ${row("كتاب الجهة الصحية", l.letter ? `${esc(l.letter.inst)} المرقم (${esc(l.letter.no)}) في ${fmt(l.letter.date)}` : "")}
       ${row("تاريخ الولادة/الميلاد", l.birth ? fmt(l.birth) + (l.twins ? " (توأم)" : "") : "")}${row("اللجنة الطبية/الموافقة", esc(l.committee))}${row("التقرير/المستند", esc(l.report))}
+      ${l.sup ? row("موافقة المسؤول المباشر", l.sup.status === "pending" ? `بانتظار موافقة <b>${esc(supName(l.sup))}</b> في النظام` : `${l.sup.status === "approved" ? "✔ وافق" : "✖ رفض"} <b>${esc(l.sup.by || supName(l.sup))}</b> في ${esc((l.sup.at || "").slice(0, 16))}${l.sup.note ? ` — «${esc(l.sup.note)}»` : ""}`) : ""}
       ${row("البديل", esc(l.sub))}${row("العنوان/الهاتف", esc(l.addr))}${row("السبب", esc(l.reason))}${row("السند القانوني", esc(TYPES[l.type]?.law))}
-      ${l.type === "regular" && !DEAD.includes(l.status) ? row("رصيد الاعتيادية", `قبل الإجازة: <b>${bA.regular + l.days}</b> — بعدها: <b>${bA.regular}</b> يوم <span class="small muted">(للنقل إلى الاستمارة)</span>`) : ""}
-      ${l.type === "hourly" && !DEAD.includes(l.status) ? row("رصيد الزمنية", `المتراكم: <b>${bA.hourlyAcc}</b> من ${P.hoursPerDay} ساعات · رصيد الاعتيادية: <b>${bA.regular}</b> يوم`) : ""}
-      ${l.capOk ? row("سقف الإجازات الشهري", "مُستثنى بطلب خطي بموافقة المسؤول المباشر والمدير") : ""}
+      ${l.type === "regular" && !DEAD.includes(l.status) ? row("رصيد الاعتيادية", `قبل الإجازة: <b>${+(bA.regular + l.days).toFixed(2)}</b> — بعدها: <b>${bA.regular}</b> يوم <span class="small muted">(للنقل إلى الاستمارة)</span> · المتبقي: شهري ${bA.monthly} + متراكم ${bA.accum}`) : ""}
+      ${l.lateAbs ? row("سبب الطلب", "احتساب الغياب الناتج عن التأخير إجازة اعتيادية (من الرصيد الشهري)") : ""}
+      ${l.type === "hourly" && !DEAD.includes(l.status) ? row("رصيد الزمنية", `المتراكم: <b>${bA.hourlyAcc}</b> من ${P.hoursPerDay} ساعات · الرصيد المتراكم: <b>${bA.accum}</b> · الشهري: <b>${bA.monthly}</b> يوم`) : ""}
+      ${l.capOk ? row("تجاوز الرصيد الشهري", "مُستثنى بطلب خطي (من الرصيد المتراكم)") : ""}
       ${l.type === "sick" && l.split ? row("رصيد المرضية بعد الإجازة", `تام: <b>${bA.sickFull}</b> — نصف: <b>${bA.sickHalf}</b>`) : ""}
       ${l.paper ? row("الاستمارة الوزارية", `${l.paper.formNo ? "رقم/تاريخ الاستمارة: " + esc(l.paper.formNo) + "<br>" : ""}المسؤول المباشر: ${esc(l.paper.head)} (${fmt(l.paper.headDate)})<br>المدير/المخوَّل: ${esc(l.paper.mgr)} (${fmt(l.paper.mgrDate)})`) : ""}
       ${row("الأمر الإداري", needsOrder(l) ? (l.orderNo ? esc(l.orderNo) + " في " + fmt(l.orderDate) : "يصدر عند الاعتماد") : "غير مطلوب — تُحفظ الاستمارة الموقّعة سنداً")}</table></div>
@@ -471,7 +557,7 @@ function showLeave(id) {
         <div><label>تاريخ توقيعه</label><input type="date" name="headDate" value="${today()}"></div>
         <div><label>المدير أو المخوَّل بالتوقيع</label><input name="mgr" list="dlMgrs" value="${esc(P.signMgrs[0] || "")}"><datalist id="dlMgrs">${P.signMgrs.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>
         <div><label>تاريخ توقيعه</label><input type="date" name="mgrDate" value="${today()}"></div>
-        ${v && v.overCap ? `<div class="full"><label style="display:flex;gap:8px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" name="capOk" style="width:auto" ${l.capOk ? "checked" : ""}> استُلم طلب خطي بموافقة المسؤول المباشر والمدير لتجاوز سقف الإجازات الشهري (${P.monthLeaveCap} أيام)</label></div>` : ""}</div></div>` : ""}
+        ${v && v.overCap ? `<div class="full"><label style="display:flex;gap:8px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" name="capOk" style="width:auto" ${l.capOk ? "checked" : ""}> استُلم طلب خطي لتجاوز الرصيد الشهري (${P.monthLeaveCap} أيام) والاستقطاع من الرصيد المتراكم</label></div>` : ""}</div></div>` : ""}
       ${v ? `<div style="margin-top:8px"><b class="small">إعادة التدقيق الآلي:</b>${v.warn.map(x => `<div class="lmsg warn">⚠ ${esc(x)}</div>`).join("")}${v.err.map(x => `<div class="lmsg err">✖ ${esc(x)}</div>`).join("")}${!v.err.length && !v.warn.length ? `<div class="lmsg ok">✔ مستوفٍ</div>` : ""}</div>` : ""}
       <div class="lhist">${(l.history || []).map(h => `<div>• ${esc(h.act)} — ${esc(h.by)} (${esc(h.role)}) — ${h.dateOnly ? fmt(h.at) : new Date(h.at).toLocaleString("ar-IQ")}${h.note ? ` — «${esc(h.note)}»` : ""}</div>`).join("")}</div>
       ${reg || canCancel || (clerk && (SICK_OPEN.includes(l.status) || l.status === "open_hourly")) || (S.me.empId === l.empId && l.status === "pending_paper") ? `<div style="margin-top:10px"><label class="small"><b>ملاحظة / هامش</b> (إلزامية عند الرفض)</label><textarea name="note"></textarea></div>
@@ -496,7 +582,7 @@ function showLeave(id) {
         if (a === "paper") {
           if (!g("head").value.trim() || !g("mgr").value.trim() || !g("headDate").value || !g("mgrDate").value) throw new Error("أدخل أسماء الموقّعين وتواريخ التوقيع");
           const vv = validate({ ...l }); if (vv.err.length) throw new Error("الطلب يخالف الضوابط");
-          if (vv.overCap && !g("capOk")?.checked) throw new Error("الإجازة تتجاوز سقف الإجازات الشهري — لا تُعتمد إلا بطلب خطي بموافقة المسؤول المباشر والمدير");
+          if (vv.overCap && !g("capOk")?.checked) throw new Error("الإجازة تتجاوز الرصيد الشهري — لا تُعتمد إلا بطلب خطي وتوفر رصيد متراكم");
           if (vv.overCap) x.capOk = true;
           x.paper = { formNo: g("formNo").value.trim(), head: g("head").value.trim(), headDate: g("headDate").value, mgr: g("mgr").value.trim(), mgrDate: g("mgrDate").value, at: new Date().toISOString(), by: S.me.name };
           Object.assign(x, { days: vv.days, pay: vv.pay, split: vv.split, status: "approved" });
@@ -550,7 +636,7 @@ function lvPaper(b) {
   const p = S.d.leaves.filter(l => l.status === "pending_paper").sort((a, c) => a.from.localeCompare(c.from));
   b.innerHTML = `<div class="toolbar"><input type="search" id="refQ" placeholder="رقم الطلب المكتوب على الاستمارة (مثال ${today().slice(0, 4)}-0001)" style="flex:1"><button class="btn sec" id="refGo">فتح</button><button class="btn" id="nl">+ تسجيل إجازة / حالة مرضية</button><button class="btn sec" id="nh">🚪 خروج زمني مفتوح</button></div>
   ${(() => { const o = S.d.leaves.filter(l => l.status === "open_hourly"); return o.length ? `<div class="card" style="border-color:var(--acc)"><h3>خروج زمني مفتوح بانتظار الإقفال (${o.length})</h3><div class="tbl-wrap">${table(["الموظف", "التاريخ", "ساعة الخروج", "عودته في نظام المرضى", ""], o.map(l => { const rt = (S.d.syncret || []).find(x => x.leaveId === l.id); return `<tr><td>${person(emp(l.empId), l.ref)}</td><td>${fmt(l.from)}</td><td><b>${esc(l.time || "")}</b></td><td>${rt ? esc(rt.at.slice(11, 16)) : "<span class=muted>لم يعد بعد</span>"}</td><td><button class="btn sm ok" data-lv="${l.id}">فتح / إقفال</button></td></tr>`; }), "")}</div></div>` : ""; })()}
-  <p class="hint">طلبات قُدّمت في النظام وتنتظر تسليم استمارة الوزارة الأصلية موقّعة من المسؤول المباشر والمدير. افتح الطلب وسجّل الموقّعين فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم.</p>
+  <p class="hint">طلبات قُدّمت في النظام وتنتظر تسليم استمارة الوزارة الأصلية موقّعة من المسؤول المباشر والمدير. لا يُعتمد طلب قبل موافقة المسؤول المباشر في النظام (إن كان له حساب). افتح الطلب وسجّل الموقّعين فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم.</p>
   <div class="card" style="padding:0">${leaveTable(p)}</div>`;
   const go = () => { const l = S.d.leaves.find(x => x.ref === $("#refQ").value.trim()); l ? showLeave(l.id) : toast("رقم غير موجود", true); };
   $("#refGo").onclick = go; $("#refQ").onkeydown = e => e.key === "Enter" && go(); $("#nl").onclick = () => editLeave(); $("#nh").onclick = () => openHourly(); bindLeaveRows(b);
@@ -591,12 +677,12 @@ function lvCal(b) {
 }
 function lvBal(b) {
   const P = LV(); const rows = activeEmps().map(e => ({ e, b: balances(e) })).sort((a, c) => a.b.regular - c.b.regular);
-  b.innerHTML = `<p class="hint">الاعتيادية: الرصيد الافتتاحي في «تاريخ احتساب الرصيد» + يوم عن كل ${10 / P.regularPer10Days} أيام خدمة بعده (حد أعلى ${P.regularMax}) − المستهلك (والزمنية تتراكم وكل ${P.hoursPerDay} ساعات = يوم). المرضية: ${P.sickFullPerYear} تام و${P.sickHalfPerYear} نصف عن كل سنة. تُدخل الأرصدة الافتتاحية المدقّقة من سجل الخدمة في ملف كل موظف.</p>
+  b.innerHTML = `<p class="hint">الاعتيادية: ${P.monthLeaveCap} أيام رصيد شهري تُضاف أول كل شهر، وما يتبقى منها آخر الشهر يُرحَّل إلى الرصيد المتراكم (الرصيد الافتتاحي في «تاريخ احتساب الرصيد» هو أول المتراكم، والحد الأعلى ${P.regularMax}). الزمنية تتجمع وكل ${P.hoursPerDay} ساعات = يوم من المتراكم (أو من الشهري إن لم يتوفر متراكم). المرضية: ${P.sickFullPerYear} تام و${P.sickHalfPerYear} نصف عن كل سنة. تُدخل الأرصدة الافتتاحية المدقّقة من سجل الخدمة في ملف كل موظف.</p>
   <div class="toolbar"><span class="grow"></span><button class="btn sec" id="bx">تصدير Excel</button></div>
-  <div class="card" style="padding:0">${table(["الموظف", "الاعتيادية", "المرضية تام", "المرضية نصف", "الطارئة المتبقية", "تاريخ الاحتساب"], rows.map(({ e, b }) => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(num(b.regular) + " يوم", b.regular < 5 ? "bad" : b.regular >= P.regularMax - 10 ? "acc" : "ok")}</td><td>${num(b.sickFull)}</td><td>${num(b.sickHalf)}</td><td>${b.emergencyLeft}</td><td>${fmt(balStart(e))}</td></tr>`))}</div>`;
-  $("#bx").onclick = () => csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الوحدة", "الاعتيادية", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], rows.map(({ e, b }) => [e.empNo, e.name, deptName(e.deptId), b.regular, b.sickFull, b.sickHalf, b.emergencyLeft]));
+  <div class="card" style="padding:0">${table(["الموظف", "الاعتيادية (المجموع)", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية", "تاريخ الاحتساب"], rows.map(({ e, b }) => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(num(b.regular) + " يوم", b.regular < 5 ? "bad" : b.regular >= P.regularMax - 10 ? "acc" : "ok")}</td><td>${num(b.monthly)}</td><td>${num(b.accum)}</td><td>${num(b.sickFull)}</td><td>${num(b.sickHalf)}</td><td>${b.emergencyLeft}</td><td>${fmt(balStart(e))}</td></tr>`))}</div>`;
+  $("#bx").onclick = () => csv("أرصدة الإجازات", ["الرقم الوظيفي", "الاسم", "الوحدة", "الاعتيادية", "الشهري المتبقي", "المتراكم", "المرضية تام", "المرضية نصف", "الطارئة المتبقية"], rows.map(({ e, b }) => [e.empNo, e.name, deptName(e.deptId), b.regular, b.monthly, b.accum, b.sickFull, b.sickHalf, b.emergencyLeft]));
 }
-const LV_FIELDS = [["regularMax", "الحد الأعلى لتراكم الاعتيادية (يوم)"], ["regularPerInstance", "أقصى اعتيادية براتب تام دفعة واحدة"], ["regularPer10Days", "أيام الاعتيادية عن كل 10 أيام خدمة"], ["hoursPerDay", "ساعات الدوام = يوم اعتيادية"], ["hourlyDayMax", "الحد الأعلى للزمنية في اليوم (ساعة)"], ["hourlyMonthCap", "سقف الزمنية في الشهر (ساعة) — يشمل التأخر"], ["monthLeaveCap", "سقف مجموع الاعتيادية والزمنية شهرياً (يوم)"], ["minNoticeDays", "تُقدَّم الاعتيادية قبل (يوم)"], ["emergencyPerYear", "سقف الطارئة السنوي (يوم)"],
+const LV_FIELDS = [["regularMax", "الحد الأعلى لتراكم الاعتيادية (يوم)"], ["regularPerInstance", "أقصى اعتيادية براتب تام دفعة واحدة"], ["hoursPerDay", "ساعات الدوام = يوم اعتيادية"], ["hourlyDayMax", "الحد الأعلى للزمنية في اليوم (ساعة)"], ["hourlyMonthCap", "سقف الزمنية في الشهر (ساعة) — يشمل التأخر"], ["monthLeaveCap", "الرصيد الشهري — يُضاف أول كل شهر (يوم)"], ["minNoticeDays", "تُقدَّم الاعتيادية قبل (يوم)"], ["emergencyPerYear", "سقف الطارئة السنوي (يوم)"],
   ["sickFullPerYear", "مرضية تام عن كل سنة"], ["sickHalfPerYear", "مرضية نصف عن كل سنة"], ["sickCaseFull", "مرضية تام في الحالة الواحدة"], ["sickCaseHalf", "مرضية نصف في الحالة الواحدة"], ["sick5yFull", "سقف المرضية تام خلال 5 سنوات"], ["sick5yHalf", "سقف المرضية نصف خلال 5 سنوات"], ["sickLetterAfterDays", "المرضية التي تزيد على (يوم) تُمنح بكتاب رسمي"], ["sickFormOverdueDays", "تنبيه إذا لم تُعد الاستمارة المرضية بعد (يوم)"], ["longSickMax", "الحد الأعلى للمرضية الطويلة (يوم)"], ["unpaidSickMax", "المرضية بدون راتب (يوم)"],
   ["maternityDays", "إجازة الأمومة (يوم)"], ["maternityBefore", "الحد الأعلى قبل الولادة (يوم)"], ["childcareFull", "رعاية الطفل براتب تام (يوم)"], ["childcareHalf", "رعاية الطفل بنصف راتب (يوم)"], ["childcareTwinsFull", "رعاية التوأم براتب تام (يوم)"], ["childcareMaxTimes", "مرات رعاية الطفل خلال الخدمة"], ["iddahDays", "إجازة العدة (يوم)"], ["hajjDays", "إجازة الحج (يوم)"], ["studyMinYears", "خدمة دنيا للإجازة الدراسية (سنة)"], ["unitCoveragePct", "نسبة المجازين القصوى في الوحدة %"], ["orderMinRegularDays", "يصدر أمر إداري للاعتيادية التي تزيد على (يوم)"]];
 function lvRules(b, admin) {
@@ -625,11 +711,11 @@ function lvRules(b, admin) {
 function lvGuide(b) {
   const P = LV();
   b.innerHTML = `<div class="card lguide"><h3>دليل ضوابط الإجازات المطبّقة في النظام</h3>
-  <p><b>1. الإجازة الاعتيادية (م 43):</b> يوم واحد براتب تام عن كل 10 أيام خدمة (36 يوماً سنوياً). تتراكم حتى ${P.regularMax} يوماً، ولا يُمنح أكثر من ${P.regularPerInstance} يوماً دفعة واحدة، ويُقدَّم الطلب قبل ${P.minNoticeDays} يوم على الأقل. ${P.holidayMode === "edges" ? "العطل لا تُحتسب إذا صادفت بداية الإجازة أو نهايتها، وتُحتسب إذا وقعت داخلها." : P.holidayMode === "none" ? "لا تُحتسب العطل." : "تُحتسب بالأيام التقويمية."}</p>
+  <p><b>1. الإجازة الاعتيادية:</b> رصيد شهري ${P.monthLeaveCap} أيام يُضاف في بداية كل شهر، ولا يجوز التمتع بأكثر منه خلال الشهر إلا بطلب خطي وبشرط توفر رصيد متراكم. ما يتبقى من الرصيد الشهري في نهاية الشهر يُضاف إلى الرصيد المتراكم حتى ${P.regularMax} يوماً، ولا يُمنح أكثر من ${P.regularPerInstance} يوماً دفعة واحدة، ويُقدَّم الطلب قبل ${P.minNoticeDays} يوم على الأقل. ${P.holidayMode === "edges" ? "العطل لا تُحتسب إذا صادفت بداية الإجازة أو نهايتها، وتُحتسب إذا وقعت داخلها." : P.holidayMode === "none" ? "لا تُحتسب العطل." : "تُحتسب بالأيام التقويمية."}</p>
   <p><b>عدد التأخيرات:</b> ${cfg().lateMaxPerMonth ?? 4} تأخيرات في الشهر كحد أعلى، والتأخير الذي يليها يُعدّ غياباً.</p>
-  <p><b>الحضور المتأخر:</b> من يحضر من الساعة ${cfg().autoHourlyFrom || "08:36"} حتى ${cfg().inqInAfter || "09:00"} يُحسب عليه التأخير ويُعدّ ساعة زمنية تُضاف تلقائياً إلى رصيد الزمنية وتُحسب من سقفها الشهري. ومن يحضر بعد ${cfg().inqInAfter || "09:00"} يُوجَّه له استفسار والقرار: بلا إجراء، أو ساعة زمنية، أو غياب.</p>
-  <p><b>2. الإجازة الزمنية:</b> بحد أعلى ${P.hourlyDayMax} ساعة في اليوم و${P.hourlyMonthCap} ساعات في الشهر (تُحسب منها ساعات التأخر)، وتُضاف إليها ساعات التأخر، وتتراكم في رصيد الزمنية: كل ${P.hoursPerDay} ساعات يُخصم يوم من رصيد الاعتيادية. لا تُسقط التأخير، ولا تُعفي من بصمة الانصراف الإلزامية.</p>
-  <p><b>سقف الإجازات الشهري:</b> لا يتجاوز مجموع الاعتيادية والزمنية (ومنها ساعات التأخر) ${P.monthLeaveCap} أيام في الشهر، ولا يُمنح الموظف أكثر من ذلك إلا بطلب خطي وموافقة المسؤول المباشر والمدير.</p>
+  <p><b>الحضور المتأخر:</b> من يحضر من الساعة ${cfg().autoHourlyFrom || "08:36"} حتى ${cfg().inqInAfter || "09:00"} يُحسب عليه التأخير ويُعدّ ساعة زمنية تُضاف تلقائياً إلى رصيد الزمنية وتُحسب من سقفها الشهري. ويجوز للموظف أن يطلب احتساب يوم الغياب الناتج عن التأخير إجازة اعتيادية تُستقطع من الرصيد الشهري لا المتراكم، فإن لم يتوفر رصيد شهري بقي اليوم غياباً. ومن يحضر بعد ${cfg().inqInAfter || "09:00"} يُوجَّه له استفسار والقرار: بلا إجراء، أو ساعة زمنية، أو غياب.</p>
+  <p><b>2. الإجازة الزمنية:</b> بحد أعلى ${P.hourlyDayMax} ساعة في اليوم و${P.hourlyMonthCap} ساعات في الشهر (تُحسب منها ساعات التأخر)، وتُضاف إليها ساعات التأخر، وتتراكم في رصيد الزمنية: كل ${P.hoursPerDay} ساعات يُخصم يوم من الرصيد المتراكم، فإن لم يتوفر متراكم فمن الرصيد الشهري. لا تُسقط التأخير، ولا تُعفي من بصمة الانصراف الإلزامية.</p>
+  <p><b>ترتيب الاستقطاع:</b> الإجازة الاعتيادية من الرصيد الشهري أولاً ثم المتراكم (بطلب خطي)؛ الزمنية من المتراكم أولاً ثم الشهري؛ غياب التأخير من الشهري فقط.</p>
   <p><b>3. الإجازة المرضية (م 46):</b> ${P.sickFullPerYear} يوماً تام و${P.sickHalfPerYear} نصف عن كل سنة خدمة. في الحالة الواحدة حتى ${P.sickCaseFull} تام ثم ${P.sickCaseHalf} نصف، وخلال خمس سنوات حتى ${P.sick5yFull} تام و${P.sick5yHalf} نصف. يسجّلها موظف الإجازات بأحد مسارين: (أ) إحالة أثناء الدوام بسحب الاستمارة المرضية، ثم تُسجَّل النتيجة: على الاستمارة، أو بكتاب رسمي (عادةً لما يزيد على ${P.sickLetterAfterDays} أيام)، أو لم تُمنح إجازة. وإذا لم تُعد الاستمارة خلال ${P.sickFormOverdueDays} يوم يظهر تنبيه. (ب) حالة مفاجئة (عملية أو تدهور صحي) تُسجَّل بانتظار التقرير وتُعتمد بأثر رجعي. خلال الحالة المفتوحة لا يُعدّ الموظف غائباً. عند نفاد الرصيد تُحتسب من الاعتيادية ثم بدون راتب حتى ${P.unpaidSickMax} يوماً.</p>
   <p><b>4. المرضية الطويلة:</b> للأمراض المزمنة أو الخطيرة حتى ${P.longSickMax} يوماً براتب تام بقرار لجنة طبية.</p>
   <p><b>5. الأمومة:</b> ${P.maternityDays} يوماً براتب تام، يجوز أن يبدأ منها ${P.maternityBefore} يوماً قبل الولادة.</p>
@@ -649,10 +735,10 @@ function lvGuide(b) {
 function leaveCards(e) {
   const P = LV(), b = balances(e), m = today().slice(0, 7);
   const u = monthUsage(e, m), lateM = autoLateHours(e.id, m + "-01", m + "-31");
-  return kpi("رصيد الاعتيادية", num(b.regular), `يوم · الحد الأعلى ${P.regularMax}`, "var(--ok)") +
-    kpi("رصيد الزمنية المتراكم", `${num(b.hourlyAcc)}/${P.hoursPerDay}`, `ساعة · عند اكتمالها يُخصم يوم${b.lateHours ? ` · منها ${b.lateHours} ساعة تأخر` : ""}`, "var(--pri)") +
+  return kpi("الرصيد الشهري المتبقي", `${num(b.monthly)}/${num(b.monthCredit)}`, `يوم · ${MONTHS[+m.slice(5) - 1]} · المتبقي آخر الشهر يُرحَّل إلى المتراكم`, b.monthly <= 0 ? "var(--bad)" : "var(--ok)") +
+    kpi("الرصيد المتراكم", num(b.accum), `يوم · الحد الأعلى ${P.regularMax} · يُستخدم بطلب خطي`, "var(--ok)") +
+    kpi("رصيد الزمنية المتراكم", `${num(b.hourlyAcc)}/${P.hoursPerDay}`, `ساعة · عند اكتمالها يُخصم يوم من المتراكم${b.lateHours ? ` · منها ${b.lateHours} ساعة تأخر` : ""}`, "var(--pri)") +
     kpi("الزمنية هذا الشهر", `${num(u.hrs)}/${P.hourlyMonthCap}`, `ساعة${lateM ? ` · منها ${lateM} تأخر` : ""}`, u.hrs > P.hourlyMonthCap ? "var(--bad)" : "var(--pri)") +
-    kpi("إجازات هذا الشهر", `${num(u.total)}/${P.monthLeaveCap}`, `يوم (اعتيادية ${u.reg} + زمنية ${u.hrs} ساعة${lateM ? `، منها ${lateM} تأخر` : ""})`, u.total > P.monthLeaveCap ? "var(--bad)" : "var(--warn)") +
     kpi("المرضية براتب تام", num(b.sickFull), "يوم", "var(--info)") + kpi("المرضية بنصف راتب", num(b.sickHalf), "يوم", "var(--info)") +
     kpi(`الطارئة المتبقية (${today().slice(0, 4)})`, b.emergencyLeft, `من ${P.emergencyPerYear} أيام`, "var(--warn)") +
     (isF(e) ? kpi("رعاية الطفل المستخدمة", `${b.childcareUsed}/${P.childcareMaxTimes}`, "مرة خلال الخدمة", "var(--acc)") : "");
@@ -661,16 +747,32 @@ function pgMyLeaves(v) {
   const e = emp(S.me.empId); if (!e) { v.innerHTML = `<div class="empty">حسابك غير مرتبط بملف موظف.</div>`; return; }
   const cur = S.d.leaves.find(l => l.empId === e.id && l.status === "approved" && l.from <= today() && l.to >= today());
   v.innerHTML = `${cur ? `<div class="lmsg ok">أنت في إجازة ${esc(tn(cur))} حتى ${fmt(cur.to)}</div>` : ""}<div class="kpis">${leaveCards(e)}</div>
-  <div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
+  ${lateAbsCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
   <p class="hint">الإجازة المرضية والطارئة يسجّلها موظف الإجازات في شعبة الموارد البشرية.</p>`;
   $("#nl").onclick = () => editLeave(); bindLeaveRows(v);
+  $$("[data-lateabs]", v).forEach(btn => btn.onclick = () => requestLateAbs(e, btn.dataset.lateabs));
+}
+function lateAbsCard(e) {
+  const D = lateAbsDays(e); if (!D.length) return "";
+  return `<div class="card"><h3>أيام غياب بسبب تجاوز عدد التأخيرات</h3><p class="hint">يمكنك طلب احتساب أي منها إجازة اعتيادية تُستقطع من الرصيد الشهري (لا من المتراكم). إن لم يتوفر رصيد شهري يبقى اليوم غياباً.</p>
+    ${D.map(d => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)"><span>${longDate(d)}</span><button class="btn sm" data-lateabs="${d}">طلب احتسابه إجازة اعتيادية</button></div>`).join("")}</div>`;
+}
+function requestLateAbs(e, d) {
+  const r = { empId: e.id, type: "regular", from: d, to: d, lateAbs: true, reason: "احتساب الغياب الناتج عن التأخير إجازة اعتيادية", byHR: false }, v = validate(r);
+  modal({ title: "احتساب غياب التأخير إجازة اعتيادية", size: "sm", ok: "تقديم الطلب",
+    body: `<p>${longDate(d)}</p>${msgs(v)}`,
+    onMount: el => { $("[data-ok]", el.closest(".modal-bg")).disabled = v.err.length > 0; },
+    onOk: async () => { if (v.err.length) throw new Error("الطلب غير مستوفٍ للضوابط");
+      const l = { ...r, days: v.days, pay: v.pay, split: v.split, status: "pending_paper", history: [] }; hist(l, "تقديم طلب احتساب غياب التأخير إجازة اعتيادية");
+      const s = await saveLeave(l); render();
+      toast(`قُدّم الطلب برقم ${s.ref || ""}${s.sup ? " — ينتظر موافقة مسؤولك المباشر" : ""}`); } });
 }
 function pgUnitLeaves(v) {
   const me = emp(S.me.empId), dept = me?.deptId;
-  const L = S.d.leaves.filter(l => emp(l.empId)?.deptId === dept && l.empId !== S.me.empId && !DEAD.includes(l.status)).sort((a, c) => c.from.localeCompare(a.from));
+  const L = S.d.leaves.filter(l => (emp(l.empId)?.deptId === dept || l.sup?.empId === S.me.empId) && l.empId !== S.me.empId && !DEAD.includes(l.status)).sort((a, c) => c.from.localeCompare(a.from));
   const tOn = activeEmps().filter(e => e.deptId === dept && leaveOn(e.id, today()));
   v.innerHTML = `<div class="kpis">${kpi("موظفو الوحدة", activeEmps().filter(e => e.deptId === dept).length)}${kpi("المجازون اليوم", tOn.length, "", "var(--info)")}${kpi("بانتظار الأصل الموقّع", L.filter(l => l.status === "pending_paper").length, "", "var(--warn)")}</div>
-  <p class="hint">التأييد يتم بالتوقيع على الاستمارة الوزارية الورقية؛ هذه الصفحة للاطلاع على إجازات ${esc(deptName(dept))} ومتابعة التغطية.</p><div class="card" style="padding:0">${leaveTable(L)}</div>`;
+  ${supCard()}<p class="hint">توافق على طلبات من أنت مسؤولهم المباشر من بطاقة «بانتظار موافقتك»، ثم يوقّعون الاستمارة الوزارية كالمعتاد. هذه الصفحة أيضاً لمتابعة إجازات ${esc(deptName(dept))} والتغطية.</p><div class="card" style="padding:0">${leaveTable(L)}</div>`;
   bindLeaveRows(v);
 }
 // بطاقة الإجازات في ملف الموظف

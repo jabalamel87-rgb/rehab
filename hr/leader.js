@@ -77,7 +77,7 @@ async function memberOf(auid) {
   return m;
 }
 
-const SELF_OK = p => p.startsWith("/api/c/") || p.startsWith("/api/bulk/") || ["/api/_pwdone", "/api/_logout"].includes(p);
+const SELF_OK = p => p.startsWith("/api/c/") || p.startsWith("/api/bulk/") || ["/api/_pwdone", "/api/_logout", "/api/leave/sup"].includes(p);
 async function handle(ref) {
   // حجز الطلب أولًا (حتى لا يعالجه جهازان، ولا يسحبه الموظف أثناء التنفيذ)
   let x = null;

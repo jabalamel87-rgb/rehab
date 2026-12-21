@@ -43,6 +43,11 @@ export async function start(m, fresh, busy) {
   busy("جارٍ تحميل بياناتك…");
   const ref = F.doc(db, C("pub"), m.uid);
   send("POST", "/api/_hello", { fresh: !!fresh }, true).catch(() => { });
+  // تجديد الحضور حتى يبقى الجهاز المناوب ينشر بيانات هذا الموظف (فتصله الإشعارات والتطبيق مفتوح أو في الخلفية)
+  let lastHello = Date.now();
+  const hello = () => { lastHello = Date.now(); send("POST", "/api/_hello", {}, true).catch(() => { }); };
+  setInterval(hello, 20 * 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastHello > 5 * 60000) hello(); });
   await new Promise((res, rej) => {
     let first = true;
     const tm = setTimeout(() => { if (first) { first = false; rej(err("بياناتك غير جاهزة بعد، لأن جهاز الموارد البشرية غير متصل الآن. أعد المحاولة بعد قليل.", 503)); } }, 30000);

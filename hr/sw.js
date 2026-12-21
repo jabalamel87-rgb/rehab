@@ -1,6 +1,6 @@
 /* عامل الخدمة لنظام دوامي: يحفظ ملفات التطبيق ومحرّك بايثون على الجهاز ليفتح بسرعة.
    بيانات الموظفين لا تمر من هنا (تُحفظ في قاعدة البيانات المحلية للتطبيق وتتزامن مع Firestore). */
-const V = "hr-v13";
+const V = "hr-v14";
 const CORE = ["./", "index.html", "boot.js", "hr.js", "engine.js", "leader.js", "self.js", "app.js", "leaves.js", "letters.js", "archive.js", "style.css",
   "py/server.py", "py/bridge.py", "assets/logo.png", "assets/moh-logo.png", "icon-192.png", "manifest.webmanifest",
   "../config.js", "../vendor/firebase.js", "../fonts/cairo.css",
@@ -16,4 +16,15 @@ self.addEventListener("fetch", e => {
   }
   e.respondWith(fetch(r).then(res => { if (res.ok) { const cl = res.clone(); caches.open(V).then(c => c.put(r, cl)); } return res; })
     .catch(() => caches.match(r, { ignoreSearch: true }).then(h => h || (r.mode === "navigate" ? caches.match("index.html") : Response.error()))));
+});
+
+// الضغط على إشعار الهاتف يفتح التطبيق على الصفحة المعنية
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const go = (e.notification.data || {}).go || "";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
+    const c = cs[0];
+    if (c) { c.postMessage({ go }); return c.focus(); }
+    return self.clients.openWindow(self.registration.scope + go);
+  }));
 });

@@ -47,10 +47,11 @@ const DEFAULTS = {
   retirementAge: 60, backupTime: "13:30", stagesPerGrade: 11, allowMonths: 12, contractWarnDays: 90,
   promoYears: { 10: 4, 9: 4, 8: 4, 7: 4, 6: 4, 5: 5, 4: 5, 3: 5, 2: 5, 1: 5 },
   divisions: [{ id: "dv1", name: "شعبة الأطراف والمساند الصناعية" }, { id: "dv2", name: "شعبة التأهيل الطبي" }, { id: "dv3", name: "شعبة إدارة الموارد البشرية" }],
-  categories: ["طبيب", "معالج طبيعي", "معالج وظيفي", "معالج نطق", "فني أطراف ومساند", "ممرض", "صيدلي", "إداري", "محاسب", "خدمات"],
+  categories: ["معالج طبيعي", "فني أطراف ومساند", "إداري", "طبيب", "صيدلي"],
   employmentTypes: ["ملاك دائم", "عقد", "أجر يومي", "منسَّب من دائرة أخرى"],
 };
-const cfg = () => Object.assign({}, DEFAULTS, S.d?.settings || {});
+const OLD_CATS = '["طبيب","معالج طبيعي","معالج وظيفي","معالج نطق","فني أطراف ومساند","ممرض","صيدلي","إداري","محاسب","خدمات"]';
+const cfg = () => { const c = Object.assign({}, DEFAULTS, S.d?.settings || {}); if (JSON.stringify(c.categories) === OLD_CATS) c.categories = DEFAULTS.categories; return c; };
 
 async function api(method, path, body) {
   // نسخة الإنترنت: الطلبات تُنفَّذ عبر محرّك النظام (hr.js) بدل خادم المركز
@@ -476,7 +477,7 @@ function fieldHTML(f, rec) {
   if (f[0] === "sect") return `<div class="sect">${f[1]}</div>`;
   const [k, l, type, list, req, full] = f; const val = rec[k] ?? "";
   let inp;
-  if (type === "select") inp = `<select name="${k}">${opts(list, val, "—")}</select>`;
+  if (type === "select") { const L = list || [], has = L.some(x => String(Array.isArray(x) ? x[0] : x) === String(val)); inp = `<select name="${k}">${opts(val !== "" && !has && typeof L[0] !== "object" ? [...L, val] : L, val, "—")}</select>`; }
   else if (type === "textarea") inp = `<textarea name="${k}">${esc(val)}</textarea>`;
   else inp = `<input name="${k}" type="${type}" value="${esc(val)}" ${type === "number" ? 'min="0"' : ""}>`;
   return `<div class="${full ? "full" : ""}"><label>${l}${req ? ' <span class="req">*</span>' : ""}</label>${inp}</div>`;
@@ -492,7 +493,7 @@ function editEmployee(rec = {}) {
     body: `<div class="form">${EMP_FIELDS().map(f => fieldHTML(f, { ...rec, divId: rec.divId || deptOf(rec.deptId)?.divId || "" })).join("")}</div>`,
     onMount: el => { // الوحدات تُعرض حسب الشعبة المختارة، واختيار وحدة تابعة لشعبة يضبط الشعبة
       const dv = $('[name="divId"]', el), dp = $('[name="deptId"]', el); if (!dv || !dp) return;
-      const fill = () => { const cur = dp.value, L = S.d.departments.filter(d => !dv.value || !d.divId || d.divId === dv.value);
+      const fill = () => { const cur = dp.value, L = S.d.departments.filter(d => dv.value ? d.divId === dv.value : !d.divId);
         dp.innerHTML = opts(L.map(d => [d.id, d.name]), L.some(d => d.id === cur) ? cur : "", "—"); };
       dv.onchange = fill; dp.onchange = () => { const d = deptOf(dp.value); if (d?.divId && d.divId !== dv.value) { dv.value = d.divId; fill(); } }; fill(); },
     onOk: async el => {
@@ -1336,6 +1337,8 @@ async function pgSettings(v) {
       <div><label>عدد التأخيرات المسموح بها شهرياً</label><input type="number" min="0" max="31" name="lateMaxPerMonth" value="${c.lateMaxPerMonth ?? 4}"><div class="hint">التأخير الذي يليها يُعدّ غياباً (0 = بلا حد).</div></div>
       <div><label>يُوجَّه استفسار لمن يحضر بعد الساعة</label><input type="time" name="inqInAfter" value="${c.inqInAfter || "09:00"}"></div>
       <div><label>مهلة الجواب عن استفسار البصمة (يوم عمل)</label><input type="number" min="0" max="10" name="inqReplyDays" value="${c.inqReplyDays ?? 1}"></div>
+      <div class="sect">القوائم</div><div><label>الفئات الوظيفية (كل فئة في سطر)</label><textarea name="catList" rows="6">${esc((c.categories || []).join("\n"))}</textarea><div class="hint">أضف فئة جديدة في سطر جديد. حذف فئة من القائمة لا يمسحها من ملفات الموظفين المسجّلين بها.</div></div>
+      <div><label>أنواع التعيين (كل نوع في سطر)</label><textarea name="etList" rows="6">${esc((c.employmentTypes || []).join("\n"))}</textarea></div>
       <div class="sect">العلاوات والترقيات والتقاعد</div><div class="full hint">انتقلت ضوابطها إلى «العلاوات والترقيات» ← «الضوابط»، ويعدّلها مدير الموارد البشرية وموظف العلاوات والترقيات.</div>
 
       
@@ -1344,7 +1347,10 @@ async function pgSettings(v) {
       const add = (t, m) => { const x = toMin(t) + m; return `${pad(Math.floor(x / 60))}:${pad(((x % 60) + 60) % 60)}`; };
       $("#gex").innerHTML = `الحضور حتى ${add(lf, -1)} ← بلا تأخير · من ${lf} إلى ${iq} ← تأخير + ساعة زمنية · بعد ${iq} ← استفسار · الانصراف قبل ${of} ← خروج مبكر · من ${of} إلى ${ot} ← سليم · بعد ${ot} ← لا تُحتسب البصمة`; };
     ["#g1", "#g2", "#g4"].forEach(k => $(k).addEventListener("input", gx)); $('[name="inqInAfter"]').addEventListener("input", gx); gx();
-    $("#sg").onclick = guard(async () => { const vv = formVals(b); await save("settings", { ...S.d.settings, ...vv, weekend: [5, 6] }); toast("تم حفظ الإعدادات"); render(); });
+    $("#sg").onclick = guard(async () => { const vv = formVals(b), ln = t => [...new Set(String(t || "").split(/\n/).map(x => x.trim()).filter(Boolean))];
+      vv.categories = ln(vv.catList); vv.employmentTypes = ln(vv.etList); delete vv.catList; delete vv.etList;
+      if (!vv.categories.length || !vv.employmentTypes.length) throw new Error("القائمة لا تكون فارغة");
+      await save("settings", { ...S.d.settings, ...vv, weekend: [5, 6] }); toast("تم حفظ الإعدادات"); render(); });
   } else if (tab === "dept") {
     const DV = cfg().divisions, empOpts = sel => `<option value="">— لا يوجد —</option>` + activeEmps().slice().sort((a, c) => a.name.localeCompare(c.name, "ar")).map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} — ${esc(deptName(e.deptId))}</option>`).join("");
     const hn = id => id ? esc(emp(id)?.name || "—") : `<span class="muted">—</span>`;
@@ -1375,7 +1381,7 @@ async function pgSettings(v) {
     $$("[data-dc]", b).forEach(x => x.onclick = () => confirmBox("حذف هذا اليوم من العطل؟", async () => { await del("closures", x.dataset.dc); render(); }, "حذف"));
   } else if (tab === "users") {
     const U = await api("GET", "/api/users");
-    b.innerHTML = `<div class="toolbar"><p class="hint grow" style="margin:0">لكل موظف في الشعبة حساب ولوحة خاصة حسب عمله (الإجازات، البصمة، العلاوات، الكتب...). حسابات الموظفين للخدمة الذاتية تُنشأ دفعة واحدة بزر «إنشاء حسابات للموظفين»، أو لكل موظف من ملفه (زر «حساب الدخول»).</p><button class="btn sec" id="ba">إنشاء حسابات للموظفين</button><button class="btn" id="nu">+ مستخدم للشعبة</button></div>
+    b.innerHTML = `<div class="toolbar"><p class="hint grow" style="margin:0">لكل موظف في الشعبة حساب ولوحة خاصة حسب عمله (الإجازات، البصمة، العلاوات، الكتب...). حسابات الموظفين للخدمة الذاتية تُنشأ دفعة واحدة بزر «إنشاء حسابات للموظفين»، أو لكل موظف من ملفه (زر «حساب الدخول»).</p><input type="search" id="uq" placeholder="بحث باسم المستخدم أو الاسم أو الصلاحية…" value="${esc(S.sub.uq || "")}" style="min-width:220px"><span class="small muted" id="uqc"></span><button class="btn sec" id="ba">إنشاء حسابات للموظفين</button><button class="btn" id="nu">+ مستخدم للشعبة</button></div>
     <div class="card" style="padding:0">${table(["المستخدم", "الاسم", "الصلاحية / اللوحة", "الحالة", ""], U.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}${u.empId ? `<div class="small muted">مرتبط بملف: ${esc(emp(u.empId)?.name || "موظف")}</div>` : u.role !== "employee" && u.role !== "head" ? `<div class="small" style="color:var(--warn,#b7791f)">غير مرتبط بملف موظف</div>` : ""}</td><td>${pill(roleLabel(u), u.role === "admin" ? "acc" : u.role === "hr" ? "info" : "")}</td><td>${u.active ? pill("فعّال", "ok") : pill("موقوف", "bad")}</td>
     <td class="wrap" style="min-width:300px">${u.id !== S.me.id ? `<button class="btn sm" data-pr="${u.id}">الصلاحيات</button> ` : ""}<button class="btn sm sec" data-ln="${u.id}">ملف الموظف</button> <button class="btn sm sec" data-pw="${u.id}">كلمة مرور جديدة</button> ${u.id !== S.me.id ? `<button class="btn sm sec" data-ac="${u.id}" data-v="${u.active ? 0 : 1}">${u.active ? "إيقاف" : "تفعيل"}</button> <button class="btn sm sec" data-du="${u.id}">حذف</button>` : ""}</td></tr>`))}</div>`;
     const roleSel = (r) => `<div><label>نوع الحساب</label><select name="role" id="rs">${opts([["hr", "موظف في شعبة الموارد البشرية"], ["admin", "مدير الموارد البشرية"], ["head", "مسؤول شعبة (المسؤول المباشر: يطّلع على إجازات شعبته ويوافق عليها)"], ["manager", "مدير المركز (اطلاع)"], ["employee", "موظف (خدمة ذاتية)"]], r)}</select></div>`;
@@ -1384,6 +1390,9 @@ async function pgSettings(v) {
       onOk: async el => { const v = $("[name=empId]", el).value; await api("PUT", "/api/users/" + u.id, { empId: v }); if (u.id === S.me.id) S.me.empId = v || null; toast(v ? "تم ربط الحساب بملف الموظف" : "تم إلغاء الربط"); render(); } }); });
     const togglePerms = el => { const f = () => $("#pb", el).classList.toggle("hide", $("#rs", el).value !== "hr"); $("#rs", el).onchange = f; f(); bindPerms(el); };
     $("#ba").onclick = () => bulkAccounts(U);
+    const uf = () => { const nz = x => String(x || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase(), w = nz(($("#uq").value || "").trim()).split(/\s+/).filter(Boolean), R = $$("#sb tbody > tr", b); let n = 0;
+      R.forEach(tr => { const ok = w.every(x => nz(tr.textContent).includes(x)); tr.style.display = ok ? "" : "none"; if (ok) n++; }); $("#uqc").textContent = w.length ? `${n} من ${R.length}` : `${R.length} حساب`; };
+    $("#uq").oninput = () => { S.sub.uq = $("#uq").value; uf(); }; uf();
     $("#nu").onclick = () => modal({ title: "مستخدم جديد", body: `<div class="form"><div><label>الاسم</label><input name="name"></div><div><label>اسم المستخدم</label><input name="username"></div><div><label>كلمة المرور الأولية</label><input name="password" value="${Math.floor(100000 + Math.random() * 900000)}"></div>${roleSel("hr")}${empSel("")}<div class="full form" id="pb" style="padding:0">${permsBlock([])}</div></div>`,
       onMount: togglePerms, onOk: async el => { const vv = formVals(el); vv.perms = readPerms(el); if (vv.role === "hr" && !vv.perms.length) throw new Error("حدد قسماً واحداً على الأقل"); await api("POST", "/api/users", vv); toast("تم إنشاء المستخدم"); render(); } });
     $$("[data-pr]", b).forEach(x => x.onclick = () => { const u = U.find(y => y.id === x.dataset.pr); modal({ title: "صلاحيات: " + esc(u.name || u.username), body: `<div class="form">${roleSel(u.role)}<div class="full form" id="pb" style="padding:0">${permsBlock(u.role === "hr" ? u.perms : [])}</div></div>`,

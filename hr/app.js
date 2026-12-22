@@ -523,13 +523,14 @@ function pgEmployees(v) {
     <select id="fs">${opts(["مستمر", "مجاز طويلة", "منقول", "متقاعد", "مستقيل", "متوفى"], f.st, "كل الحالات")}</select>
     <span class="grow"></span>
     <button class="btn sec" id="exp">تصدير Excel</button>
-    ${can("employees") ? `<button class="btn" id="add">+ موظف جديد</button>` : ""}</div>
+    ${can("employees") ? `<button class="btn sec" id="imp">استيراد من Excel</button><button class="btn" id="add">+ موظف جديد</button>` : ""}</div>
   <div class="card" style="padding:0">${table(["الموظف", "الرقم الوظيفي", "الوحدة", "الفئة", "نوع التعيين", "الدرجة/المرحلة", "الهاتف", "الحالة"],
     list.map(e => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e, e.jobTitle)}</td><td>${esc(e.empNo)}</td><td>${esc(deptName(e.deptId))}</td><td>${esc(e.category)}</td><td>${esc(e.employmentType)}</td><td>${e.grade ? `${e.grade} / ${e.stage || "—"}` : "—"}</td><td dir="ltr" style="text-align:right">${esc(e.phone)}</td><td>${pill(e.status || "مستمر", stC[e.status || "مستمر"])}</td></tr>`), "لا يوجد موظفون مطابقون")}</div>
   <div class="muted small">عدد النتائج: ${num(list.length)}</div>`;
   const upd = (k, el) => { f[k] = el.value; render(); if (k === "q") { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
   $("#q").oninput = e => upd("q", e.target); $("#fd").onchange = e => upd("dept", e.target); $("#fc").onchange = e => upd("cat", e.target); $("#ft").onchange = e => upd("type", e.target); $("#fs").onchange = e => upd("st", e.target);
   $("#add") && ($("#add").onclick = () => editEmployee());
+  $("#imp") && ($("#imp").onclick = () => empImport());
   $("#exp").onclick = () => csv("الموظفون", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "الهاتف", "العنوان الوظيفي", "الوحدة", "الفئة", "التحصيل", "نوع التعيين", "تاريخ التعيين", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"],
     list.map(e => [e.empNo, e.name, e.gender, e.birthDate, e.phone, e.jobTitle, deptName(e.deptId), e.category, e.qualification, e.employmentType, e.hireDate, e.grade, e.stage, e.lastAllowanceDate, e.lastPromotionDate, e.status]));
 }
@@ -1374,7 +1375,7 @@ async function pgSettings(v) {
     $$("[data-dc]", b).forEach(x => x.onclick = () => confirmBox("حذف هذا اليوم من العطل؟", async () => { await del("closures", x.dataset.dc); render(); }, "حذف"));
   } else if (tab === "users") {
     const U = await api("GET", "/api/users");
-    b.innerHTML = `<div class="toolbar"><p class="hint grow" style="margin:0">لكل موظف في الشعبة حساب ولوحة خاصة حسب عمله (الإجازات، البصمة، العلاوات، الكتب...). حسابات الموظفين للخدمة الذاتية تُنشأ من ملف الموظف (زر «حساب الدخول»).</p><button class="btn" id="nu">+ مستخدم للشعبة</button></div>
+    b.innerHTML = `<div class="toolbar"><p class="hint grow" style="margin:0">لكل موظف في الشعبة حساب ولوحة خاصة حسب عمله (الإجازات، البصمة، العلاوات، الكتب...). حسابات الموظفين للخدمة الذاتية تُنشأ دفعة واحدة بزر «إنشاء حسابات للموظفين»، أو لكل موظف من ملفه (زر «حساب الدخول»).</p><button class="btn sec" id="ba">إنشاء حسابات للموظفين</button><button class="btn" id="nu">+ مستخدم للشعبة</button></div>
     <div class="card" style="padding:0">${table(["المستخدم", "الاسم", "الصلاحية / اللوحة", "الحالة", ""], U.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}${u.empId ? `<div class="small muted">مرتبط بملف: ${esc(emp(u.empId)?.name || "موظف")}</div>` : u.role !== "employee" && u.role !== "head" ? `<div class="small" style="color:var(--warn,#b7791f)">غير مرتبط بملف موظف</div>` : ""}</td><td>${pill(roleLabel(u), u.role === "admin" ? "acc" : u.role === "hr" ? "info" : "")}</td><td>${u.active ? pill("فعّال", "ok") : pill("موقوف", "bad")}</td>
     <td class="wrap" style="min-width:300px">${u.id !== S.me.id ? `<button class="btn sm" data-pr="${u.id}">الصلاحيات</button> ` : ""}<button class="btn sm sec" data-ln="${u.id}">ملف الموظف</button> <button class="btn sm sec" data-pw="${u.id}">كلمة مرور جديدة</button> ${u.id !== S.me.id ? `<button class="btn sm sec" data-ac="${u.id}" data-v="${u.active ? 0 : 1}">${u.active ? "إيقاف" : "تفعيل"}</button> <button class="btn sm sec" data-du="${u.id}">حذف</button>` : ""}</td></tr>`))}</div>`;
     const roleSel = (r) => `<div><label>نوع الحساب</label><select name="role" id="rs">${opts([["hr", "موظف في شعبة الموارد البشرية"], ["admin", "مدير الموارد البشرية"], ["head", "مسؤول شعبة (المسؤول المباشر: يطّلع على إجازات شعبته ويوافق عليها)"], ["manager", "مدير المركز (اطلاع)"], ["employee", "موظف (خدمة ذاتية)"]], r)}</select></div>`;
@@ -1382,6 +1383,7 @@ async function pgSettings(v) {
     $$("[data-ln]", b).forEach(x => x.onclick = () => { const u = U.find(y => y.id === x.dataset.ln), guess = u.empId || S.d.employees.find(e => (e.name || "").trim() === (u.name || "").trim() && !U.some(y => y.empId === e.id))?.id || ""; modal({ title: "ملف الموظف: " + esc(u.name || u.username), size: "sm", body: `<div class="form" style="grid-template-columns:1fr">${empSel(guess)}</div>`,
       onOk: async el => { const v = $("[name=empId]", el).value; await api("PUT", "/api/users/" + u.id, { empId: v }); if (u.id === S.me.id) S.me.empId = v || null; toast(v ? "تم ربط الحساب بملف الموظف" : "تم إلغاء الربط"); render(); } }); });
     const togglePerms = el => { const f = () => $("#pb", el).classList.toggle("hide", $("#rs", el).value !== "hr"); $("#rs", el).onchange = f; f(); bindPerms(el); };
+    $("#ba").onclick = () => bulkAccounts(U);
     $("#nu").onclick = () => modal({ title: "مستخدم جديد", body: `<div class="form"><div><label>الاسم</label><input name="name"></div><div><label>اسم المستخدم</label><input name="username"></div><div><label>كلمة المرور الأولية</label><input name="password" value="${Math.floor(100000 + Math.random() * 900000)}"></div>${roleSel("hr")}${empSel("")}<div class="full form" id="pb" style="padding:0">${permsBlock([])}</div></div>`,
       onMount: togglePerms, onOk: async el => { const vv = formVals(el); vv.perms = readPerms(el); if (vv.role === "hr" && !vv.perms.length) throw new Error("حدد قسماً واحداً على الأقل"); await api("POST", "/api/users", vv); toast("تم إنشاء المستخدم"); render(); } });
     $$("[data-pr]", b).forEach(x => x.onclick = () => { const u = U.find(y => y.id === x.dataset.pr); modal({ title: "صلاحيات: " + esc(u.name || u.username), body: `<div class="form">${roleSel(u.role)}<div class="full form" id="pb" style="padding:0">${permsBlock(u.role === "hr" ? u.perms : [])}</div></div>`,

@@ -2,7 +2,7 @@
    المساعد الإداري — يجيب الموظف عن استفساراته الإدارية من ضوابط النظام نفسها
    (قيم «الضوابط» والإعدادات النافذة في المركز) ومن بياناته الفعلية (رصيده، طلباته، استحقاقاته).
    لا يعتمد على خدمة خارجية: يعمل في نسخة الإنترنت والنسخة المحلية دون اتصال.
-   كل جواب يذكر سنده القانوني كما هو مثبت في النظام، والمرجع الملزم هو شعبة الموارد البشرية.
+   كل جواب يذكر سنده القانوني كما هو مثبت في النظام، والمرجع الملزم هو القسم الإداري.
    ===================================================================== */
 "use strict";
 
@@ -39,7 +39,7 @@ const AS_KB = [
       <li>يُقدَّم الطلب قبل ${P.minNoticeDays} يوم على الأقل، وما زاد على ${P.orderMinRegularDays} أيام يصدر به أمر إداري.</li></ul>`; } },
   { id: "month", t: "ماذا أفعل إذا انتهى رصيدي الشهري؟", k: ["تجاوز", "اكثر من 3", "3 ايام", "ثلاث ايام", "طلب خطي", "خطي", "انتهي رصيد", "خلص رصيد", "ما عندي رصيد", "استنفد", "رفض النظام", "مرفوض رصيد"],
     a: () => { const P = LV(); return `<p>مجموع الإجازات الاعتيادية والزمنية في الشهر الواحد لا يتجاوز <b>${P.monthLeaveCap} أيام</b> (كل ${P.hoursPerDay} ساعات زمنية = يوم). إذا تجاوز طلبك هذا الحد يرفضه النظام مسبقاً.</p>
-      <p>عندها تقدّم <b>طلباً خطياً</b> إلى شعبة الموارد البشرية، فيُسجَّل من <b>الرصيد المتراكم</b> إن كان متوفراً.</p>
+      <p>عندها تقدّم <b>طلباً خطياً</b> إلى القسم الإداري، فيُسجَّل من <b>الرصيد المتراكم</b> إن كان متوفراً.</p>
       <p>وإن لم يتوفر لك رصيد متراكم فالبديل الإجازة <b>بدون راتب لعدم توفر الرصيد</b>: صلاحية المركز ${P.unpaidShortCenter} يوماً في المرة وما زاد بموافقة الجهة الأعلى، وبحد أعلى ${P.unpaidShortCareer} يوماً (سنتان) خلال الخدمة الوظيفية.</p>`; }, law: () => asLaw("regular") },
   { id: "hourly", t: "كيف تُحسب الإجازة الزمنية؟", k: ["زمنيه", "زمني", "ساعات", "ساعه", "خروج زمني", "اجازه ساعيه", "كم ساعه"], law: () => asLaw("hourly"),
     a: () => { const P = LV(); return `<ul><li>بحد أعلى <b>${P.hourlyDayMax} ساعة في اليوم</b> و<b>${P.hourlyMonthCap} ساعات في الشهر</b>، وتُحسب منها ساعات التأخر.</li>
@@ -60,9 +60,9 @@ const AS_KB = [
       <li>المتاح فعلاً لا يتجاوز <b>${P.sick5yFull} يوماً تام و${P.sick5yHalf} نصف خلال آخر خمس سنوات</b>.</li>
       <li>في الحالة الواحدة حتى <b>${P.sickCaseFull} يوماً تام</b> ثم ${P.sickCaseHalf} بنصف راتب.</li>
       <li>إن مرضت أثناء الدوام تسحب الاستمارة المرضية من موظف الإجازات (إحالة)، ثم تُسجَّل النتيجة بالاستمارة أو بكتاب رسمي.</li>
-      <li>إن مرضت خارج الدوام فأبلغ الموارد البشرية، ثم قدّم التقرير الطبي خلال ${P.sickFormOverdueDays} يوم من المباشرة.</li></ul>`; } },
+      <li>إن مرضت خارج الدوام فأبلغ القسم الإداري، ثم قدّم التقرير الطبي خلال ${P.sickFormOverdueDays} يوم من المباشرة.</li></ul>`; } },
   { id: "longsick", t: "ما الإجازة المرضية الطويلة؟", k: ["مزمن", "امراض مزمنه", "مرض خطير", "لجنه طبيه", "مرضيه طويله", "سرطان", "عمليه كبري"], law: () => asLaw("longsick"),
-    a: () => `<p>للأمراض المزمنة أو الخطيرة، حتى <b>${LV().longSickMax} يوماً براتب تام</b> بقرار من لجنة طبية مختصة. يقدَّم قرار اللجنة إلى شعبة الموارد البشرية ويصدر بها أمر إداري.</p>` },
+    a: () => `<p>للأمراض المزمنة أو الخطيرة، حتى <b>${LV().longSickMax} يوماً براتب تام</b> بقرار من لجنة طبية مختصة. يقدَّم قرار اللجنة إلى القسم الإداري ويصدر بها أمر إداري.</p>` },
   { id: "mat", t: "ما إجازة ما قبل الوضع وما بعد الوضع؟", k: ["حامل", "حمل", "ولاده", "وضع", "امومه", "ما قبل الوضع", "ما بعد الوضع", "نفاس", "مولود"], law: () => asLaw("prenatal"),
     a: () => { const P = LV(); return `<p>إجازتان براتب تام:</p><ul><li><b>ما قبل الوضع:</b> ${P.maternityBefore} يوماً، تُجدَّد بطلب جديد لحين حدوث الولادة وتنتهي بها.</li>
       <li><b>ما بعد الوضع:</b> ${P.maternityAfter} يوماً تبدأ من <b>اليوم التالي لتاريخ الولادة</b>.</li></ul>
@@ -71,7 +71,7 @@ const AS_KB = [
     a: () => { const P = LV(), e = asMe(), b = e ? asSafe(() => balances(e)) : null; return `<ul><li><b>${P.childcareFull} يوماً براتب تام</b> و<b>${P.childcareHalf} بنصف راتب</b>.</li>
       <li>لأم التوأم <b>${P.childcareTwinsFull} يوماً</b> براتب تام.</li><li>بحد أعلى <b>${P.childcareMaxTimes} مرات</b> خلال الخدمة${b ? ` (استخدمتِ ${b.childcareUsed} منها)` : ""}.</li></ul>`; } },
   { id: "iddah", t: "ما إجازة العدة؟", k: ["عده", "عدة", "وفاه الزوج", "توفي زوجي", "ارمله"], law: () => asLaw("iddah"),
-    a: () => `<p>تُمنح الموظفة التي يتوفى زوجها إجازة عدة مدتها <b>${LV().iddahDays} يوماً براتب تام</b>، بتقديم شهادة الوفاة إلى شعبة الموارد البشرية.</p>` },
+    a: () => `<p>تُمنح الموظفة التي يتوفى زوجها إجازة عدة مدتها <b>${LV().iddahDays} يوماً براتب تام</b>، بتقديم شهادة الوفاة إلى القسم الإداري.</p>` },
   { id: "emerg", t: "ما الإجازة الطارئة؟", k: ["طارئه", "اضطراريه", "ظرف طاري", "طاري", "وفاه", "حاله طارئه"], law: () => asLaw("emergency"),
     a: () => { const P = LV(), e = asMe(), b = e ? asSafe(() => balances(e)) : null; return `<p>بحدود <b>${P.emergencyPerYear} أيام في السنة</b>${b ? `، والمتبقي لك هذه السنة <b>${num(b.emergencyLeft)}</b>` : ""}.</p>
       <p>لا تُقدَّم من حسابك، بل يسجّلها موظف الإجازات (ويجوز بأثر رجعي) بعد إبلاغه بالظرف.</p>`; } },
@@ -93,9 +93,9 @@ const AS_KB = [
     a: () => `<ol><li>من صفحة <b>«إجازاتي»</b> اضغط «طلب إجازة» واختر النوع والتاريخ. يتحقق النظام فوراً من رصيدك والسقوف ويرفض ما يتجاوزها.</li>
       <li>يصل الطلب إلى <b>مسؤول شعبتك</b> للموافقة الإلكترونية (أو مدير المركز إن تعذّر ذلك).</li>
       <li>تملأ <b>الاستمارة الوزارية</b> الورقية ويوقّعها المسؤول المباشر ثم المدير أو المخوَّل.</li>
-      <li>تسلّم الأصل الموقّع إلى شعبة الموارد البشرية، فيسجّله موظف الإجازات وتُعتمد الإجازة ويُخصم الرصيد، ويصلك إشعار بذلك.</li></ol>` },
+      <li>تسلّم الأصل الموقّع إلى القسم الإداري، فيسجّله موظف الإجازات وتُعتمد الإجازة ويُخصم الرصيد، ويصلك إشعار بذلك.</li></ol>` },
   { id: "sup", t: "من يوافق على إجازتي؟", k: ["موافقه", "من يوافق", "مسؤول الشعبه", "مسؤولي", "المسؤول المباشر", "مدير المركز", "توقيع"],
-    a: () => `<p>المسؤول المباشر هو <b>مسؤول الشعبة</b> التي تنتمي إليها، فإن لم يكن للشعبة مسؤول أو تعذّرت موافقته فيوافق <b>مدير المركز</b>. ومسؤول الوحدة لا علاقة له بالموافقة.</p><p>بعد موافقته الإلكترونية تُستكمل الاستمارة الورقية وتُسلَّم إلى الموارد البشرية للاعتماد.</p>` },
+    a: () => `<p>المسؤول المباشر هو <b>مسؤول الشعبة</b> التي تنتمي إليها، فإن لم يكن للشعبة مسؤول أو تعذّرت موافقته فيوافق <b>مدير المركز</b>. ومسؤول الوحدة لا علاقة له بالموافقة.</p><p>بعد موافقته الإلكترونية تُستكمل الاستمارة الورقية وتُسلَّم إلى القسم الإداري للاعتماد.</p>` },
   { id: "status", t: "ما حالة طلبات إجازتي؟", k: ["حاله طلبي", "طلبي", "طلباتي", "وين وصل", "معلق", "انتظار", "مرفوض", "اعتمدت", "هل وافق"], my: true,
     a: () => { const e = asMe(); if (!e) return asNoEmp(); const L = S.d.leaves.filter(l => l.empId === e.id).sort((a, b) => (b.from || "").localeCompare(a.from || "")).slice(0, 6);
       if (!L.length) return "<p>لا توجد لك طلبات إجازة مسجّلة.</p>";
@@ -107,9 +107,26 @@ const AS_KB = [
       if (!L.length) return "<p>لا توجد لك إجازة معتمدة جارية أو قادمة.</p>";
       return `<ul>${L.slice(0, 3).map(l => `<li><b>${esc(TYPES[l.type]?.n || l.type)}</b>: ${l.from <= t ? "جارية" : "تبدأ " + fmt(l.from)}، آخر يوم فيها <b>${fmt(l.to)}</b>، والمباشرة يوم <b>${fmt(addDays(l.to, 1))}</b> (أو أول يوم دوام بعده).</li>`).join("")}</ul><p class="small muted">يصلك تذكير قبل يوم من انتهاء إجازتك.</p>`; } },
   { id: "cancel", t: "كيف أسحب طلب إجازة؟", k: ["سحب", "اسحب", "الغاء", "الغي", "تراجع", "ما اريد الاجازه"],
-    a: () => `<p>من صفحة «إجازاتي» افتح الطلب واضغط «سحب الطلب» ما دام <b>لم يُعتمد بعد</b>. أما الإجازة المعتمدة فإلغاؤها أو قطعها يكون بطلب إلى شعبة الموارد البشرية.</p>` },
+    a: () => `<p>من صفحة «إجازاتي» افتح الطلب واضغط «سحب الطلب» ما دام <b>لم يُعتمد بعد</b>. أما الإجازة المعتمدة فإلغاؤها أو قطعها يكون بطلب إلى القسم الإداري.</p>` },
   { id: "order", t: "متى يصدر أمر إداري بالإجازة؟", k: ["امر اداري", "امر", "الامر الاداري", "كتاب رسمي"],
     a: () => `<p>يصدر الأمر الإداري للإجازة الاعتيادية التي تزيد على <b>${LV().orderMinRegularDays} أيام</b>، وللمرضية الممنوحة بكتاب رسمي، وللإجازات الخاصة (الأمومة، رعاية الطفل، العدة، الدراسية، الحج، المرضية الطويلة، بدون راتب). وما دون ذلك تكفي فيه الاستمارة الموقّعة.</p>` },
+  { id: "holidays", t: "هل تُحسب العطل ضمن مدة الإجازة؟", k: ["عطل", "العطله", "تحسب العطل", "الجمعه والسبت", "عطله رسميه", "يوم العطله"],
+    a: () => { const m = LV().holidayMode; return `<ul><li><b>الاعتيادية:</b> ${m === "all" ? "تُحسب كل الأيام ومنها العطل." : m === "none" ? "تُحسب أيام الدوام فقط ولا تُحتسب أي عطلة." : "العطلة التي تصادف بداية الإجازة أو نهايتها لا تُحتسب، أما العطلة الواقعة داخل الإجازة فتُحتسب منها."}</li>
+      <li><b>المرضية والأمومة ورعاية الطفل والعدة والحج والدراسية وبدون راتب:</b> تُحسب بالأيام التقويمية (ومنها العطل).</li></ul>`; } },
+  { id: "notice", t: "قبل كم يوم أقدّم طلب الإجازة؟", k: ["قبل كم يوم", "متي اقدم", "موعد التقديم", "مسبقا", "اثر رجعي"],
+    a: () => `<p>يُقدَّم طلب الإجازة الاعتيادية قبل <b>${LV().minNoticeDays} يوم</b> على الأقل من بدايتها. أما الطارئة فيسجّلها موظف الإجازات ويجوز بأثر رجعي، والمرضية تُسجَّل بالإحالة أو التقرير الطبي.</p>` },
+  { id: "carry", t: "هل يُرحَّل الرصيد الشهري غير المستخدم؟", k: ["يرحل", "ترحيل", "ما استخدمته", "يضيع الرصيد", "يتراكم", "غير المستخدم", "اخر الشهر"],
+    a: () => { const P = LV(); return `<p>نعم، ما يتبقى من رصيدك الشهري (${P.monthLeaveCap} أيام) في نهاية الشهر <b>يُضاف إلى رصيدك المتراكم</b> تلقائياً، حتى يبلغ المتراكم <b>${P.regularMax} يوماً</b> كحد أعلى.</p>`; } },
+  { id: "hoursday", t: "كم ساعة زمنية تساوي يوم إجازة؟", k: ["كم ساعه تساوي", "ساعات تساوي يوم", "7 ساعات", "سبع ساعات", "تتحول الساعات"],
+    a: () => `<p>كل <b>${LV().hoursPerDay} ساعات</b> زمنية تساوي <b>يوماً واحداً</b> من الإجازة الاعتيادية، وتُستقطع من الرصيد الشهري أولاً.</p>` },
+  { id: "lateabs", t: "كيف أطلب احتساب غياب التأخير إجازة؟", k: ["احتساب الغياب", "غياب التاخير", "احسب الغياب اجازه", "تحويل الغياب", "اسقاط الغياب"],
+    a: () => `<p>إذا تحوّل يوم إلى غياب بسبب تجاوز عدد التأخيرات المسموح، تظهر لك في صفحة <b>«إجازاتي»</b> بطاقة تتيح طلب احتسابه <b>إجازة اعتيادية</b>. تُستقطع من <b>الرصيد الشهري فقط</b>، فإن لم يتوفر لك رصيد شهري يبقى اليوم غياباً.</p>` },
+  { id: "unpaidsvc", t: "هل تُحتسب الإجازة بدون راتب من الخدمة؟", k: ["تحتسب خدمه", "تحسب من الخدمه", "خدمه فعليه", "تؤثر علي العلاوه", "تؤثر علي التقاعد"],
+    a: () => `<p>مدة الإجازة بدون راتب <b>لا تُحتسب خدمة</b> لأغراض العلاوة والترفيع والتقاعد ما لم ينص القانون على خلاف ذلك، ولا يُستحق عنها رصيد إجازة اعتيادية. وتُستثنى الإجازة طويلة الأمد براتب اسمي وفق قانون الموازنة.</p>`, law: () => asLaw("unpaid") },
+  { id: "sickhalf", t: "متى تصبح الإجازة المرضية بنصف راتب؟", k: ["نصف راتب", "بنصف الراتب", "يقطع الراتب", "ينقص الراتب"],
+    a: () => { const P = LV(); return `<p>في الحالة المرضية الواحدة تُمنح أولاً حتى <b>${P.sickCaseFull} يوماً براتب تام</b>، ثم حتى <b>${P.sickCaseHalf} يوماً بنصف راتب</b>، بشرط ألا يتجاوز مجموعها خلال خمس سنوات ${P.sick5yFull} يوماً تام و${P.sick5yHalf} نصف، وألا تزيد على رصيدك المستحق.</p>`; }, law: () => asLaw("sick") },
+  { id: "remind", t: "هل يصلني تذكير قبل انتهاء إجازتي؟", k: ["تذكير", "ينبهني", "اشعار", "تنبيه"],
+    a: () => `<p>نعم، يصلك إشعار على الجرس <b>قبل يوم من انتهاء إجازتك</b> فيه آخر يوم وتاريخ المباشرة، ويصل مثله لموظف الإجازات. وتصلك إشعارات أيضاً عند اعتماد طلبك أو رفضه.</p>` },
   { id: "allow", t: "متى موعد علاوتي السنوية؟", k: ["علاوه", "العلاوه السنويه", "علاوتي", "مرحله", "زياده راتب"], my: true,
     a: () => { const c = cfg(), e = asMe(); let mine = "";
       if (e) { const d = asSafe(() => dues(e), {}); mine = d.maxStage ? "<p>أنت في آخر مرحلة من درجتك، فلا علاوة إلا بالترفيع.</p>" : d.allow ? `<p><b>موعد علاوتك القادمة: ${fmt(d.allow)}</b>${d.allowCredit ? ` (مقدَّمة ${d.allowCredit} شهراً بكتب الشكر)` : ""}${d.allowDelay ? ` (مؤخَّرة ${d.allowDelay} شهراً بالعقوبات)` : ""}.</p>` : `<p>لا يمكن حساب موعد علاوتك: يلزم أن تكون على الملاك الدائم وأن تُسجَّل درجتك وتاريخ آخر علاوة في ملفك.</p>`; }
@@ -149,8 +166,8 @@ let AS_LOG = [];
 const AS_PICK = a => a[Math.floor(Math.random() * a.length)];
 const asName = () => esc(((S.me && (S.me.name || S.me.username)) || "").split(" ")[0]);
 const AS_UNK = () => `<p>${AS_PICK(["والله هذا السؤال ما عندي جواب أكيد عليه حسب الضوابط المعتمدة بالنظام 🙏", "اعذرني، هذا الموضوع ما مشمول بالضوابط اللي عندي 🙏", "ما أريد أجاوبك جواب غير دقيق 🙏 هذا السؤال خارج الضوابط اللي عندي"])}.</p>
-  <p>أنصحك تراجع <b>شعبة الموارد البشرية (القسم الإداري)</b> حتى يفيدوك بشكل دقيق.</p><p>وإذا عندك سؤال عن الإجازات أو الرصيد أو الدوام، اسألني:</p>
-  <div class="as-chips">${AS_SUG.slice(0, 5).map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>`;
+  <p>أنصحك تراجع <b>القسم الإداري</b> حتى يفيدوك بشكل دقيق.</p><p>وإذا عندك سؤال عن الإجازات أو الرصيد أو الدوام، اسألني:</p>
+  <div class="as-chips">${AS_SUG.slice(0, 4).map(asChip).join("")}<button class="as-chip as-faq" data-asq="faq">📋 الأسئلة الشائعة</button></div>`;
 // التحية والمجاملات: يُرد عليها، وإن جاء بعدها سؤال يُجاب عنه في الرسالة نفسها
 const AS_SMALL = [
   { re: /(^| )(ال)?سلام (عليكم|عليك)( ورحمه الله( وبركاته)?)?|^(ال)?سلام( |$)/, r: () => "وعليكم السلام ورحمة الله وبركاته 🌹", end: false },
@@ -165,7 +182,7 @@ const AS_LEAD = { my: ["خلّيني أشوف بياناتك… ", "لحظة أ�
 
 function asBot(box, html, instant) {
   const L = $(".as-log", box), m = document.createElement("div"); m.className = "as-m bot"; L.appendChild(m);
-  const bind = () => $$("[data-asq]", m).forEach(b => b.onclick = () => asAsk(box, AS_KB.find(x => x.id === b.dataset.asq).t, b.dataset.asq));
+  const bind = () => $$("[data-asq]", m).forEach(b => b.onclick = () => asAsk(box, b.dataset.asq === "faq" ? "الأسئلة الشائعة" : AS_KB.find(x => x.id === b.dataset.asq).t, b.dataset.asq));
   if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) { m.innerHTML = html; bind(); L.scrollTop = L.scrollHeight; return; }
   m.innerHTML = `<span class="as-dots"><i></i><i></i><i></i></span>`; L.scrollTop = L.scrollHeight;
   setTimeout(() => asType(m, html, () => { bind(); L.scrollTop = L.scrollHeight; }, L), 450 + Math.random() * 450);
@@ -197,12 +214,23 @@ function asType(m, html, done, L) {
 function asRender(box) {
   const L = $(".as-log", box);
   L.innerHTML = AS_LOG.map(m => m.me ? `<div class="as-m me">${esc(m.t)}</div>` : `<div class="as-m bot">${m.h}</div>`).join("");
-  $$("[data-asq]", L).forEach(b => b.onclick = () => asAsk(box, AS_KB.find(x => x.id === b.dataset.asq).t, b.dataset.asq));
+  $$("[data-asq]", L).forEach(b => b.onclick = () => asAsk(box, b.dataset.asq === "faq" ? "الأسئلة الشائعة" : AS_KB.find(x => x.id === b.dataset.asq).t, b.dataset.asq));
   L.scrollTop = L.scrollHeight;
 }
 
+
+const AS_FAQ = [["الرصيد والطلبات", ["bal", "status", "end", "how", "notice", "sup", "cancel", "remind"]],
+  ["الإجازة الاعتيادية والزمنية", ["regular", "month", "carry", "hourly", "hoursday", "holidays", "abroad", "emerg"]],
+  ["المرضية والإجازات الخاصة", ["sick", "sickhalf", "longsick", "mat", "child", "iddah", "hajj", "study", "unpaid", "unpaidsvc"]],
+  ["الدوام والبصمة", ["hours", "late", "lateabs", "inq"]],
+  ["العلاوة والترفيع", ["allow", "promo", "thanks", "retire", "order"]]];
+const asChip = i => { const x = AS_KB.find(k => k.id === i); return x ? `<button class="as-chip" data-asq="${i}">${esc(x.t)}</button>` : ""; };
+const asFaqHTML = () => `<p>تدلل، هاي الأسئلة الشائعة. اضغط على أي سؤال:</p>` + AS_FAQ.map(([g, ids]) => `<div class="as-more"><b>${g}</b></div><div class="as-chips">${ids.map(asChip).join("")}</div>`).join("");
+const AS_FAQ_RE = /شايعه|^(ال)?اسيله$|قايمه (ال)?اسيله/;   // بعد توحيد الكتابة (ئ←ي، ة←ه)
+
 function asReply(q, id) {
-  if (id) { const x = AS_KB.find(k => k.id === id); return `<p>${AS_PICK(x.my ? AS_LEAD.my : AS_LEAD.gen)}</p>${asAnswer(x)}`; }
+  if (id && id !== "faq") { const x = AS_KB.find(k => k.id === id); return `<p>${AS_PICK(x.my ? AS_LEAD.my : AS_LEAD.gen)}</p>${asAnswer(x)}`; }
+  if (id === "faq" || AS_FAQ_RE.test(AS_N(q))) return asFaqHTML();
   let rest = AS_N(q), greet = [], end = false;
   for (const g of AS_SMALL) if (g.re.test(rest)) { greet.push(g.r()); end = end || g.end; rest = rest.replace(g.re, " ").trim(); }
   const hit = rest.replace(/\s/g, "").length > 1 ? asMatch(rest) : [];
@@ -233,7 +261,7 @@ function asStyle() {
   .as-m.bot{align-self:flex-end;background:#f1f5f4;border:1px solid #e2e8e6;border-bottom-left-radius:4px}.as-m ul,.as-m ol{margin:4px 0;padding-inline-start:20px}.as-m p{margin:4px 0}
   .as-t{display:block;margin-bottom:4px;color:var(--pri,#0f766e)}.as-law{margin-top:6px;font-size:12px;color:#555;border-top:1px dashed #cfd8d6;padding-top:5px}
   .as-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.as-chip{border:1px solid var(--pri,#0f766e);color:var(--pri,#0f766e);background:#fff;border-radius:16px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
-  .as-more{margin-top:8px;font-size:12px;color:#666}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}
+  .as-more{margin-top:8px;font-size:12px;color:#666}.as-chip.as-faq{background:var(--pri,#0f766e);color:#fff}.as-faqb{padding:0 10px;font-size:17px}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}
   .as-dots{display:inline-flex;gap:4px;padding:4px 2px}.as-dots i{width:7px;height:7px;border-radius:50%;background:#8aa5a1;animation:as-dot 1s infinite}.as-dots i:nth-child(2){animation-delay:.15s}.as-dots i:nth-child(3){animation-delay:.3s}
   @keyframes as-dot{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
   #as-fab{position:fixed;bottom:22px;z-index:900;width:52px;height:52px;border-radius:50%;border:2.5px solid #fff;padding:0;cursor:pointer;touch-action:none;
@@ -258,13 +286,14 @@ function openAssistant() {
   asStyle();
   const nm = (S.me && (S.me.name || S.me.username) || "").split(" ")[0];
   if (!AS_LOG.length) AS_LOG.push({ h: `<p>هلا بيك ${esc(nm)} 👋 آني <b>مساعدك الإداري</b>. أجاوبك عن الإجازات والرصيد والدوام والعلاوة والترفيع حسب الضوابط النافذة بالمركز ومن بياناتك بالنظام. اكتب سؤالك أو اختار:</p>
-    <div class="as-chips">${AS_SUG.map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>` });
+    <div class="as-chips">${AS_SUG.slice(0, 6).map(asChip).join("")}<button class="as-chip as-faq" data-asq="faq">📋 الأسئلة الشائعة</button></div>` });
   const bg = modal({ title: "المساعد الإداري", body: `<div class="as-wrap"><div class="as-log"></div>
-    <form class="as-in"><input type="text" placeholder="اكتب سؤالك… مثلاً: كم رصيدي؟" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">إرسال</button></form>
-    <div class="as-note">الأجوبة إرشادية مبنية على الضوابط المعتمدة في النظام، والمرجع الملزم شعبة الموارد البشرية.</div></div>` });
+    <form class="as-in"><button class="btn sec as-faqb" type="button" title="الأسئلة الشائعة">📋</button><input type="text" placeholder="اكتب سؤالك… مثلاً: كم رصيدي؟" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">إرسال</button></form>
+    <div class="as-note">الأجوبة إرشادية مبنية على الضوابط المعتمدة في النظام، والمرجع الملزم القسم الإداري.</div></div>` });
   const box = $(".as-wrap", bg), inp = $(".as-in input", bg), fab = document.getElementById("as-fab");
   asBubble(false);
   if (fab) { fab.classList.add("as-off"); const mo = new MutationObserver(() => { if (!bg.isConnected) { fab.classList.remove("as-off"); mo.disconnect(); } }); mo.observe(document.body, { childList: true }); }
+  $(".as-faqb", bg).onclick = () => asAsk(box, "الأسئلة الشائعة", "faq");
   $(".as-in", bg).onsubmit = ev => { ev.preventDefault(); asAsk(box, inp.value); inp.value = ""; inp.focus(); };
   if (AS_LOG.length === 1 && !AS_LOG[0].typed) { AS_LOG[0].typed = true; const h = AS_LOG[0].h; asBot(box, h); } else asRender(box);
 }

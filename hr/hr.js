@@ -142,13 +142,18 @@ async function fullApi(m, p, b) {
     try {
       if (m === "POST") {
         const nu = E.users().find(x => x.username === String(b.username || "").trim());
-        if (nu) await E.linkLogin(nu, String(b.password));
+        if (nu) {
+          // الإنشاء الجماعي: إن تعذّر حساب الدخول يُحذف المستخدم من النظام ليُعاد إنشاؤه لاحقاً، ويُرجَع الخطأ دون نافذة تنبيه
+          if (b.bulk) { try { await E.linkLogin(nu, String(b.password)); } catch (e) { await E.request("DELETE", `/api/users/${nu.id}`).catch(() => { }); throw err(e.code || e.message || "تعذّر إنشاء حساب الدخول"); } }
+          else await E.linkLogin(nu, String(b.password));
+        }
       } else if (before && m === "PUT") {
         const nu = E.users().find(x => x.id === before.id);
         if (nu && b && b.password) await E.linkLogin(nu, String(b.password));
         else if (nu) { await E.syncMember(nu); if (!nu.active || !["employee", "head"].includes(nu.role)) L.dropPub(nu.id); }
       } else if (before && m === "DELETE") await E.unlinkLogin(before);
     } catch (e) {
+      if (b && b.bulk && m === "POST") throw e;
       console.warn(e);
       alert("تم الحفظ في النظام، لكن تعذّر تحديث حساب الدخول لهذا المستخدم (" + (e.code || e.message) + "). عيّن له «كلمة مرور جديدة» من الإعدادات ← المستخدمون.");
     }

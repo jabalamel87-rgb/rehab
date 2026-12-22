@@ -146,6 +146,54 @@ function asAnswer(x) {
 const AS_SUG = ["bal", "status", "end", "month", "hourly", "late", "sick", "how", "allow", "abroad"];
 let AS_LOG = [];
 
+const AS_PICK = a => a[Math.floor(Math.random() * a.length)];
+const asName = () => esc(((S.me && (S.me.name || S.me.username)) || "").split(" ")[0]);
+const AS_UNK = () => `<p>${AS_PICK(["والله هذا السؤال ما عندي جواب أكيد عليه حسب الضوابط المعتمدة بالنظام 🙏", "اعذرني، هذا الموضوع ما مشمول بالضوابط اللي عندي 🙏", "ما أريد أجاوبك جواب غير دقيق 🙏 هذا السؤال خارج الضوابط اللي عندي"])}.</p>
+  <p>أنصحك تراجع <b>شعبة الموارد البشرية (القسم الإداري)</b> حتى يفيدوك بشكل دقيق.</p><p>وإذا عندك سؤال عن الإجازات أو الرصيد أو الدوام، اسألني:</p>
+  <div class="as-chips">${AS_SUG.slice(0, 5).map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>`;
+// التحية والمجاملات: يُرد عليها، وإن جاء بعدها سؤال يُجاب عنه في الرسالة نفسها
+const AS_SMALL = [
+  { re: /(^| )(ال)?سلام (عليكم|عليك)( ورحمه الله( وبركاته)?)?|^(ال)?سلام( |$)/, r: () => "وعليكم السلام ورحمة الله وبركاته 🌹", end: false },
+  { re: /صباح (الخير|النور|الورد)/, r: () => "صباح النور والسرور ☀️", end: false },
+  { re: /مساء (الخير|النور|الورد)/, r: () => "مساء النور 🌙", end: false },
+  { re: /(^| )(مرحبا|مرحبه|هلا|هلو|اهلا|اهلين|هاي|هلاو)( بيك| والله)?( |$)/, r: () => "هلا بيك وغلا 👋", end: false },
+  { re: /(شلونك|شلونكم|كيفك|كيف حالك|شخبارك|شلون الحال|شلون صحتك)/, r: () => "الحمد لله بخير، تسلم على السؤال 🌹", end: false },
+  { re: /(شكرا|مشكور|تسلم|يسلمو|يعطيك العافيه|الله يعطيك العافيه|جزاك الله|ممنون|عاشت ايدك)/, r: () => AS_PICK(["العفو، هذا واجبي 🌹", "تدلل، بالخدمة دائماً 🌹", "على راسي 🌹"]), end: true },
+  { re: /(مع السلامه|باي|في امان الله|بامان الله|الله وياك)/, r: () => "مع السلامة، بأمان الله 👋", end: true },
+];
+const AS_LEAD = { my: ["خلّيني أشوف بياناتك… ", "لحظة أراجع سجلك… ", "تدلل، حسب بياناتك بالنظام: "], gen: ["تدلل، هاي التفاصيل:", "أكيد، خلّيني أوضّحلك:", "على راسي، حسب الضوابط النافذة:"] };
+
+function asBot(box, html, instant) {
+  const L = $(".as-log", box), m = document.createElement("div"); m.className = "as-m bot"; L.appendChild(m);
+  const bind = () => $$("[data-asq]", m).forEach(b => b.onclick = () => asAsk(box, AS_KB.find(x => x.id === b.dataset.asq).t, b.dataset.asq));
+  if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) { m.innerHTML = html; bind(); L.scrollTop = L.scrollHeight; return; }
+  m.innerHTML = `<span class="as-dots"><i></i><i></i><i></i></span>`; L.scrollTop = L.scrollHeight;
+  setTimeout(() => asType(m, html, () => { bind(); L.scrollTop = L.scrollHeight; }, L), 450 + Math.random() * 450);
+}
+// كتابة الجواب كلمة كلمة مع الحفاظ على التنسيق (عريض، قوائم…)؛ الضغط على الرسالة يُكملها فوراً
+function asType(m, html, done, L) {
+  m.innerHTML = html;
+  const late = $$(".as-chips,.as-law,.as-more", m); late.forEach(x => x.style.display = "none");
+  const tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT), Q = []; let n;
+  while ((n = tw.nextNode())) { if (late.some(x => x.contains(n)) || !n.textContent.trim()) continue; Q.push(n); }
+  const blocks = new Set(); Q.forEach(t => { const b = t.parentElement.closest("li,p,ol,ul"); if (b && m.contains(b)) blocks.add(b); });
+  blocks.forEach(b => b.style.display = "none");
+  const parts = Q.map(t => { const w = t.textContent.split(/(\s+)/); t.textContent = ""; return [t, w]; });
+  let qi = 0, wi = 0, fin = false;
+  const show = t => { let e = t.parentElement; while (e && e !== m) { if (blocks.has(e)) e.style.display = ""; e = e.parentElement; } };
+  const finish = () => { if (fin) return; fin = true; clearInterval(tm); parts.forEach(([t, w]) => { t.textContent = w.join(""); show(t); }); late.forEach(x => x.style.display = ""); m.onclick = null; done(); };
+  const tm = setInterval(() => {
+    for (let k = 0; k < 2; k++) {
+      if (qi >= parts.length) return finish();
+      const [t, w] = parts[qi]; if (wi === 0) show(t);
+      t.textContent += (w[wi] || "") + (w[wi + 1] || ""); wi += 2;
+      if (wi >= w.length) { qi++; wi = 0; }
+    }
+    if (L) L.scrollTop = L.scrollHeight;
+  }, 55);
+  m.onclick = finish;
+}
+
 function asRender(box) {
   const L = $(".as-log", box);
   L.innerHTML = AS_LOG.map(m => m.me ? `<div class="as-m me">${esc(m.t)}</div>` : `<div class="as-m bot">${m.h}</div>`).join("");
@@ -153,19 +201,28 @@ function asRender(box) {
   L.scrollTop = L.scrollHeight;
 }
 
+function asReply(q, id) {
+  if (id) { const x = AS_KB.find(k => k.id === id); return `<p>${AS_PICK(x.my ? AS_LEAD.my : AS_LEAD.gen)}</p>${asAnswer(x)}`; }
+  let rest = AS_N(q), greet = [], end = false;
+  for (const g of AS_SMALL) if (g.re.test(rest)) { greet.push(g.r()); end = end || g.end; rest = rest.replace(g.re, " ").trim(); }
+  const hit = rest.replace(/\s/g, "").length > 1 ? asMatch(rest) : [];
+  const gh = greet.length ? `<p>${greet.join(" ")}</p>` : "";
+  if (!hit.length) {
+    if (greet.length) return gh + `<p>${end ? "إذا عندك سؤال ثاني آني حاضر." : `هلا ${asName()}، شلون أكدر أساعدك اليوم؟`}</p>`;
+    return AS_UNK();
+  }
+  const [top, ...more0] = hit, more = more0.filter(r => r.s >= Math.max(3, top.s * 0.5)).slice(0, 3);
+  return gh + `<p>${AS_PICK(top.x.my ? AS_LEAD.my : AS_LEAD.gen)}</p>${asAnswer(top.x)}` +
+    (more.length ? `<div class="as-more">يمكن تقصد:</div><div class="as-chips">${more.map(r => `<button class="as-chip" data-asq="${r.x.id}">${esc(r.x.t)}</button>`).join("")}</div>` : "");
+}
+
 function asAsk(box, q, id) {
   q = String(q || "").trim(); if (!q) return;
   AS_LOG.push({ me: true, t: q });
-  const hit = id ? [{ x: AS_KB.find(x => x.id === id), s: 99 }] : asMatch(q);
-  if (!hit.length) {
-    AS_LOG.push({ h: `<p>لم أجد في ضوابط النظام جواباً عن هذا السؤال. جرّب صياغة أخرى، أو اختر من الأسئلة التالية، أو راجع شعبة الموارد البشرية مباشرة.</p>
-      <div class="as-chips">${AS_SUG.slice(0, 6).map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>` });
-  } else {
-    const [top, ...rest] = hit, more = rest.filter(r => r.s >= Math.max(3, top.s * 0.5)).slice(0, 3);
-    AS_LOG.push({ h: `<b class="as-t">${esc(top.x.t)}</b>${asAnswer(top.x)}${more.length ? `<div class="as-more">أسئلة قريبة:</div><div class="as-chips">${more.map(r => `<button class="as-chip" data-asq="${r.x.id}">${esc(r.x.t)}</button>`).join("")}</div>` : ""}` });
-  }
+  const L = $(".as-log", box), u = document.createElement("div"); u.className = "as-m me"; u.textContent = q; L.appendChild(u);
+  const h = asReply(q, id); AS_LOG.push({ h });
   if (AS_LOG.length > 60) AS_LOG = AS_LOG.slice(-60);
-  asRender(box);
+  asBot(box, h);
 }
 
 function asStyle() {
@@ -177,6 +234,8 @@ function asStyle() {
   .as-t{display:block;margin-bottom:4px;color:var(--pri,#0f766e)}.as-law{margin-top:6px;font-size:12px;color:#555;border-top:1px dashed #cfd8d6;padding-top:5px}
   .as-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.as-chip{border:1px solid var(--pri,#0f766e);color:var(--pri,#0f766e);background:#fff;border-radius:16px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
   .as-more{margin-top:8px;font-size:12px;color:#666}.as-in{display:flex;gap:6px;margin-top:8px}.as-in input{flex:1}.as-note{font-size:11.5px;color:#777;margin-top:6px}
+  .as-dots{display:inline-flex;gap:4px;padding:4px 2px}.as-dots i{width:7px;height:7px;border-radius:50%;background:#8aa5a1;animation:as-dot 1s infinite}.as-dots i:nth-child(2){animation-delay:.15s}.as-dots i:nth-child(3){animation-delay:.3s}
+  @keyframes as-dot{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
   #as-fab{position:fixed;bottom:22px;z-index:900;width:52px;height:52px;border-radius:50%;border:2.5px solid #fff;padding:0;cursor:pointer;touch-action:none;
     background:radial-gradient(circle at 35% 30%,#3fb3a5,var(--pri,#0f766e) 70%);box-shadow:0 6px 18px rgba(0,0,0,.28);transition:left .35s ease,right .35s ease,opacity .25s,transform .25s}
   #as-fab svg{width:100%;height:100%;display:block;border-radius:50%;animation:as-bob 3.2s ease-in-out infinite}
@@ -198,7 +257,7 @@ function asStyle() {
 function openAssistant() {
   asStyle();
   const nm = (S.me && (S.me.name || S.me.username) || "").split(" ")[0];
-  if (!AS_LOG.length) AS_LOG.push({ h: `<p>هلا ${esc(nm)}، آني <b>مساعدك الإداري</b>. أجاوبك عن الإجازات والرصيد والدوام والعلاوة والترفيع حسب الضوابط النافذة بالمركز ومن بياناتك بالنظام. اكتب سؤالك أو اختار:</p>
+  if (!AS_LOG.length) AS_LOG.push({ h: `<p>هلا بيك ${esc(nm)} 👋 آني <b>مساعدك الإداري</b>. أجاوبك عن الإجازات والرصيد والدوام والعلاوة والترفيع حسب الضوابط النافذة بالمركز ومن بياناتك بالنظام. اكتب سؤالك أو اختار:</p>
     <div class="as-chips">${AS_SUG.map(i => `<button class="as-chip" data-asq="${i}">${esc(AS_KB.find(x => x.id === i).t)}</button>`).join("")}</div>` });
   const bg = modal({ title: "المساعد الإداري", body: `<div class="as-wrap"><div class="as-log"></div>
     <form class="as-in"><input type="text" placeholder="اكتب سؤالك… مثلاً: كم رصيدي؟" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">إرسال</button></form>
@@ -207,7 +266,7 @@ function openAssistant() {
   asBubble(false);
   if (fab) { fab.classList.add("as-off"); const mo = new MutationObserver(() => { if (!bg.isConnected) { fab.classList.remove("as-off"); mo.disconnect(); } }); mo.observe(document.body, { childList: true }); }
   $(".as-in", bg).onsubmit = ev => { ev.preventDefault(); asAsk(box, inp.value); inp.value = ""; inp.focus(); };
-  asRender(box);
+  if (AS_LOG.length === 1 && !AS_LOG[0].typed) { AS_LOG[0].typed = true; const h = AS_LOG[0].h; asBot(box, h); } else asRender(box);
 }
 
 

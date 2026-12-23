@@ -378,3 +378,12 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .sheet{background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:640px;max-height:85vh;overflow:auto;padding:14px 16px 20px;box-shadow:0 -10px 40px rgba(0,0,0,.3);animation:shup .18s ease-out}
 .sheet .grip{width:44px;height:5px;border-radius:9px;background:#cfd8d6;margin:0 auto 12px}.sheet-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 @keyframes shup{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+
+.actrow{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:12px}.actrow .btn{padding:8px 4px;font-size:.82rem;min-height:0;white-space:nowrap;justify-content:center}
+.fcards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.fcards button{background:#fff;border:1px solid var(--line);border-radius:14px;padding:9px 4px 8px;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mut)}
+.fcards button b{font-size:1.2rem;color:var(--pri);line-height:1.2}.fcards button span{font-size:.8rem;font-weight:700}
+.fcards button.on{background:var(--pri);border-color:var(--pri);color:#fff}.fcards button.on b{color:#fff}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);background:#e9efed;border-radius:12px;padding:3px;gap:2px;margin-bottom:10px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:7px 2px;font:inherit;font-size:.8rem;font-weight:700;color:var(--mut);cursor:pointer;white-space:nowrap}
+.seg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.12)}

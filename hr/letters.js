@@ -17,7 +17,7 @@ function letterHTML(r, forWord) {
   const atts = String(r.attach || "").split(/\n/).map(x => x.trim()).filter(Boolean);
   const nd = r.showNo ? `<br>العدد ${esc(r.number || "")}<br>التاريخ ${fmt(r.date)}` : `<br>العدد ${blank}<br>التاريخ ${blank}`;
   const ff = LT_FONTS[r.font] || LT_FONTS.Arial;
-  return `<div class="lsheet" style="font-family:${ff}">
+  return arDigits(`<div class="lsheet" style="font-family:${ff}">
   <table class="lh"><tr>
    <td class="lh-r">جمهورية العراق<br>وزارة الصحة<br>${esc(c.authority)}<br><span class="cn">${esc(c.centerName)}</span>${nd}</td>
    <td class="lh-c">${logo}</td>
@@ -33,8 +33,10 @@ function letterHTML(r, forWord) {
   ${r.signer || r.signerJob ? `<div class="lsg"><div>${r.signerJob ? esc(r.signerJob) + "<br>" : ""}<b>${esc(r.signer || "")}</b>${r.signerTitle ? "<br>" + esc(r.signerTitle) : ""}</div></div>` : ""}
   <div class="sp1"></div>
   <div class="lfoot">${cc}<div class="lprep">${esc(r.createdBy || S.me?.name || "")} — ${fmt((r.createdAt || "").slice(0, 10) || today())}</div></div>
-  </div>`;
+  </div>`);
 }
+// الأرقام في الكتب والأوامر مشرقية (٠١٢٣…): تُحوَّل في النص فقط، لا داخل الوسوم والأنماط
+function arDigits(h) { return h.replace(/(^|>)([^<]*)/g, (m, a, t) => a + t.replace(/&#?\w+;/g, x => x.replace(/\d/g, "\u0000$&")).replace(/(?<!\u0000)\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]).replace(/\u0000/g, "")); }
 
 // نسختان على ورقة A4 أفقية: نسخة ترسل للجهة ونسخة للحفظ
 const letterTwoUp = r => { const h = letterHTML(r); return `<div class="two">${h}<div class="cut"></div>${h}</div>`; };

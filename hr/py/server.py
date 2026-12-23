@@ -44,7 +44,7 @@ WRITE = {
 COLLECTIONS = list(WRITE.keys())
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
 RULE_KEYS = {"leaves": {"leave"},
-             "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale", "allowances"}}
+             "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale", "allowances", "carryCapMonths"}}
 # أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
 ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports", "salary"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
@@ -53,7 +53,7 @@ COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions":
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
 # حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
-                                     "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren"},
+                                     "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren", "allowCarry"},
                       "leaves": {"balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
                       "attendance": {"bioId", "centerJoinDate"},
                       "documents": {"notes"},

@@ -360,3 +360,9 @@ a.btn{text-decoration:none}
 /* عبارة التصميم في صفحة الدخول: أصغر، والاسم بلون النظام */
 .login-credit{font-size:.8rem;color:#6b7f7c;margin-top:14px}
 .login-credit b{color:var(--pri2);font-weight:800}
+
+/* شريط «حسابي» السفلي: ملفي / إجازاتي / دوامي */
+.botnav{position:sticky;bottom:0;z-index:25;display:flex;justify-content:space-around;gap:4px;background:#fff;border-top:1px solid #dfe7e5;box-shadow:0 -4px 14px rgba(0,0,0,.06);padding:6px 8px calc(6px + env(safe-area-inset-bottom));margin-top:auto}
+.botnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;border-radius:12px;color:#5b6b68;text-decoration:none;font-size:13px;font-weight:600}
+.botnav a.on{color:var(--pri);background:#e8f3f1}
+body:has(.botnav) #as-fab{translate:0 -70px}

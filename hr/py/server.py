@@ -44,14 +44,14 @@ WRITE = {
 COLLECTIONS = list(WRITE.keys())
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
 RULE_KEYS = {"leaves": {"leave"},
-             "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays"}}
+             "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale"}}
 # أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
 ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
              "letters": "documents", "parties": "documents"}
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
-EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle"},
+EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate"},
                       "attendance": {"bioId"}}
 # الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
@@ -89,9 +89,9 @@ def _rec(con, coll, rid):
 # تُطبَّق في الخادم على كل حفظ لإجازة مهما كان مصدره (الواجهة، الهاتف، الجهاز المناوب)، فلا يُقبل طلب يتجاوز السقف.
 # القيم الافتراضية مطابقة لـ LV_DEFAULTS في leaves.js، ويغلب عليها ما يحدده موظف الإجازات في «الضوابط».
 LEAVE_CAPS = {"maternityBefore": 21, "maternityAfter": 51, "iddahDays": 130, "hajjDays": 30, "childcareFull": 180, "childcareHalf": 180,
-              "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayMax": 2,
-              "monthLeaveCap": 3, "hoursPerDay": 7, "abroadMax": 15, "unpaidShortCenter": 60, "unpaidShortCareer": 730}
-LEAVE_N = {"regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
+              "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayLimit": 0, "hourlyMonthLimit": 0,
+              "monthLeaveCap": 3, "hoursPerDay": 7, "long5Years": 5, "carerYears": 2, "abroadMax": 15, "unpaidShortCenter": 60, "unpaidShortCareer": 730}
+LEAVE_N = {"long5": "الطويلة (خمس سنوات)", "carer": "المعيّن المتفرّغ", "regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
            "postnatal": "ما بعد الوضع", "abroad": "الاعتيادية خارج العراق", "childcare": "رعاية الطفل", "iddah": "العدة", "hajj": "الحج", "unpaid": "بدون راتب"}
 LEAVE_DEAD = ("rejected", "cancelled", "closed_nogrant")
 
@@ -123,7 +123,7 @@ def _month_share(d, ym):
 
 
 def month_cap_err(con, it, cap):
-    """مجموع الاعتيادية والزمنية في الشهر لا يتجاوز الرصيد الشهري إلا بطلب خطي (capOk) يسجّله موظف الإجازات."""
+    """مجموع الاعتيادية في الشهر (الزمنية تُستقطع من المتراكم فلا تدخل فيه) لا يتجاوز الرصيد الشهري إلا بطلب خطي (capOk) يسجّله موظف الإجازات."""
     if it.get("capOk") or it.get("lateAbs"):
         return None
     H, M0 = cap("hoursPerDay") or 7, cap("monthLeaveCap")
@@ -137,10 +137,8 @@ def month_cap_err(con, it, cap):
         for d in L + [it]:
             if d.get("type") == "regular":
                 tot += _month_share(d, ym)
-            elif d.get("type") == "hourly" and str(d.get("from") or "").startswith(ym):
-                tot += float(d.get("hours") or 0) / H
         if tot > M0 + 1e-6:
-            return (f"مرفوض: لا يتوفر رصيد شهري كافٍ. مجموع الاعتيادية والزمنية لا يتجاوز {int(M0) if float(M0).is_integer() else M0} أيام في الشهر "
+            return (f"مرفوض: لا يتوفر رصيد شهري كافٍ. مجموع الاعتيادية لا يتجاوز {int(M0) if float(M0).is_integer() else M0} أيام في الشهر "
                     f"(المطلوب مع ما سبق في {ym[5:7]}/{ym[:4]}: {round(tot, 2)} يوم). لتجاوزه يُقدَّم طلب خطي إلى شعبة الموارد البشرية ويُستقطع من الرصيد المتراكم إن توفر.")
     return None
 
@@ -154,9 +152,17 @@ def leave_cap_err(con, it):
     n = lambda x: int(x) if float(x).is_integer() else x
     if t == "hourly":
         h = float(it.get("hours") or 0)
-        if h > cap("hourlyDayMax"):
-            return f"مرفوض: الإجازة الزمنية حدها {n(cap('hourlyDayMax'))} ساعة في اليوم، والمطلوب {n(h)}."
-        return month_cap_err(con, it, cap)
+        # الزمنية بلا سقف افتراضياً (أقل من يوم دوام)، وتُستقطع من المتراكم فلا تدخل في سقف الرصيد الشهري؛ ويمكن تحديد سقف من «الضوابط»
+        if h >= (cap("hoursPerDay") or 7):
+            return f"مرفوض: الإجازة الزمنية أقل من يوم دوام ({n(cap('hoursPerDay') or 7)} ساعات)؛ للمدة الأطول تُقدَّم إجازة اعتيادية."
+        if cap("hourlyDayLimit") and h > cap("hourlyDayLimit"):
+            return f"مرفوض: الإجازة الزمنية حدها {n(cap('hourlyDayLimit'))} ساعة في اليوم، والمطلوب {n(h)}."
+        if cap("hourlyMonthLimit"):
+            ym = str(it.get("from") or "")[:7]
+            prev = sum(float(d.get("hours") or 0) for d in _emp_leaves(con, it) if d.get("type") == "hourly" and str(d.get("from") or "").startswith(ym))
+            if prev + h > cap("hourlyMonthLimit"):
+                return f"مرفوض: سقف الإجازة الزمنية {n(cap('hourlyMonthLimit'))} ساعات في الشهر؛ المستخدم {n(prev)} والمطلوب {n(h)}."
+        return None
     f, to = str(it.get("from") or "")[:10], str(it.get("to") or "")[:10]
     if not f or not to:
         return None if it.get("status") in ("referred", "awaiting_report") else "حدّد تاريخ بداية الإجازة ونهايتها."
@@ -173,6 +179,8 @@ def leave_cap_err(con, it):
              "sick": "longSickMax", "longsick": "longSickMax"}.get(t)
     lim = cap(limit) if limit else None
     used = span
+    if t in ("long5", "carer"):
+        lim = round(cap(t + "Years") * 366)
     if t == "childcare":
         lim = cap("childcareTwinsFull") if it.get("twins") else cap("childcareFull") + cap("childcareHalf")
     elif t == "unpaid" and it.get("unpaidKind") == "short":

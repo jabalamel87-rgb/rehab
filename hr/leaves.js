@@ -48,7 +48,7 @@ const LV_DEFAULTS = {
   orderSignName: "اسعد عبد المهدي عبد الغني العبايجي",
   orderSignPost: "مدير المركز",
   orderCopies: "الحسابات\nالوحدة المعنية\nالموظف المعني\nالإضبارة الشخصية\nالحفظ",
-  signHeads: [],             // [{n, d}] المسؤولون المباشرون الموقّعون على الاستمارة
+  signHeads: [],             // [{n, v}] المسؤولون المباشرون (مسؤولو الشعب) الموقّعون على الاستمارة؛ v = الشعبة (والقديم d = وحدة)
   signMgrs: ["اسعد عبد المهدي عبد الغني العبايجي"],
 };
 const LV = () => ({ ...LV_DEFAULTS, ...(S.d?.settings?.leave || {}) });
@@ -684,7 +684,7 @@ function showLeave(id) {
       ${row("الأمر الإداري", needsOrder(l) ? (l.orderNo ? esc(l.orderNo) + " في " + fmt(l.orderDate) : "يصدر عند الاعتماد") : "غير مطلوب — تُحفظ الاستمارة الموقّعة سنداً")}</table></div>
       ${reg ? `<div class="card" style="margin:12px 0 0;border-color:var(--acc)"><h3>تسجيل الاستمارة الوزارية الموقّعة</h3><div class="form">
         <div><label>رقم/تاريخ الاستمارة (إن وُجد)</label><input name="formNo"></div><div></div>
-        <div><label>المسؤول المباشر الموقّع</label><input name="head" list="dlHeads" value="${esc((P.signHeads.find(h => h.d === e.deptId) || {}).n || "")}"><datalist id="dlHeads">${P.signHeads.map(h => `<option value="${esc(h.n)}">`).join("")}</datalist></div>
+        <div><label>المسؤول المباشر الموقّع</label><input name="head" list="dlHeads" value="${esc(headFor(e))}"><datalist id="dlHeads">${signHeadList().map(h => `<option value="${esc(h.n)}">`).join("")}</datalist></div>
         <div><label>تاريخ توقيعه</label><input type="date" name="headDate" value="${today()}"></div>
         <div><label>المدير أو المخوَّل بالتوقيع</label><input name="mgr" list="dlMgrs" value="${esc(P.signMgrs[0] || "")}"><datalist id="dlMgrs">${P.signMgrs.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>
         <div><label>تاريخ توقيعه</label><input type="date" name="mgrDate" value="${today()}"></div>
@@ -857,9 +857,11 @@ function lvRules(b, admin) {
    <div class="form" style="margin-top:10px"><div class="full"><label>هل يُضاف الرصيد الشهري للاعتيادية عن أيام الإجازة بدون راتب؟</label><select data-lp="unpaidCreditMonthly" ${dis}>${opts([["", "لا (يُخصم بنسبة أيام الإجازة في الشهر)"], ["1", "نعم"]], P.unpaidCreditMonthly ? "1" : "")}</select></div></div></div>
   <div class="card"><h3>الأمر الإداري</h3><div class="form"><div><label>صفة الموقّع</label><input data-lp="orderSignTitle" value="${esc(P.orderSignTitle)}" ${dis}></div><div><label>اسم الموقّع</label><input data-lp="orderSignName" value="${esc(P.orderSignName)}" ${dis}></div>
    <div><label>المنصب</label><input data-lp="orderSignPost" value="${esc(P.orderSignPost)}" ${dis}></div><div><label>نسخة منه إلى (سطر لكل جهة)</label><textarea data-lp="orderCopies" ${dis}>${esc(P.orderCopies)}</textarea></div></div></div>
-  <div class="card"><h3>الموقّعون على الاستمارة الوزارية</h3><p class="hint">تظهر هذه الأسماء كاقتراحات عند تسجيل الاستمارة الموقّعة. المسؤول المرتبط بوحدة يُقترح تلقائياً لموظفيها.</p>
-   <b class="small">المسؤولون المباشرون</b><div style="margin:6px 0">${P.signHeads.map((h, i) => `<span class="pill info" style="margin:2px">${esc(h.n)}${h.d ? " — " + esc(deptName(h.d)) : ""} ${admin ? `<a href="#" data-rmh="${i}">✖</a>` : ""}</span>`).join("") || `<span class="muted small">لا يوجد</span>`}</div>
-   ${admin ? `<div class="toolbar"><input id="nh" placeholder="الاسم"><select id="nhd">${opts(S.d.departments.map(d => [d.id, d.name]), "", "الوحدة")}</select><button class="btn sm" id="ah">إضافة</button></div>` : ""}
+  <div class="card"><h3>الموقّعون على الاستمارة الوزارية</h3><p class="hint">تظهر هذه الأسماء كاقتراحات عند تسجيل الاستمارة الموقّعة. المسؤول المباشر = <b>مسؤول الشعبة</b>، ويُقترح تلقائياً لموظفي شعبته. وموظفو الوحدات غير المرتبطة بشعبة ومسؤولو الشعب أنفسهم مسؤولهم المباشر مدير المركز.</p>
+   <b class="small">المسؤولون المباشرون (مسؤولو الشعب)</b><div style="margin:6px 0">${(cfg().divisions || []).map(x => { const m = P.signHeads.find(h => h.v === x.id), hn = m ? m.n : (emp(x.headEmpId) || {}).name; return `<span class="pill ${hn ? "info" : "warn"}" style="margin:2px">${esc(x.name)}: <b>${esc(hn || "لم يُحدَّد")}</b>${m && admin ? ` <a href="#" data-rmh="${P.signHeads.indexOf(m)}" title="حذف الاسم المكتوب والعودة إلى مسؤول الشعبة المحدد في الإعدادات">✖</a>` : ""}</span>`; }).join("")}</div>
+   <p class="hint" style="margin-top:0">الأسماء تؤخذ من الإعدادات ← الشعب والوحدات (مسؤول الشعبة). ولكتابة الاسم كما يوقّع على الاستمارة، أو لشعبة بلا مسؤول مسجّل، أضفه هنا.</p>
+   ${P.signHeads.some(h => !h.v) ? `<div class="small muted" style="margin:4px 0">أسماء قديمة مرتبطة بوحدات: ${P.signHeads.map((h, i) => h.v ? "" : `<span class="pill" style="margin:2px">${esc(h.n)}${h.d ? " — " + esc(deptName(h.d)) : ""} ${admin ? `<a href="#" data-rmh="${i}">✖</a>` : ""}</span>`).join("")}</div>` : ""}
+   ${admin ? `<div class="toolbar"><input id="nh" placeholder="الاسم"><select id="nhd">${opts((cfg().divisions || []).map(x => [x.id, x.name]), "", "الشعبة")}</select><button class="btn sm" id="ah">إضافة</button></div>` : ""}
    <b class="small">المدير والمخوَّلون بالتوقيع</b><div style="margin:6px 0">${P.signMgrs.map((n, i) => `<span class="pill info" style="margin:2px">${esc(n)} ${admin ? `<a href="#" data-rmm="${i}">✖</a>` : ""}</span>`).join("") || `<span class="muted small">لا يوجد</span>`}</div>
    ${admin ? `<div class="toolbar"><input id="nm" placeholder="الاسم"><button class="btn sm" id="amg">إضافة</button></div>` : ""}</div>
   ${admin ? `<div class="toolbar"><button class="btn" id="sv">حفظ الضوابط</button><button class="btn sec" id="rs">استعادة القيم الافتراضية</button></div>` : ""}`;
@@ -867,11 +869,16 @@ function lvRules(b, admin) {
   const put = async o => { await save("settings", { ...S.d.settings, leave: { ...(S.d.settings.leave || {}), ...o } }); render(); };
   $("#sv").onclick = guard(async () => { const o = {}; $$("[data-lp]", b).forEach(x => { const k = x.dataset.lp; o[k] = ["hajjOnce", "unpaidCreditMonthly"].includes(k) ? !!x.value : typeof LV_DEFAULTS[k] === "number" ? Number(x.value) : x.value; }); await put(o); toast("تم حفظ الضوابط"); });
   $("#rs").onclick = () => confirmBox("استعادة القيم الافتراضية للضوابط؟ (تبقى قوائم الموقّعين)", async () => { const keep = { signHeads: P.signHeads, signMgrs: P.signMgrs }; await save("settings", { ...S.d.settings, leave: keep }); render(); }, "استعادة", "");
-  $("#ah").onclick = guard(async () => { if (!$("#nh").value.trim()) throw new Error("اكتب الاسم"); await put({ signHeads: [...P.signHeads, { n: $("#nh").value.trim(), d: $("#nhd").value }] }); });
+  $("#ah").onclick = guard(async () => { if (!$("#nh").value.trim()) throw new Error("اكتب الاسم"); if (!$("#nhd").value) throw new Error("اختر الشعبة"); await put({ signHeads: [...P.signHeads.filter(h => h.v !== $("#nhd").value), { n: $("#nh").value.trim(), v: $("#nhd").value }] }); });
   $("#amg").onclick = guard(async () => { if (!$("#nm").value.trim()) throw new Error("اكتب الاسم"); await put({ signMgrs: [...P.signMgrs, $("#nm").value.trim()] }); });
   $$("[data-rmh]", b).forEach(a => a.onclick = guard(async ev => { ev.preventDefault(); await put({ signHeads: P.signHeads.filter((_, i) => i !== +a.dataset.rmh) }); }));
   $$("[data-rmm]", b).forEach(a => a.onclick = guard(async ev => { ev.preventDefault(); await put({ signMgrs: P.signMgrs.filter((_, i) => i !== +a.dataset.rmm) }); }));
 }
+// المسؤول المباشر = مسؤول الشعبة (الاسم المكتوب في الضوابط أولاً، ثم مسؤول الشعبة في الإعدادات)
+function signHeadList() { const P = LV(), out = [], seen = new Set(), add = (n, v) => { n = (n || "").trim(); if (n && !seen.has(n)) { seen.add(n); out.push({ n, v }); } };
+  (cfg().divisions || []).forEach(x => add((P.signHeads.find(h => h.v === x.id) || {}).n || (emp(x.headEmpId) || {}).name, x.id)); P.signHeads.forEach(h => add(h.n, h.v)); return out; }
+function headFor(e) { if (!e) return ""; const dv = deptOf(e.deptId)?.divId || e.divId, x = (cfg().divisions || []).find(d => d.id === dv); if (!x || x.headEmpId === e.id) return "";
+  return (LV().signHeads.find(h => h.v === dv) || {}).n || (emp(x.headEmpId) || {}).name || ""; }
 function lvGuide(b) {
   const P = LV();
   b.innerHTML = `<div class="card lguide"><h3>دليل ضوابط الإجازات المطبّقة في النظام</h3>

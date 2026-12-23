@@ -99,7 +99,7 @@ const stPill = s => pill(...(ST[s] || [s, ""]));
 const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
 const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
   return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
-const supMine = l => l.status === "pending_paper" && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || l.sup.empId === S.me.empId);
+const supMine = l => ["pending_paper", "open_hourly"].includes(l.status) && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || l.sup.empId === S.me.empId);
 const supProxy = l => S.me.role === "manager" && !!l.sup?.empId && l.sup.empId !== S.me.empId;   // موافقة المدير بدلًا عن مسؤول الشعبة
 function supCard() {
   const L = S.d.leaves.filter(supMine).sort((a, c) => a.from.localeCompare(c.from));
@@ -206,10 +206,9 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
       else if (x.k === "late") { const f = Math.min(x.n, Math.max(0, M)); if (f) takeM(x.id, f); if (x.n > f) dr(x.id, "short", x.n - f); }
       else if (x.k === "sick") { const f = Math.min(x.n, Math.max(0, Math.floor(A))); if (f) takeA(x.id, f); const g = x.n - f, h = Math.min(g, Math.max(0, M)); if (h) takeM(x.id, h); if (g > h) takeA(x.id, g - h); }
       else if (x.k === "abroad") takeA(x.id, x.n);
-      else { // الزمنية (ومنها ساعات التأخيرات الأربع الأولى) تُستقطع من الرصيد المتراكم، كل hoursPerDay ساعات = يوم؛ فإن لم يكفِ فمن الشهري
-        hTot += x.n; hAcc += x.n; while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; }
-        const dd = x.n / H, fa = +Math.min(dd, Math.max(0, A)).toFixed(4); if (fa > 0) takeA(x.id, fa);
-        const rest = +(dd - fa).toFixed(4), fm = +Math.min(rest, Math.max(0, M)).toFixed(4); if (fm > 0) takeM(x.id, fm); if (rest - fm > 1e-4) takeA(x.id, +(rest - fm).toFixed(4)); }
+      else { // الزمنية (ومنها ساعات التأخيرات الأربع الأولى) تُجمع، وكلما بلغت hoursPerDay ساعات يُستقطع يوم كامل من المتراكم، فإن لم يتوفر فمن الشهري
+        hTot += x.n; hAcc += x.n;
+        while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; if (A >= 1 - 1e-9) takeA(x.id, 1); else if (M >= 1 - 1e-9) takeM(x.id, 1); else takeA(x.id, 1); } }
     }
     if (m === am) out = { A, M, credit };
     if (m < last) A = Math.min(Number(P.regularMax) || 1e9, A + M); // ترحيل المتبقي من الشهري إلى المتراكم
@@ -279,20 +278,24 @@ function validate(r) {
   if (!e) return { err: ["اختر الموظف"], warn, info };
   if (T.female && !isF(e)) err.push("هذا النوع من الإجازات يخص الموظفات فقط.");
   if (r.type === "hourly") {
-    if (!r.from || !r.hours) return { err: ["حدّد التاريخ وعدد الساعات"], warn, info };
+    const open = r.status === "open_hourly" || r.open;
+    if (!r.from || (!r.hours && !open)) return { err: [open ? "حدّد التاريخ وساعة الخروج" : "حدّد التاريخ وعدد الساعات"], warn, info };
     r.to = r.from;
     if (offDay(r.from)) err.push("التاريخ المحدد عطلة.");
-    if (r.hours <= 0 || r.hours >= P.hoursPerDay) err.push(`الإجازة الزمنية يجب أن تكون أقل من ${P.hoursPerDay} ساعات (يوم دوام كامل). للمدة الأطول قدّم إجازة اعتيادية.`);
+    if (open && !r.time) err.push("حدّد ساعة الخروج.");
+    if (open && S.d.leaves.some(l => l.empId === e.id && l.id !== r.id && l.status === "open_hourly")) err.push("للموظف خروج زمني مفتوح لم يُقفل بعد.");
+    if (!open && (r.hours <= 0 || r.hours >= P.hoursPerDay)) err.push(`الإجازة الزمنية يجب أن تكون أقل من ${P.hoursPerDay} ساعات (يوم دوام كامل). للمدة الأطول قدّم إجازة اعتيادية.`);
     const m = r.from.slice(0, 7), hrsOf = (a, b) => S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "hourly" && l.from >= a && l.from <= b && !DEAD.includes(l.status)).reduce((x, l) => x + Number(l.hours || 0), 0);
     // منع صارم: زمنية واحدة في اليوم، ولا تُحسب ساعات التأخير التلقائية ولا الزمنية الناتجة عن استفسار البصمة
     const same = S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "hourly" && l.from === r.from && !l.fromInquiry && !DEAD.includes(l.status));
-    if (same.length && !r.fromInquiry) err.push(`الإجازة الزمنية مرة واحدة في اليوم، وللموظف زمنية في هذا اليوم (${same.map(l => l.hours + " ساعة").join("، ")}).`);
+    if (same.length && !r.fromInquiry) err.push(`الإجازة الزمنية مرة واحدة في اليوم، وللموظف زمنية في هذا اليوم (${same.map(l => l.status === "open_hourly" ? "خروج مفتوح من الساعة " + l.time : l.hours + " ساعة").join("، ")}).`);
     const dayH = same.reduce((x, l) => x + Number(l.hours || 0), 0), lateMo = autoLateHours(e.id, m + "-01", m + "-31"), moH = hrsOf(m + "-01", m + "-31") + lateMo;
     if (+P.hourlyDayLimit && dayH + Number(r.hours) > P.hourlyDayLimit) err.push(`الحد الأعلى للإجازة الزمنية في اليوم ${P.hourlyDayLimit} ساعة${dayH ? ` (مستخدم في هذا اليوم: ${dayH})` : ""}.`);
     if (+P.hourlyMonthLimit && moH + Number(r.hours) > P.hourlyMonthLimit) err.push(`تجاوز سقف الإجازة الزمنية الشهري (${P.hourlyMonthLimit} ساعات). المستخدم هذا الشهر: ${moH} ساعة${lateMo ? `، منها ${lateMo} ساعة تأخر` : ""}.`);
     const hb = regSim(e, r.from, null, r.id), hs = regSim(e, r.from, { ...r }, r.id), hd = hs.draws[hs.xid] || { m: 0, a: 0 }, newAcc = hb.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);
     if (hs.minA < -1e-4 && hs.minA < hb.minA - 1e-4) err.push(`لا يتوفر رصيد يغطي الإجازة الزمنية (المتراكم ${num(hb.accum)} يوم، والشهري المتبقي ${dayHrs(hb.monthly)}).`);
-    info.push(`تُستقطع ${r.hours} ساعة من الرصيد المتراكم (${num(hb.accum)} يوم قبل الطلب؛ كل ${P.hoursPerDay} ساعات = يوم)، وإن لم يكفِ فمن الشهري.`);
+    info.push(open ? `تُسجَّل ساعة الخروج الآن وتبقى العودة مفتوحة، ويُقفلها موظف الإجازات بحضور الموظف عند عودته فتُثبَّت المدة. الساعات تُجمع، وكل ${P.hoursPerDay} ساعات يُستقطع يوم من المتراكم (وإن لم يتوفر فمن الشهري). المجمّع حالياً ${num(hb.hourlyAcc)} ساعة.`
+      : `تُجمع الساعات، وكل ${P.hoursPerDay} ساعات يُستقطع يوم كامل من الرصيد المتراكم (${num(hb.accum)} يوم قبل الطلب)، وإن لم يتوفر فمن الشهري. المجمّع قبل هذا الطلب ${num(hb.hourlyAcc)} ساعة.`);
     warn.push(`الإجازة الزمنية لا تُسقط التأخير، وبصمة الانصراف تبقى إلزامية بين ${cfg().outFrom || "14:15"} و${cfg().outTo || "15:00"}.`);
   } else {
     if (!r.from || !r.to) return { err: ["حدّد تاريخ البداية والنهاية"], warn, info };
@@ -474,7 +477,7 @@ function leaveTable(L, showEmp = true) {
     return `<tr>${showEmp ? `<td>${person(e, deptName(e?.deptId))}</td>` : ""}
       <td>${pill(tn(l), "info")}${l.lateAbs ? `<div class="small muted">عن غياب التأخير</div>` : ""}${l.type === "sick" && l.sickBasis ? `<div class="small muted">${l.sickBasis === "letter" ? "بكتاب رسمي" : "على الاستمارة"}</div>` : ""}</td>
       <td>${fmt(l.from)}${l.type === "hourly" ? (l.time ? ` <span class="small muted">${l.time}</span>` : "") : l.to !== l.from ? `<div class="small muted">إلى ${fmt(l.to)}</div>` : ""}</td>
-      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}${l.status === "pending_paper" && l.sup ? `<div style="margin-top:3px">${supPill(l)}</div>` : ""}</td>
+      <td><b>${dur(l)}</b></td><td class="wrap small" style="min-width:120px">${esc(l.pay || "")}</td><td>${stPill(l.status)}${["pending_paper", "open_hourly"].includes(l.status) && l.sup ? `<div style="margin-top:3px">${supPill(l)}</div>` : ""}</td>
       <td>${l.orderNo ? `<span class="small">${esc(l.orderNo)}<br>${fmt(l.orderDate)}</span>` : l.status === "approved" ? `<span class="small muted">غير مطلوب</span>` : "—"}</td>
       <td><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn sm sec" data-lv="${l.id}">تفاصيل</button>${l.orderNo ? `<button class="btn sm acc" data-lvprint="${l.id}">طباعة الأمر</button>` : ""}</div></td></tr>`;
   }), "لا توجد إجازات");
@@ -497,7 +500,7 @@ function editLeave(pre = {}) {
       <div><label id="lFrom">من تاريخ</label><input type="date" name="from" value="${pre.from || ""}"></div>
       <div id="wTo"><label>إلى تاريخ</label><input type="date" name="to" value="${pre.to || ""}"></div>
       <div id="wHours"><label>عدد الساعات</label><input type="number" name="hours" min="1" max="${(+LV().hourlyDayLimit || LV().hoursPerDay - 1)}" step="1"></div>
-      <div id="wTime"><label>من الساعة</label><input type="time" name="time" value="${cfg().workEnd > "13:00" ? "12:30" : "08:00"}"></div>
+      <div id="wTime"><label id="lTime">من الساعة</label><input type="time" name="time" value="${byHR ? (cfg().workEnd > "13:00" ? "12:30" : "08:00") : new Date().toTimeString().slice(0, 5)}"></div>
       <div id="wSTime"><label>ساعة سحب الاستمارة</label><input type="time" name="stime"></div>
       <div id="wDest"><label>الجهة الصحية</label><select name="dest">${opts([["in", "داخل المركز"], ["out", "خارج المركز"]], "out")}</select></div>
       <div id="wDestN"><label>اسم الجهة الصحية</label><input name="destName" placeholder="مثال: مستشفى الحسين التعليمي"></div>
@@ -518,7 +521,7 @@ function editLeave(pre = {}) {
       const upd = () => {
         const t = g("type").value, sk = t === "sick", eId = byHR ? g("empId").value : S.me.empId, e = emp(eId);
         ["wPath", "wDest", "wDestN"].forEach(i => show(i, sk)); show("wSTime", sk && g("path").value === "referral");
-        show("wTo", !sk && t !== "hourly"); show("wHours", t === "hourly"); show("wTime", t === "hourly");
+        show("wTo", !sk && t !== "hourly"); show("wHours", t === "hourly" && byHR); show("wTime", t === "hourly"); $("#lTime", el).textContent = byHR ? "من الساعة" : "ساعة الخروج";
         show("wBirth", ["prenatal", "postnatal", "maternity", "childcare"].includes(t)); show("wTwins", t === "childcare");
         show("wComm", ["longsick", "study", "unpaid", "abroad", "long5", "carer"].includes(t)); show("wUK", t === "unpaid");
         $("#lComm", el).textContent = t === "abroad" ? "رقم وتاريخ كتاب موافقة دائرة الصحة (لما زاد على صلاحية المركز)" : t === "unpaid" ? "رقم وتاريخ كتاب الموافقة / المستند المؤيد" : "رقم وتاريخ قرار اللجنة الطبية / كتاب الموافقة"; show("wRep", ["maternity", "iddah", "longsick"].includes(t));
@@ -543,7 +546,7 @@ function editLeave(pre = {}) {
         $("#wCap", el) && $("#wCap", el).classList.toggle("hide", !v.overCap);
         ok.disabled = v.err.length > 0 || (v.overCap && g("direct")?.checked && !g("capOk")?.checked);
       };
-      const read = () => { const t = g("type").value; return { empId: byHR ? g("empId").value : S.me.empId, type: t, from: g("from").value, to: t === "hourly" ? g("from").value : g("to").value, hours: t === "hourly" ? Number(g("hours").value) : 0, time: t === "hourly" ? g("time").value : "",
+      const read = () => { const t = g("type").value; return { empId: byHR ? g("empId").value : S.me.empId, type: t, from: g("from").value, to: t === "hourly" ? g("from").value : g("to").value, hours: t === "hourly" && byHR ? Number(g("hours").value) : 0, time: t === "hourly" ? g("time").value : "", open: t === "hourly" && !byHR,
         birth: g("birth").value, twins: !!g("twins").value, unpaidKind: t === "unpaid" ? g("unpaidKind").value : "", capOk: !!g("capOk")?.checked, committee: g("committee").value.trim(), report: g("report").value.trim(), addr: g("addr").value.trim(), sub: g("sub").value, reason: g("reason").value.trim(), byHR }; };
       el._read = read;
       $$("input,select,textarea", el).forEach(i => { i.addEventListener("change", upd); i.addEventListener("input", upd); }); upd();
@@ -553,12 +556,13 @@ function editLeave(pre = {}) {
       if (g("type").value === "sick") return createSickCase(el);
       const r = el._read(), v = validate(r); if (v.err.length) throw new Error("الطلب غير مستوفٍ للضوابط");
       const direct = byHR && g("direct")?.checked;
-      const l = { ...r, days: v.days, pay: v.pay, split: v.split, status: direct ? "approved" : "pending_paper", history: [] };
+      const l = { ...r, days: v.days, pay: v.pay, split: v.split, status: direct ? "approved" : r.open ? "open_hourly" : "pending_paper", history: [] }; delete l.open;
       if (pre.self && ["admin", "hr"].includes(S.me.role)) l.selfReq = true;
       if (direct) l.archived = true;
-      hist(l, direct ? "إدخال إجازة معتمدة مسبقاً (أرشفة)" : byHR ? "تسجيل الطلب من موظف الإجازات" : "تقديم الطلب");
+      hist(l, direct ? "إدخال إجازة معتمدة مسبقاً (أرشفة)" : byHR ? "تسجيل الطلب من موظف الإجازات" : l.status === "open_hourly" ? `تقديم إجازة زمنية: خروج الساعة ${l.time} والعودة مفتوحة` : "تقديم الطلب");
       if (direct && needsOrder(l)) l.wantOrder = true;
       const s = await saveLeave(l); render();
+      if (s.status === "open_hourly") { modal({ title: "سُجّل خروجك ✔", size: "sm", body: `<div class="lmsg info">سُجّل خروجك الساعة <b>${esc(s.time)}</b> بتاريخ ${fmt(s.from)}، ووقت العودة مفتوح.<br>عند عودتك راجع موظف الإجازات ليُقفل الخروج ويثبّت المدة بحضورك، ثم تُملأ الاستمارة وتُوقَّع.${s.sup ? `<br>أُرسل الطلب إلى مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) للموافقة.` : ""}</div>` }); return; }
       if (!direct) { const b = balances(emp(s.empId)); modal({ title: "تم تسجيل الطلب ✔", size: "sm",
         body: `<div class="lmsg info">الخطوات التالية:<br>1. املأ استمارة الوزارة الخاصة بالإجازة.<br>2. ${s.sup ? `ينتظر الطلب موافقة مسؤولك المباشر (<b>${esc(supName(s.sup))}</b>) في النظام، ` : ""}واحصل على توقيع المسؤول المباشر ثم المدير على الاستمارة.<br>3. سلّم الأصل الموقّع إلى شعبة الموارد البشرية.</div>
         ${["regular", "hourly"].includes(s.type) ? `<div class="lmsg ok">بعد هذا الطلب: الرصيد الشهري <b>${b.monthly}</b> يوم · الرصيد المتراكم <b>${b.accum}</b> يوم</div>` : ""}` }); }
@@ -594,16 +598,23 @@ function closeHourly(id) {
   modal({
     title: `إقفال الخروج الزمني — ${esc(e?.name)} <span class="small muted">${esc(l.ref)}</span>`, ok: "إقفال وتثبيت المدة", okClass: "ok",
     body: `<div class="form"><div class="full"><div class="lmsg info">خرج الساعة <b>${esc(l.time)}</b> بتاريخ ${fmt(l.from)}.${rt ? ` سُجّلت عودته في نظام المرضى الساعة <b>${esc(rt.at.slice(11, 16))}</b> (بواسطة ${esc(rt.by || "—")})${est ? ` — أي نحو <b>${est}</b> دقيقة` : ""}. للمقارنة فقط.` : " لم تُسجَّل عودته في نظام المرضى بعد."}</div></div>
-      <div class="full"><label>المدة الفعلية (ساعات) <span class="req">*</span></label><input type="number" name="hours" min="1" max="${(+P.hourlyDayLimit || P.hoursPerDay - 1)}" step="1"></div>
+      <div><label>ساعة العودة <span class="req">*</span></label><input type="time" name="back" value="${rt ? rt.at.slice(11, 16) : new Date().toTimeString().slice(0, 5)}"></div>
+      <div><label>المدة المثبّتة (ساعات) <span class="req">*</span></label><input type="number" name="hours" min="1" max="${(+P.hourlyDayLimit || P.hoursPerDay - 1)}" step="1"><div class="hint" id="hh"></div></div>
+      <div class="full"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" name="present" style="width:auto"> أُقفل الخروج بحضور الموظف مقدّم الإجازة</label></div>
       <div class="full"><label>ملاحظة</label><input name="note"></div><div class="full" id="chk"></div></div>`,
-    onMount: el => { const g = n => $(`[name="${n}"]`, el), upd = () => { const ok = $("[data-ok]", el.closest(".modal-bg")), h = Number(g("hours").value);
-        if (!h) { $("#chk", el).innerHTML = ""; ok.disabled = true; return; } const v = validate({ ...l, hours: h, status: "pending_paper" }); $("#chk", el).innerHTML = msgs(v); ok.disabled = v.err.length > 0; };
-      $$("input", el).forEach(i => { i.addEventListener("input", upd); i.addEventListener("change", upd); }); upd(); },
+    onMount: el => { const g = n => $(`[name="${n}"]`, el);
+      const fromBack = () => { const m = toMin(g("back").value) - toMin(l.time); $("#hh", el).textContent = m > 0 ? `مدة الخروج ${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : "ساعة العودة قبل ساعة الخروج"; if (m > 0) g("hours").value = Math.max(1, Math.ceil(m / 60 - 1e-9)); };
+      const upd = () => { const ok = $("[data-ok]", el.closest(".modal-bg")), h = Number(g("hours").value);
+        if (!h) { $("#chk", el).innerHTML = ""; ok.disabled = true; return; } const v = validate({ ...l, hours: h, status: "pending_paper" }); $("#chk", el).innerHTML = msgs(v); ok.disabled = v.err.length > 0 || !g("present").checked; };
+      g("back").addEventListener("change", () => { fromBack(); upd(); }); g("back").addEventListener("input", () => { fromBack(); upd(); });
+      $$("input", el).forEach(i => { i.addEventListener("input", upd); i.addEventListener("change", upd); }); fromBack(); upd(); },
     onOk: async el => {
       const g = n => $(`[name="${n}"]`, el), h = Number(g("hours").value), x = { ...l, history: [...(l.history || [])] }, v = validate({ ...l, hours: h, status: "pending_paper" });
       if (!h || v.err.length) throw new Error("المدة تخالف الضوابط");
-      Object.assign(x, { hours: h, days: 0, pay: v.pay || "براتب تام", status: "pending_paper", fromOpen: true });
-      hist(x, `إقفال الخروج الزمني وتثبيت المدة (${h} ساعة)`, g("note").value.trim());
+      if (!g("present").checked) throw new Error("يُقفل الخروج بحضور الموظف مقدّم الإجازة");
+      if (!g("back").value || toMin(g("back").value) <= toMin(l.time)) throw new Error("ساعة العودة يجب أن تكون بعد ساعة الخروج");
+      Object.assign(x, { hours: h, days: 0, pay: v.pay || "براتب تام", status: "pending_paper", fromOpen: true, backTime: g("back").value, closedBy: S.me.name });
+      hist(x, `إقفال الخروج الزمني بحضور الموظف: عاد الساعة ${g("back").value}، وثُبّتت المدة ${h} ساعة`, g("note").value.trim());
       const s = await saveLeave(x);
       modal({ title: "أُقفل الخروج ✔", size: "sm", body: `<div class="lmsg info">تُملأ استمارة الإجازة الزمنية وتُوقَّع (المسؤول المباشر ثم المدير)، وتُعتمد بعد تسليم الأصل الموقّع.</div>` }); render();
     }
@@ -693,7 +704,7 @@ function showLeave(id) {
   modal({
     title: `إجازة ${esc(tn(l))} ${stPill(l.status)}`,
     body: `<div class="tbl-wrap"><table class="nocard">${row("الموظف", `${esc(e.name)} (${esc(e.empNo)}) — ${esc(e.jobTitle || "")} / ${esc(deptName(e.deptId))}`)}
-      ${row("الفترة", l.status === "open_hourly" ? `${fmt(l.from)} — خرج الساعة <b>${esc(l.time || "")}</b> ولم تُثبَّت مدة الخروج بعد` : SICK_OPEN.includes(l.status) ? fmt(l.from) + (l.sickCase?.time ? " " + l.sickCase.time : "") : `${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + l.days + " يوم"}`)}
+      ${row("الفترة", l.status === "open_hourly" ? `${fmt(l.from)} — خرج الساعة <b>${esc(l.time || "")}</b> ولم تُثبَّت مدة الخروج بعد` : SICK_OPEN.includes(l.status) ? fmt(l.from) + (l.sickCase?.time ? " " + l.sickCase.time : "") : `${fmt(l.from)}${l.type === "hourly" ? ` الساعة ${esc(l.time || "")}${l.backTime ? ` حتى ${esc(l.backTime)}` : ""} لمدة ${l.hours} ساعة` : " إلى " + fmt(l.to) + " — " + l.days + " يوم"}`)}
       ${row("وقت العودة في نظام المرضى", rt ? `<b>${esc(rt.at.slice(11, 16))}</b> — سجّله ${esc(rt.by || "—")} <span class="small muted">(للمقارنة فقط؛ القرار لموظف الإجازات)</span>` : "")}${row("الراتب", esc(l.pay))}${row("الحالة المرضية", l.sickCase ? `${l.sickCase.path === "referral" ? "إحالة أثناء الدوام" : "حالة مفاجئة"} — ${l.sickCase.dest === "in" ? "داخل المركز" : "خارج المركز"} ${esc(l.sickCase.destName || "")}` : "")}
       ${row("كتاب الجهة الصحية", l.letter ? `${esc(l.letter.inst)} المرقم (${esc(l.letter.no)}) في ${fmt(l.letter.date)}` : "")}
       ${row("تاريخ الولادة/الميلاد", l.birth ? fmt(l.birth) + (l.twins ? " (توأم)" : "") : "")}${row("اللجنة الطبية/الموافقة", esc(l.committee))}${row("التقرير/المستند", esc(l.report))}

@@ -366,3 +366,15 @@ a.btn{text-decoration:none}
 .botnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;border-radius:12px;color:#5b6b68;text-decoration:none;font-size:13px;font-weight:600}
 .botnav a.on{color:var(--pri);background:#e8f3f1}
 body:has(.botnav) #as-fab{translate:0 -70px}
+
+/* تنظيم العمل: قوائم المهام وأزرار التصفية ونافذة الموظف السريعة */
+.tabbar{display:flex;align-items:center;gap:8px;margin-bottom:16px}.tabbar .tabs{flex:1;margin:0;min-width:0}.tabbar .gear.on{background:var(--pri);color:#fff}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}.chips button{border:1px solid var(--line);border-radius:999px;padding:6px 13px;font:inherit;font-size:.84rem;white-space:nowrap;background:#fff;font-weight:700;color:var(--mut);cursor:pointer}
+.chips button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.tk-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}.tk-row:last-child{border-bottom:0}.tk-row .grow{flex:1;min-width:0}
+.tk-row [data-q]{cursor:pointer}.tk-sub{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.tk-sec{display:flex;align-items:center;gap:8px;margin:12px 2px 6px;font-weight:800}.tk-sec .n{background:var(--pri);color:#fff;border-radius:999px;padding:0 9px;font-size:.78rem}
+.sheet-bg{position:fixed;inset:0;background:rgba(10,30,28,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:640px;max-height:85vh;overflow:auto;padding:14px 16px 20px;box-shadow:0 -10px 40px rgba(0,0,0,.3);animation:shup .18s ease-out}
+.sheet .grip{width:44px;height:5px;border-radius:9px;background:#cfd8d6;margin:0 auto 12px}.sheet-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+@keyframes shup{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}

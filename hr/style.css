@@ -167,6 +167,7 @@ td.wrap{white-space:normal;min-width:140px}
   .kpis>.kpi:last-child:nth-child(odd){grid-column:1/-1}
   .kpi .v{font-size:1.4rem}
   .toolbar input[type=search]{min-width:0;flex:1 1 100%}
+  .toolbar input.big-q{flex:1 1 100%;min-width:0}
   .hbar .r{grid-template-columns:105px 1fr 36px}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39}
 }
@@ -178,9 +179,16 @@ a.btn{text-decoration:none}
 .lmsg{border-radius:9px;padding:7px 12px;margin:5px 0;font-size:13px;line-height:1.7}
 .lmsg.err{background:var(--bad-soft);color:var(--bad)}.lmsg.warn{background:var(--warn-soft);color:#8a5a0a}.lmsg.ok{background:var(--ok-soft);color:var(--ok)}.lmsg.info{background:var(--info-soft);color:var(--info)}
 .lhist{font-size:12px;color:var(--mut);border-inline-start:3px solid var(--line);padding-inline-start:10px;margin-top:10px;line-height:1.9}
-.lcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
-.lcal>div{background:#fff;border:1px solid var(--line);border-radius:7px;min-height:70px;padding:4px;font-size:11px;overflow:hidden}
-.lcal .h{background:#f1f5f4;min-height:auto;text-align:center;font-weight:700;color:var(--pri)}
+.lcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px;max-width:640px}
+.lcal>div,.lcal>button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:3px;font-size:11px;overflow:hidden}
+.lcal>button{aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;font:inherit;color:inherit}
+.lcal>button .d{font-size:13px}.lcal>button .n{background:var(--pri);color:#fff;border-radius:999px;min-width:20px;padding:0 6px;font-size:11px;font-weight:800;line-height:18px}
+.lcal>button .n.pp{background:var(--acc)}.lcal>button .x{color:var(--bad);font-weight:800}
+.lcal>button.tdy{border-color:var(--pri2);border-width:2px}.lcal>button.sel{outline:3px solid var(--pri);outline-offset:-1px}
+.cal-day{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.toolbar input.big-q{flex:1 1 260px;min-width:220px;font-size:15px;padding:11px 14px}
+.lv-tb .btn.sm{font-size:13px}
+.lcal .h{background:#f1f5f4;min-height:auto;font-size:10px;padding:4px 0;text-align:center;font-weight:700;color:var(--pri)}
 .lcal .we{background:#f7f1e6}.lcal .hol{background:#fbe9e7}.lcal .d{font-weight:800}
 .lcal .e{background:var(--pri-soft);border-radius:4px;margin-top:2px;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lguide p{line-height:2;margin:0 0 8px}
@@ -213,6 +221,7 @@ a.btn{text-decoration:none}
   .tbl-wrap table:not(.nocard) td:empty{display:none}
   .tabs{scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
   .tabs button,.tabs a{flex:none}
+  .tabs button{font-size:14px;padding:8px 12px}
 }
 
 /* ---------- الكتب الرسمية ---------- */

@@ -261,7 +261,10 @@ const PAGES = {
   manager: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["leaves", "الإجازات", "leave"], ["myleaves", "إجازاتي", "me"], ["reports", "التقارير", "chart"]],
 };
 
-function render() {
+function keepTabs(k, sl) { requestAnimationFrame(() => document.querySelectorAll(".tabs").forEach(bar => { const on = bar.querySelector("button.on"); if (!on) return;
+  if (k && sl != null && bar.querySelector(`[data-tab^="${k}:"]`)) bar.scrollLeft = sl;
+  const r = on.getBoundingClientRect(), br = bar.getBoundingClientRect(); if (r.left < br.left || r.right > br.right) bar.scrollLeft += r.left < br.left ? r.left - br.left - 16 : r.right - br.right + 16; })); }
+function render() { setTimeout(() => keepTabs(), 0);
   const root = $("#root");
   if (typeof asFab === "function") asFab();   // أيقونة المساعد الإداري العائمة
   if (!S.me) return renderLogin(root);
@@ -287,7 +290,7 @@ function render() {
   const v = $("#view");
   ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
   v.onclick = e => {
-    const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"); S.sub[k] = val; render(); return; }
+    const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"), sl = t.parentElement.scrollLeft; S.sub[k] = val; render(); keepTabs(k, sl); return; }
     const g = e.target.closest("[data-go]"); if (g && !e.target.closest("button,a,input,select")) location.hash = g.dataset.go;
   };
   $$(".scrim").forEach(s => s.remove());

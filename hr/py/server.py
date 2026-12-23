@@ -330,7 +330,7 @@ def save_notify(con, u, coll, od, it):
     if coll == "leaves":
         lid, lt, en = it["id"], it.get("type"), emp_name(con, it.get("empId"))
         when = it.get("from") or ""
-        if not od and it.get("status") == "pending_paper" and (u["role"] in SELF_ROLES or (it.get("empId") == u["emp_id"] and not it.get("byHR"))):
+        if not od and it.get("status") in ("pending_paper", "open_hourly") and (u["role"] in SELF_ROLES or (it.get("empId") == u["emp_id"] and not it.get("byHR"))):
             sup = it.get("sup") or {}
             if sup.get("status") == "pending":
                 to = users_of_emp(con, sup["empId"]) if sup.get("empId") else []
@@ -1015,7 +1015,7 @@ class H(BaseHTTPRequestHandler):
                 if not l:
                     return self.err("الطلب غير موجود", 404)
                 sup = l.get("sup") or {}
-                if l.get("status") != "pending_paper" or sup.get("status") != "pending":
+                if l.get("status") not in ("pending_paper", "open_hourly") or sup.get("status") != "pending":
                     return self.err("هذا الطلب لم يعد بانتظار موافقتك؛ حدّث الصفحة", 409)
                 if l.get("empId") == u["emp_id"]:
                     return self.err("لا يمكنك الموافقة على طلبك", 403)
@@ -1161,13 +1161,14 @@ class H(BaseHTTPRequestHandler):
                                 if it.get("type") in HR_ONLY_LEAVES:
                                     return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات", 403)
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
-                                it.update({"empId": u["emp_id"], "status": "pending_paper", "byHR": False})
+                                hr_open = it.get("type") == "hourly" and not od   # الزمنية: تُسجَّل ساعة الخروج وتبقى العودة مفتوحة لحين إقفالها من موظف الإجازات
+                                it.update({"empId": u["emp_id"], "status": "open_hourly" if hr_open else "pending_paper", "byHR": False, **({"hours": 0} if hr_open else {})})
                         cap_err = leave_cap_err(con, it)   # قواعد المنع الصارمة: لا يُحفظ طلب يتجاوز السقف
                         if cap_err:
                             return self.err(cap_err)
                         if od and "sup" in od:
                             it["sup"] = od["sup"]          # لا يُعدَّل قرار المسؤول إلا من حسابه
-                        elif not od and it.get("status") == "pending_paper" and it.get("type") not in SUP_FREE:
+                        elif not od and (it.get("status") == "pending_paper" or (it.get("status") == "open_hourly" and not it.get("byHR"))) and it.get("type") not in SUP_FREE:
                             it["sup"] = {"status": "pending", "empId": supervisor_of(con, it.get("empId"))}
                         if it.get("status") == "approved" and od and od.get("status") == "pending_paper" \
                                 and (it.get("sup") or {}).get("status") == "pending" and sup_online(con, it["sup"]):

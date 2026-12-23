@@ -413,10 +413,12 @@ function changePassword(forced) {
 
 /* ================== الإشعارات والصورة الشخصية ================== */
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
-const NGO = { sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance" };
+const NGO = { sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
+  myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
+  hr_promotions: () => "#/promotions", hr_documents: () => "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
 const unreadN = () => notifs().filter(n => !n.read).length;
-const nGo = n => (NGO[n.kind] || (() => "#/home"))();
+const nGo = n => (NGO[n.kind] || (() => "#/home"))(n);
 const nSub = n => [typeof TYPES !== "undefined" && n.lt && TYPES[n.lt] ? TYPES[n.lt].n : "", /^\d{4}-\d\d-\d\d$/.test(n.text || "") ? fmt(n.text) : n.text].filter(Boolean).join(" · ");
 function ago(at) {
   const t = new Date(String(at).replace(" ", "T")), m = Math.round((Date.now() - t) / 60000);

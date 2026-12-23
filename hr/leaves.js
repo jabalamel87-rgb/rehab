@@ -441,7 +441,7 @@ function needsOrder(l) {
 }
 const msgs = v => [...v.info.map(x => `<div class="lmsg info">${esc(x)}</div>`), ...v.warn.map(x => `<div class="lmsg warn">⚠ ${esc(x)}</div>`), ...v.err.map(x => `<div class="lmsg err">✖ ${esc(x)}</div>`)].join("") + (v.err.length ? "" : `<div class="lmsg ok">✔ مستوفٍ للضوابط</div>`);
 const hist = (l, act, note = "", extra = {}) => { l.history = [...(l.history || []), { by: S.me.name || S.me.username, role: roleLabel(S.me), act, note, at: new Date().toISOString(), ...extra }]; };
-const saveLeave = async l => { const s = await save("leaves", l); normLeaves(); return s; };
+const saveLeave = async l => { if (l.wantOrder && !l.orderNo) l.orderBy = S.me.name || S.me.username; const s = await save("leaves", l); normLeaves(); return s; };  // orderBy = موظف الإجازات الذي أصدر الأمر (يُطبع أسفله)
 
 /* ---------- جدول الإجازات ---------- */
 const dur = l => l.status === "open_hourly" ? "مفتوحة" : l.type === "hourly" ? `${num(l.hours)} ساعة` : (SICK_OPEN.includes(l.status) || l.status === "closed_nogrant" ? "—" : `${num(l.days)} يوم`);
@@ -744,7 +744,7 @@ function printOrder(id) {
   const pre = l.letter ? `استناداً إلى كتاب (${l.letter.inst}) ذي العدد (${l.letter.no}) في ${fmt(l.letter.date)}، ${auTxt}، تقرر ما يأتي:` : `استناداً إلى أحكام ${T.law}، ${auTxt}، تقرر ما يأتي:`;
   const body = [pre, `1. ${main}`, `2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.`].join("\n");
   const cc = String(P.orderCopies || "").split("\n").map(s => s.trim()).filter(Boolean).map(s => s === "الموظف المعني" && isF(e) ? "الموظفة المعنية" : s);
-  const by = [...(l.history || [])].reverse().find(h => /اعتماد|الأمر/.test(h.act || ""))?.by;
+  const by = l.orderBy || [...(l.history || [])].reverse().find(h => /اعتماد|الأمر|منح إجازة/.test(h.act || ""))?.by;
   printLetter({ type: "order", number: l.orderNo || "", date: l.orderDate || today(), showNo: !!l.orderNo, greet: "", close: "", body, cc,
     signerJob: P.orderSignTitle || "", signer: P.orderSignName || "", signerTitle: P.orderSignPost || "", font: cf.font || "Arial",
     createdBy: by || S.me?.name || "", createdAt: l.orderDate || today() });

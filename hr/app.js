@@ -572,6 +572,13 @@ const EMP_FIELDS = () => {
     ["notes", "ملاحظات", "textarea", null, 0, 1],
   ];
 };
+// حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_FIELDS_BY_PERM في server.py)
+const EMP_PERM_FIELDS = { promotions: ["grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren"],
+  leaves: ["balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"], attendance: ["bioId", "centerJoinDate"], documents: ["notes"], salary: ["alwMarital", "alwChildren", "degree", "marital", "children"] };
+const empEditable = () => can("employees") ? null : new Set(Object.keys(EMP_PERM_FIELDS).filter(can).flatMap(p => EMP_PERM_FIELDS[p]));
+const canEditEmp = () => { const x = empEditable(); return !x || x.size > 0; };
+const EMP_FIELDS_FOR = () => { const x = empEditable(), F = EMP_FIELDS(); if (!x) return F; const out = []; let sect = null;
+  F.forEach(f => { if (f[0] === "sect") sect = f; else if (x.has(f[0])) { if (sect) { out.push(sect); sect = null; } out.push(f); } }); return out; };
 function fieldHTML(f, rec) {
   if (f[0] === "sect") return `<div class="sect">${f[1]}</div>`;
   const [k, l, type, list, req, full] = f; const val = rec[k] ?? "";
@@ -589,12 +596,12 @@ function editEmployee(rec = {}) {
   if (isNew) rec = { status: "مستمر", employmentType: "ملاك دائم", gender: "ذكر", ...rec };
   modal({
     title: isNew ? "إضافة موظف جديد" : "تعديل بيانات: " + esc(rec.name),
-    body: `<div class="form">${EMP_FIELDS().map(f => fieldHTML(f, { ...rec, divId: rec.divId || deptOf(rec.deptId)?.divId || "" })).join("")}</div>`,
+    body: `${empEditable() ? `<div class="lmsg info">تعدّل الحقول المتعلقة بواجبك فقط.</div>` : ""}<div class="form">${EMP_FIELDS_FOR().map(f => fieldHTML(f, { ...rec, divId: rec.divId || deptOf(rec.deptId)?.divId || "" })).join("")}</div>`,
     onMount: el => { // الوحدات تُعرض حسب الشعبة المختارة، واختيار وحدة تابعة لشعبة يضبط الشعبة
-      const dv = $('[name="divId"]', el), dp = $('[name="deptId"]', el); if (!dv || !dp) return;
-      const fill = () => { const cur = dp.value, L = S.d.departments.filter(d => dv.value ? d.divId === dv.value : !d.divId);
+      const dv = $('[name="divId"]', el), dp = $('[name="deptId"]', el);
+      if (dv && dp) { const fill = () => { const cur = dp.value, L = S.d.departments.filter(d => dv.value ? d.divId === dv.value : !d.divId);
         dp.innerHTML = opts(L.map(d => [d.id, d.name]), L.some(d => d.id === cur) ? cur : "", "—"); };
-      dv.onchange = fill; dp.onchange = () => { const d = deptOf(dp.value); if (d?.divId && d.divId !== dv.value) { dv.value = d.divId; fill(); } }; fill();
+      dv.onchange = fill; dp.onchange = () => { const d = deptOf(dp.value); if (d?.divId && d.divId !== dv.value) { dv.value = d.divId; fill(); } }; fill(); }
       const ac = $('[name="apptCert"]', el), gr = $('[name="grade"]', el), st = $('[name="stage"]', el);
       if (ac && gr && st) ac.addEventListener("change", () => { const x = APPT_CERT[ac.value]; if (x && (isNew || !gr.value)) { gr.value = x[1]; st.value = x[2]; gr.dispatchEvent(new Event("change")); toast(`درجة التعيين: الدرجة ${x[1]} المرحلة ${x[2]} — راتب اسمي ${money(salaryOf(x[1], x[2]))}`); } });
       // ربط صارم: الدرجة ↔ العنوان الوظيفي، والراتب الاسمي من الدرجة والمرحلة
@@ -606,9 +613,9 @@ function editEmployee(rec = {}) {
         st.addEventListener("input", show); gr.addEventListener("input", show); show(); } },
     onOk: async el => {
       const v = formVals(el);
-      const miss = EMP_FIELDS().filter(f => f[4] && !v[f[0]] && v[f[0]] !== 0).map(f => f[1]);
+      const miss = EMP_FIELDS_FOR().filter(f => f[4] && !v[f[0]] && v[f[0]] !== 0).map(f => f[1]);
       if (miss.length) throw new Error("حقول مطلوبة: " + miss.join("، "));
-      if (S.d.employees.some(e => e.empNo === v.empNo && e.id !== rec.id)) throw new Error("الرقم الوظيفي مستخدم لموظف آخر");
+      if (v.empNo && S.d.employees.some(e => e.empNo === v.empNo && e.id !== rec.id)) throw new Error("الرقم الوظيفي مستخدم لموظف آخر");
       if (v.grade && (v.grade < 1 || v.grade > 10)) throw new Error("الدرجة يجب أن تكون بين 1 و10");
       if (v.stage && (v.stage < 1 || v.stage > maxStageOf({ ...rec, ...v }))) throw new Error("المرحلة خارج المدى");
       { const x = v.jobTitle && v.grade ? ladderOf({ ...rec, ...v }) : null; if (x && x.g !== Number(v.grade)) throw new Error(`العنوان الوظيفي «${v.jobTitle}» مقرر للدرجة ${x.g} لا للدرجة ${v.grade}.`); }
@@ -681,7 +688,7 @@ function pgEmp(v, id) {
   <div class="card"><div class="toolbar" style="margin:0"><div style="transform:scale(1.15);transform-origin:right">${person(e)}</div><span class="grow"></span>
    <a class="btn sec no-print" href="#/employees">رجوع</a><button class="btn sec no-print" onclick="window.print()">طباعة</button>
    ${S.me.role === "admin" ? `<button class="btn sec no-print" id="acct">حساب الدخول</button>` : ""}
-   ${can("employees") ? `<button class="btn no-print" id="ed">تعديل البيانات</button>` : ""}${S.me.role === "admin" ? `<button class="btn bad no-print" id="dl">حذف</button>` : ""}</div></div>
+   ${canEditEmp() ? `<button class="btn no-print" id="ed">تعديل البيانات</button>` : ""}${S.me.role === "admin" ? `<button class="btn bad no-print" id="dl">حذف</button>` : ""}</div></div>
   ${tabs("emp", [["info", "البيانات"], ["leaves", "الإجازات"], ["att", "الدوام"], ["docs", "الكتب والعقوبات"], ["promo", "العلاوات والترقيات"]].concat(can("documents") && typeof empArchiveTab === "function" ? [["arch", "🗄️ الأرشيف"]] : []))}${body}`;
   if (tab === "arch" && typeof bindEmpArchive === "function") bindEmpArchive(v);
   $("#ed") && ($("#ed").onclick = () => editEmployee({ ...e }));

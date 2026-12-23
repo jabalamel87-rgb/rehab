@@ -159,6 +159,22 @@ def leave_cap_err(con, it):
         if h >= (cap("hoursPerDay") or 7):
             return f"مرفوض: الإجازة الزمنية أقل من يوم دوام ({n(cap('hoursPerDay') or 7)} ساعات)؛ للمدة الأطول تُقدَّم إجازة اعتيادية."
         day = str(it.get("from") or "")[:10]
+        # منع صارم: الزمنية داخل الدوام الرسمي فقط (لا تُقدَّم في الليل ولا في العطلة الأسبوعية)
+        if not it.get("fromInquiry"):
+            st = _rec(con, "settings", "main") or {}
+            tmin = lambda s: int(str(s)[:2]) * 60 + int(str(s)[3:5])
+            ws, we = st.get("workStart") or "08:00", st.get("workEnd") or "14:30"
+            try:
+                if day and (datetime.strptime(day, "%Y-%m-%d").weekday() + 1) % 7 in (st.get("weekend") or [5, 6]):
+                    return "مرفوض: التاريخ المحدد عطلة أسبوعية."
+                if it.get("time"):
+                    tm = tmin(it["time"])
+                    if tm < tmin(ws) or tm >= tmin(we):
+                        return f"مرفوض: ساعة الخروج ({it['time']}) خارج الدوام الرسمي ({ws}–{we})."
+                    if h and h > -(-(tmin(we) - tm) // 60):
+                        return f"مرفوض: المدة تتجاوز نهاية الدوام الرسمي ({we})."
+            except ValueError:
+                return "مرفوض: صيغة التاريخ أو الساعة غير صحيحة."
         same = [d for d in _emp_leaves(con, it) if d.get("type") == "hourly" and str(d.get("from") or "")[:10] == day and not d.get("fromInquiry")]
         if same and not it.get("fromInquiry"):   # منع صارم: زمنية واحدة في اليوم (عدا التأخير الذي يُستقطع تلقائياً)
             return "مرفوض: الإجازة الزمنية مرة واحدة في اليوم، وللموظف إجازة زمنية مسجلة في هذا اليوم."
@@ -357,6 +373,73 @@ def save_notify(con, u, coll, od, it):
                 notify(con, staff_with(con, "attendance"), f"أجاب {emp_name(con, it.get('empId'))} عن استفسار {kind}", "hrinq", it["id"], it.get("date", ""), skip=me)
             elif b.get("decision") and b.get("decision") != a.get("decision"):
                 notify(con, users_of_emp(con, it.get("empId")), f"صدر القرار في استفسار {kind} بتاريخ {'/'.join(reversed(str(it.get('date', '')).split('-')))}", "myinq", it["id"], "", skip=me)
+
+
+# إشعارات التغيير: كل إضافة أو تعديل أو حذف يجريه موظف في الموارد البشرية يصل إشعاراً إلى الموظف المختص بالقسم
+# (صاحب الصلاحية ومدير الموارد البشرية) عدا من أجراه، ويصل الموظفَ المعنيَّ ما يخصه (كتاب، علاوة، ترقية، تعديل ملفه).
+CHG_COLL = {"employees": "بيانات الموظفين", "leaves": "الإجازات", "attendance": "الدوام", "promotions": "العلاوات والترقيات",
+            "documents": "الكتب والأوامر", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية"}
+CHG_FIELDS = {"name": "الاسم", "empNo": "الرقم الوظيفي", "jobTitle": "العنوان الوظيفي", "deptId": "الوحدة", "divId": "الشعبة", "category": "الفئة",
+              "employmentType": "نوع التعيين", "status": "الحالة الوظيفية", "grade": "الدرجة", "stage": "المرحلة", "hireDate": "تاريخ التعيين",
+              "lastAllowanceDate": "تاريخ آخر علاوة", "lastPromotionDate": "تاريخ آخر ترقية", "confirmDate": "التثبيت", "apptCert": "شهادة التعيين",
+              "degree": "الشهادة", "marital": "الحالة الزوجية", "children": "عدد الأطفال", "alwMarital": "المخصصات الزوجية", "alwChildren": "مخصصات الأطفال",
+              "deductions": "الاستقطاعات", "phone": "الهاتف", "address": "العنوان", "birthDate": "تاريخ الميلاد", "contractEnd": "انتهاء العقد",
+              "openRegular": "الرصيد الافتتاحي", "balDate": "تاريخ الرصيد", "openSickFull": "رصيد المرضية", "openSickHalf": "رصيد المرضية النصف"}
+CHG_SKIP = {"updatedAt", "createdAt", "createdBy", "history", "id"}
+
+
+def change_notify(con, u, coll, pairs):
+    if u["role"] not in ("admin", "hr") or coll not in CHG_COLL or not pairs:
+        return
+    who, me = u["name"] or u["username"], u["id"]
+    staff = [x for x in staff_with(con, COLL_PERM.get(coll, coll)) if x != me]
+    kind = "hr_" + coll
+    fmtd = lambda d: "/".join(reversed(str(d or "")[:10].split("-")))
+    if len(pairs) > 1:   # حفظ جماعي (استيراد، كتاب شكر عام…): إشعار واحد للمختص
+        notify(con, staff, f"{who}: حفظ جماعي في {CHG_COLL[coll]} ({len(pairs)} سجل)", kind, "", "", skip=me)
+    for od, it in pairs:
+        rec = it or od or {}
+        eid = rec.get("id") if coll == "employees" else rec.get("empId")
+        en = rec.get("name") if coll == "employees" else emp_name(con, eid)
+        ref = eid if coll == "employees" else rec.get("id", "")
+        if it is None:
+            title, mine = f"حذف {who} سجلاً من {CHG_COLL[coll]}: {en}", ""
+        elif coll == "employees":
+            if not od:
+                title, mine = f"أضاف {who} موظفاً جديداً: {en}", ""
+            else:
+                ch = [k for k in set(od) | set(it) if k not in CHG_SKIP and od.get(k) != it.get(k)]
+                if not ch:
+                    continue
+                names = [CHG_FIELDS[k] for k in ch if k in CHG_FIELDS]
+                title = f"عدّل {who} بيانات {en}" + (": " + "، ".join(names[:6]) + ("…" if len(names) > 6 else "") if names else "")
+                mine = "حُدّثت بيانات ملفك الوظيفي" + (": " + "، ".join(names[:6]) if names else "")
+        elif coll == "documents":
+            k = it.get("kind") or "كتاب"
+            title = f"{'أضاف' if not od else 'عدّل'} {who} {k} لـ {en}" + (f" ({it.get('subtype')})" if it.get("subtype") else "")
+            mine = f"صدر لك {k}" + (f": {it.get('subtype')}" if it.get("subtype") else "") + (f" بتاريخ {fmtd(it.get('date'))}" if it.get("date") else "") if not od else ""
+        elif coll == "promotions":
+            k = it.get("kind") or "علاوة / ترقية"
+            title = f"سجّل {who} {k} لـ {en}"
+            mine = f"سُجّلت لك {k}" + (f" إلى الدرجة {it.get('toGrade')} المرحلة {it.get('toStage')}" if it.get("toGrade") else "") if not od else ""
+        elif coll == "leaves":
+            ln = LEAVE_N.get(it.get("type"), it.get("type") or ""); ln = ln[2:] if ln.startswith("ال") else ln
+            if od and od.get("status") == it.get("status"):
+                title = f"عدّل {who} إجازة {en} ({ln})"
+            elif od:
+                title = f"{who}: {LEAVE_ST.get(it.get('status'), 'تغيّرت حالة')} — إجازة {en} ({ln})".replace("إجازتك", "الإجازة").replace("طلب إجازتك", "الطلب")
+            else:
+                title = f"سجّل {who} إجازة {ln} لـ {en}"
+            mine = ""   # الموظف يُبلَّغ بحالة إجازته في save_notify
+        else:
+            if len(pairs) > 1:
+                continue
+            title = f"{'أضاف' if not od else 'عدّل'} {who} {CHG_COLL[coll]} لـ {en}"
+            mine = ""
+        if len(pairs) == 1:
+            notify(con, staff, title, kind, ref, "", skip=me)
+        if mine and eid:
+            notify(con, users_of_emp(con, eid), mine, "myfile", ref, "", skip=me)
 
 
 PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties"}  # تُصفّى للموظف
@@ -1109,9 +1192,13 @@ class H(BaseHTTPRequestHandler):
                     if coll == "leaves" and role != "admin":
                         return self.err("حذف سجلات الإجازات من صلاحية مدير الموارد البشرية (استخدم الإلغاء بدلاً منه)", 403)
                     con.execute("DELETE FROM records WHERE coll=? AND id=?", (coll, rid))
+                    try:
+                        change_notify(con, u, coll, [(od, None)])
+                    except Exception as ex:
+                        print("notify:", ex)
                     audit(con, uname, f"حذف من {coll}", od.get("name") or od.get("type") or rid)
                     return self.send_json({"ok": True})
-                saved = []
+                saved, chg = [], []
                 for it in items:
                     if not isinstance(it, dict):
                         continue
@@ -1163,6 +1250,8 @@ class H(BaseHTTPRequestHandler):
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
                                 hr_open = it.get("type") == "hourly" and not od   # الزمنية: تُسجَّل ساعة الخروج وتبقى العودة مفتوحة لحين إقفالها من موظف الإجازات
                                 it.update({"empId": u["emp_id"], "status": "open_hourly" if hr_open else "pending_paper", "byHR": False, **({"hours": 0} if hr_open else {})})
+                                if hr_open and str(it.get("from") or "")[:10] != datetime.now().strftime("%Y-%m-%d"):
+                                    return self.err("مرفوض: الإجازة الزمنية تُسجَّل في يومها، لحظة الخروج.")
                         cap_err = leave_cap_err(con, it)   # قواعد المنع الصارمة: لا يُحفظ طلب يتجاوز السقف
                         if cap_err:
                             return self.err(cap_err)
@@ -1204,11 +1293,15 @@ class H(BaseHTTPRequestHandler):
                     con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)",
                                 (coll, it["id"], it.get("empId") if coll != "employees" else it["id"],
                                  json.dumps(it, ensure_ascii=False), now()))
-                    saved.append(it)
+                    saved.append(it); chg.append((od, it))
                     try:
                         save_notify(con, u, coll, od, it)
                     except Exception as ex:   # الإشعار لا يُفشل الحفظ
                         print("notify:", ex)
+                try:
+                    change_notify(con, u, coll, chg)
+                except Exception as ex:
+                    print("notify:", ex)
                 label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
                          "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
                          "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",

@@ -46,13 +46,13 @@ COLLECTIONS = list(WRITE.keys())
 RULE_KEYS = {"leaves": {"leave"},
              "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale", "allowances"}}
 # أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
-ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports"]
+ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports", "salary"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
              "letters": "documents", "parties": "documents"}
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate", "alwMarital", "alwChildren", "degree"},
-                      "attendance": {"bioId"}}
+                      "attendance": {"bioId"}, "salary": {"deductions"}}
 # الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
 SELF_ROLES = {"employee", "head", "manager"}

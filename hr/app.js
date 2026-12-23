@@ -181,12 +181,37 @@ function payOf(e) {
   if (e.alwMarital && +A.marital) rows.push(["المخصصات الزوجية", +A.marital]);
   if (kids && +A.child) rows.push([`مخصصات الأطفال (${kids} × ${Number(A.child).toLocaleString("en-US")})`, kids * A.child]);
   const famNote = !e.alwMarital && /^متزوج/.test(e.marital || "") ? "الموظف متزوج ولم يُؤشَّر استحقاقه المخصصات الزوجية في ملفه (تُمنح لأحد الزوجين)." : "";
-  return { rows, total: rows.reduce((s, r) => s + r[1], 0), noCert: !k, famNote };
+  const ded = (e.deductions || []).filter(x => x && x.n && +x.a > 0).map(x => [x.n, +x.a]), total = rows.reduce((s, r) => s + r[1], 0), dedT = ded.reduce((s, r) => s + r[1], 0);
+  return { nom, rows, total, ded, dedT, net: total - dedT, noCert: !k, famNote };
+}
+// بطاقة مختصرة: الراتب الكلي بخط كبير والاسمي تحته، والنقر يعرض التفاصيل
+function payKpi(e) {
+  const p = payOf(e); if (!p) return "";
+  return `<div class="kpi" style="--c:var(--ok);cursor:pointer" data-pay="${e.id}" title="اضغط لعرض التفاصيل"><div class="l">${p.dedT ? "صافي الراتب" : "الراتب الكلي"}</div><div class="v">${money(p.dedT ? p.net : p.total)}</div><div class="s">الاسمي ${money(p.nom)} · التفاصيل ‹</div></div>`;
+}
+document.addEventListener("click", ev => { const k = ev.target.closest && ev.target.closest("[data-pay]"); if (k) showPay(k.dataset.pay); });
+function showPay(id) {
+  const e = emp(id); if (!e) return;
+  modal({ title: "تفاصيل الراتب — " + esc(e.name), body: payCard(e) + (can("salary") ? `<div class="toolbar"><span class="grow"></span><button class="btn" id="edd">تعديل الاستقطاعات</button></div>` : ""),
+    onMount: el => { const b = $("#edd", el); if (b) b.onclick = () => { el.closest(".modal-bg").remove(); editDeductions(e); }; } });
+}
+function editDeductions(e) {
+  const L = [...(e.deductions || []).filter(x => x && x.n), ...Array(3).fill({ n: "", a: "" })];
+  const row = x => `<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px"><input data-dn placeholder="البند (مثال: التوقيفات التقاعدية، ضريبة الدخل، قرض…)" value="${esc(x.n)}"><input type="number" min="0" data-da placeholder="المبلغ" value="${esc(x.a)}"></div>`;
+  modal({ title: "الاستقطاعات — " + esc(e.name),
+    body: `<div class="form" style="grid-template-columns:1fr"><div class="hint">يُدخلها موظف التخطيط المالي بالدينار شهرياً، وتُطرح من الراتب الكلي ليظهر صافي الراتب. اترك البند فارغاً لحذفه.</div><div id="dl" style="display:grid;gap:8px">${L.map(row).join("")}</div><div><button class="btn sm sec" id="dadd">+ بند</button></div></div>`,
+    onMount: el => { $("#dadd", el).onclick = () => $("#dl", el).insertAdjacentHTML("beforeend", row({ n: "", a: "" })); },
+    onOk: async el => { const n = $$("[data-dn]", el), a = $$("[data-da]", el), out = [];
+      n.forEach((x, i) => { const nm = x.value.trim(), am = Number(a[i].value); if (!nm && !am) return; if (!nm || !(am > 0)) throw new Error("أكمل اسم البند ومبلغه"); out.push({ n: nm, a: am }); });
+      await save("employees", { ...emp(e.id), deductions: out }); toast("حُفظت الاستقطاعات"); render(); showPay(e.id); }
+  });
 }
 function payCard(e) {
   const p = payOf(e); if (!p) return "";
-  return `<div class="card"><h3>الراتب الحالي (تقديري، قبل الاستقطاعات)</h3>${table(["البند", "المبلغ"], [...p.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${money(r[1])}</td></tr>`), `<tr><td><b>المجموع</b></td><td><b>${money(p.total)}</b></td></tr>`])}
-  ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}${p.famNote ? `<p class="hint">${p.famNote}</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، والزوجية والأطفال حسب ما أُشّر استحقاقه في ملف الموظف. لا يشمل الاستقطاعات (التوقيفات التقاعدية، الضريبة…).</p></div>`;
+  const ln = (l, v, st = "") => `<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px dashed #d9e2e0;${st}"><span>${l}</span><span style="white-space:nowrap">${v}</span></div>`;
+  return `<div class="card"><h3>الراتب الحالي (تقديري)</h3>${p.rows.map(r => ln(esc(r[0]), money(r[1]))).join("")}${ln("<b>الراتب الكلي</b>", `<b>${money(p.total)}</b>`, "font-size:1.05em")}
+    ${p.ded.map(r => ln("استقطاع: " + esc(r[0]), "− " + money(r[1]), "color:var(--bad)")).join("")}${p.ded.length ? ln("<b>صافي الراتب</b>", `<b>${money(p.net)}</b>`, "font-size:1.1em;color:var(--ok);border-bottom:0") : ""}
+  ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}${p.famNote ? `<p class="hint">${p.famNote}</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، والزوجية والأطفال حسب ما أُشّر استحقاقه في ملف الموظف. ${p.ded.length ? "الاستقطاعات يُدخلها موظف التخطيط المالي." : "لم تُدخل استقطاعات بعد (يُدخلها موظف التخطيط المالي)."}</p></div>`;
 }
 function dues(e) {
   const c = cfg(); const out = {};
@@ -294,8 +319,8 @@ function csv(name, head, rows) {
 }
 
 /* ================== الصلاحيات واللوحات ================== */
-const PERMS = { employees: "بيانات الموظفين (الذاتية)", attendance: "الدوام والبصمة", leaves: "الإجازات", promotions: "العلاوات والترقيات", documents: "كتب الشكر والعقوبات والأوامر", reports: "التقارير" };
-const PRESETS = [["موظف الإجازات", ["leaves"]], ["موظف البصمة والدوام", ["attendance"]], ["موظف العلاوات والترقيات", ["promotions"]], ["موظف الكتب والأوامر", ["documents"]], ["موظف الذاتية", ["employees"]], ["موظف موارد بشرية (كل الأقسام)", Object.keys(PERMS)]];
+const PERMS = { employees: "بيانات الموظفين (الذاتية)", attendance: "الدوام والبصمة", leaves: "الإجازات", promotions: "العلاوات والترقيات", documents: "كتب الشكر والعقوبات والأوامر", reports: "التقارير", salary: "الرواتب والاستقطاعات (التخطيط المالي)" };
+const PRESETS = [["موظف الإجازات", ["leaves"]], ["موظف البصمة والدوام", ["attendance"]], ["موظف العلاوات والترقيات", ["promotions"]], ["موظف الكتب والأوامر", ["documents"]], ["موظف الذاتية", ["employees"]], ["موظف التخطيط المالي", ["salary"]], ["موظف موارد بشرية (كل الأقسام)", Object.keys(PERMS)]];
 const myPerms = () => S.me?.role === "admin" ? Object.keys(PERMS) : (S.me?.perms || []);
 const can = p => S.me?.role === "admin" || (S.me?.role === "hr" && myPerms().includes(p));
 function roleLabel(u) {
@@ -635,9 +660,9 @@ function pgEmp(v, id) {
     body = `<div class="kpis">${kpi("الدرجة / المرحلة", e.grade ? `${e.grade} / ${e.stage || "—"}` : "—", (e.grade && e.stage ? "راتب اسمي " + money(salaryOf(e.grade, e.stage)) + " · " : "") + esc(e.employmentType || "") + (d.trainee ? " · " + pill("متدرب حتى " + fmt(d.confirm), "warn") : ""))}
       ${kpi("العلاوة القادمة", d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allow ? `${ac !== "ok" ? pill(as, ac) : ""} ${d.allowCredit ? `· قِدَم ${d.allowCredit} شهر` : ""}${d.allowDelay ? ` · تأخير ${d.allowDelay} شهر` : ""}` : "", "var(--acc)")}
       ${kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", d.promo ? `${pc !== "ok" ? pill(ps, pc) + " · " : ""}${d.trainee ? "بعد إكمال السنة التدريبية" : `مدة الدرجة ${d.promoYears} سنوات`}` : d.ceil ? `يستمر بالعلاوات حتى المرحلة ${maxStageOf(e)}` : "", "var(--info)")}
-      ${kpi("الإحالة على التقاعد", d.retire ? fmt(d.retire) : "—", `بعمر ${cfg().retirementAge} سنة`, "var(--mut)")}</div>
+      ${payKpi(e)}${kpi("الإحالة على التقاعد", d.retire ? fmt(d.retire) : "—", `بعمر ${cfg().retirementAge} سنة`, "var(--mut)")}</div>
       <div class="toolbar no-print"><span class="grow"></span>${can("promotions") && d.trainee ? `<button class="btn" data-act="confirm" data-id="${e.id}">تثبيت</button>` : ""}${can("promotions") && e.grade && !d.maxStage ? `<button class="btn acc" id="ga">منح علاوة</button>` : ""}${can("promotions") && e.grade > 1 && !d.ceil && !d.trainee ? `<button class="btn" id="gp">ترقية</button>` : ""}</div>
-      ${payCard(e)}${promoTable(P, false)}`;
+      ${promoTable(P, false)}`;
   }
   v.innerHTML = `<div class="print-only" style="text-align:center"><h2>${esc(cfg().centerName)}</h2><p>${esc(cfg().authority)} — استمارة معلومات موظف</p></div>
   <div class="card"><div class="toolbar" style="margin:0"><div style="transform:scale(1.15);transform-origin:right">${person(e)}</div><span class="grow"></span>
@@ -1583,8 +1608,8 @@ function pgMyHome(v) {
   const mine = S.d.leaves.filter(l => l.empId === e.id).sort((x, y) => y.from.localeCompare(x.from)).slice(0, 5);
   v.innerHTML = `<div class="card">${person(e)}</div>
   <div class="kpis">${kpi("دوام اليوم", !isWorkday(t) ? "عطلة" : leaveOn(e.id, t) ? "مجاز" : a ? a.status : "لم يُسجَّل", a?.in ? `${a.in} – ${a.out || "…"}` : "", "var(--pri)")}
-  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
-  ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>${payCard(e)}
+  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${payKpi(e)}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
+  ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
   <div class="card"><h3>سجل العلاوات والترقيات</h3>${d.retire ? `<p class="hint">الإحالة على التقاعد: ${fmt(d.retire)} (بعمر ${cfg().retirementAge} سنة)</p>` : ""}${promoTable(S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>
   <div class="card"><h3>كتب الشكر والأوامر</h3>${docTable(S.d.documents.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>`;

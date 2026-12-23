@@ -147,7 +147,10 @@ def leave_cap_err(con, it):
     t = it.get("type")
     if it.get("status") in LEAVE_DEAD or t == "maternity":   # maternity: سجلات النظام السابق فقط
         return None
-    P = {**LEAVE_CAPS, **(((_rec(con, "settings", "main") or {}).get("leave")) or {})}
+    SL = dict(((_rec(con, "settings", "main") or {}).get("leave")) or {})
+    if SL.get("hourlyDayLimit") is None and SL.get("hourlyDayMax"):   # اسم الحد اليومي في الإصدارات السابقة
+        SL["hourlyDayLimit"] = SL["hourlyDayMax"]
+    P = {**LEAVE_CAPS, **SL}
     cap = lambda k: float(P.get(k) or 0)
     n = lambda x: int(x) if float(x).is_integer() else x
     if t == "hourly":
@@ -155,6 +158,10 @@ def leave_cap_err(con, it):
         # الزمنية بلا سقف افتراضياً (أقل من يوم دوام)، وتُستقطع من المتراكم فلا تدخل في سقف الرصيد الشهري؛ ويمكن تحديد سقف من «الضوابط»
         if h >= (cap("hoursPerDay") or 7):
             return f"مرفوض: الإجازة الزمنية أقل من يوم دوام ({n(cap('hoursPerDay') or 7)} ساعات)؛ للمدة الأطول تُقدَّم إجازة اعتيادية."
+        day = str(it.get("from") or "")[:10]
+        same = [d for d in _emp_leaves(con, it) if d.get("type") == "hourly" and str(d.get("from") or "")[:10] == day and not d.get("fromInquiry")]
+        if same and not it.get("fromInquiry"):   # منع صارم: زمنية واحدة في اليوم (عدا التأخير الذي يُستقطع تلقائياً)
+            return "مرفوض: الإجازة الزمنية مرة واحدة في اليوم، وللموظف إجازة زمنية مسجلة في هذا اليوم."
         if cap("hourlyDayLimit") and h > cap("hourlyDayLimit"):
             return f"مرفوض: الإجازة الزمنية حدها {n(cap('hourlyDayLimit'))} ساعة في اليوم، والمطلوب {n(h)}."
         if cap("hourlyMonthLimit"):

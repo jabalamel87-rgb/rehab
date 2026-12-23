@@ -55,7 +55,8 @@ const LV_DEFAULTS = {
   signHeads: [],             // [{n, v}] المسؤولون المباشرون (مسؤولو الشعب) الموقّعون على الاستمارة؛ v = الشعبة (والقديم d = وحدة)
   signMgrs: ["اسعد عبد المهدي عبد الغني العبايجي"],
 };
-const LV = () => ({ ...LV_DEFAULTS, ...(S.d?.settings?.leave || {}) });
+// hourlyDayMax: اسم الحد اليومي في الإصدارات السابقة، يُقرأ إن لم يُحفظ الحد بالاسم الجديد
+const LV = () => { const s = S.d?.settings?.leave || {}; return { ...LV_DEFAULTS, ...(s.hourlyDayLimit == null && +s.hourlyDayMax ? { hourlyDayLimit: +s.hourlyDayMax } : {}), ...s }; };
 
 const TYPES = {
   regular: { n: "اعتيادية", law: "المادة (43) من قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل", cal: false },
@@ -283,7 +284,10 @@ function validate(r) {
     if (offDay(r.from)) err.push("التاريخ المحدد عطلة.");
     if (r.hours <= 0 || r.hours >= P.hoursPerDay) err.push(`الإجازة الزمنية يجب أن تكون أقل من ${P.hoursPerDay} ساعات (يوم دوام كامل). للمدة الأطول قدّم إجازة اعتيادية.`);
     const m = r.from.slice(0, 7), hrsOf = (a, b) => S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "hourly" && l.from >= a && l.from <= b && !DEAD.includes(l.status)).reduce((x, l) => x + Number(l.hours || 0), 0);
-    const dayH = hrsOf(r.from, r.from) + autoLateHours(e.id, r.from, r.from), lateMo = autoLateHours(e.id, m + "-01", m + "-31"), moH = hrsOf(m + "-01", m + "-31") + lateMo;
+    // منع صارم: زمنية واحدة في اليوم، ولا تُحسب ساعات التأخير التلقائية ولا الزمنية الناتجة عن استفسار البصمة
+    const same = S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "hourly" && l.from === r.from && !l.fromInquiry && !DEAD.includes(l.status));
+    if (same.length && !r.fromInquiry) err.push(`الإجازة الزمنية مرة واحدة في اليوم، وللموظف زمنية في هذا اليوم (${same.map(l => l.hours + " ساعة").join("، ")}).`);
+    const dayH = same.reduce((x, l) => x + Number(l.hours || 0), 0), lateMo = autoLateHours(e.id, m + "-01", m + "-31"), moH = hrsOf(m + "-01", m + "-31") + lateMo;
     if (+P.hourlyDayLimit && dayH + Number(r.hours) > P.hourlyDayLimit) err.push(`الحد الأعلى للإجازة الزمنية في اليوم ${P.hourlyDayLimit} ساعة${dayH ? ` (مستخدم في هذا اليوم: ${dayH})` : ""}.`);
     if (+P.hourlyMonthLimit && moH + Number(r.hours) > P.hourlyMonthLimit) err.push(`تجاوز سقف الإجازة الزمنية الشهري (${P.hourlyMonthLimit} ساعات). المستخدم هذا الشهر: ${moH} ساعة${lateMo ? `، منها ${lateMo} ساعة تأخر` : ""}.`);
     const hb = regSim(e, r.from, null, r.id), hs = regSim(e, r.from, { ...r }, r.id), hd = hs.draws[hs.xid] || { m: 0, a: 0 }, newAcc = hb.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);

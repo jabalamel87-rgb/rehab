@@ -593,7 +593,12 @@ function openHourly() {
       const g = n => $(`[name="${n}"]`, el), e = emp(g("empId").value);
       if (!e || !g("from").value || !g("time").value) throw new Error("حدّد الموظف والتاريخ وساعة الخروج");
       if (offDay(g("from").value)) throw new Error("التاريخ المحدد عطلة.");
-      { const tm = toMin(g("time").value); if (tm < toMin(cfg().workStart || "08:00") || tm >= toMin(cfg().workEnd || "14:30")) throw new Error(`ساعة الخروج خارج الدوام الرسمي (${cfg().workStart}–${cfg().workEnd}).`); }
+      { const tm = toMin(g("time").value), ws = toMin(cfg().workStart || "08:00"), we = toMin(cfg().workEnd || "14:30"), nw = new Date(), nm = nw.getHours() * 60 + nw.getMinutes();
+        // منع صارم: الخروج المفتوح يُسجَّل لحظة خروج الموظف، في يومه وأثناء الدوام الرسمي
+        if (g("from").value !== today()) throw new Error("الخروج الزمني المفتوح يُسجَّل في يومه، لحظة خروج الموظف.");
+        if (nm < ws || nm >= we) throw new Error(`لا يُسجَّل خروج زمني خارج الدوام الرسمي (${cfg().workStart}–${cfg().workEnd}).`);
+        if (tm < ws || tm >= we) throw new Error(`ساعة الخروج خارج الدوام الرسمي (${cfg().workStart}–${cfg().workEnd}).`);
+        if (Math.abs(tm - nm) > 30) throw new Error("ساعة الخروج يجب أن تكون الساعة الحالية (بفارق لا يزيد على 30 دقيقة)."); }
       if (S.d.leaves.some(l => l.empId === e.id && l.status === "open_hourly")) throw new Error("لهذا الموظف خروج زمني مفتوح لم يُقفل بعد.");
       const l = { empId: e.id, type: "hourly", from: g("from").value, to: g("from").value, hours: 0, time: g("time").value, days: 0, pay: "براتب تام", status: "open_hourly", byHR: true, reason: g("reason").value.trim(), history: [] };
       hist(l, "تسجيل خروج زمني مفتوح بلا مدة");

@@ -1323,6 +1323,18 @@ class H(BaseHTTPRequestHandler):
                                 if hr_open and str(it.get("from") or "")[:10] != datetime.now().strftime("%Y-%m-%d"):
                                     return self.err("مرفوض: الإجازة الزمنية تُسجَّل في يومها، لحظة الخروج.")
                         cap_err = leave_cap_err(con, it)   # قواعد المنع الصارمة: لا يُحفظ طلب يتجاوز السقف
+                        if not cap_err and not od and it.get("status") == "open_hourly" and it.get("type") == "hourly":
+                            # منع صارم: الخروج المفتوح يُسجَّل في يومه، ومن موظف الإجازات أثناء الدوام وبالساعة الحالية
+                            _st = _rec(con, "settings", "main") or {}
+                            _m = lambda s: int(str(s)[:2]) * 60 + int(str(s)[3:5])
+                            _ws, _we, _n = _st.get("workStart") or "08:00", _st.get("workEnd") or "14:30", datetime.now()
+                            _nm = _n.hour * 60 + _n.minute
+                            if str(it.get("from") or "")[:10] != _n.strftime("%Y-%m-%d"):
+                                cap_err = "مرفوض: الخروج الزمني المفتوح يُسجَّل في يومه، لحظة خروج الموظف."
+                            elif it.get("byHR") and not (_m(_ws) <= _nm < _m(_we)):
+                                cap_err = f"مرفوض: لا يُسجَّل خروج زمني خارج الدوام الرسمي ({_ws}–{_we})."
+                            elif it.get("byHR") and it.get("time") and abs(_m(it["time"]) - _nm) > 30:
+                                cap_err = "مرفوض: ساعة الخروج يجب أن تكون الساعة الحالية (بفارق لا يزيد على 30 دقيقة)."
                         if cap_err:
                             return self.err(cap_err)
                         if od and "sup" in od:

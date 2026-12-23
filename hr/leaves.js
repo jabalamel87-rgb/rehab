@@ -83,7 +83,7 @@ const ST = {
 };
 const DEAD = ["rejected", "cancelled", "closed_nogrant"];
 const SICK_OPEN = ["referred", "awaiting_report"];
-const DEGREES = [["prep", "دون الإعدادية"], ["secondary", "إعدادية"], ["diploma", "دبلوم"], ["bachelor", "بكالوريوس"], ["master", "ماجستير"], ["phd", "دكتوراه"]];
+const DEGREES = [["prep", "دون الإعدادية"], ["secondary", "إعدادية"], ["diploma", "دبلوم"], ["bachelor", "بكالوريوس"], ["hdip", "دبلوم عالي"], ["master", "ماجستير"], ["phd", "دكتوراه"]];
 const UNPAID_KINDS = {
   short: { n: "لعدم توفر رصيد اعتيادي", law: "م 43 من قانون الخدمة المدنية: إجازة بلا راتب لمن لم يستحق إجازة اعتيادية إذا اقتضت الضرورة" },
   spouse: { n: "مصاحبة الزوج/الزوجة خارج العراق", law: "م 44 من قانون الخدمة المدنية: بموافقة الوزير، مرة واحدة خلال مدة وجود الزوج في مكان واحد" },
@@ -413,7 +413,7 @@ function validate(r) {
       info.push("يستحق المعيّن المتفرّغ كتب الشكر خلال الإجازة.");
       break; }
     case "study":
-      if (!["bachelor", "master", "phd"].includes(e.degree)) err.push("تشترط الإجازة الدراسية حصول الموظف على البكالوريوس في الأقل (حدّد «الشهادة» في ملف الموظف).");
+      if (!["bachelor", "hdip", "master", "phd"].includes(e.degree)) err.push("تشترط الإجازة الدراسية حصول الموظف على البكالوريوس في الأقل (حدّد «الشهادة» في ملف الموظف).");
       if (svcY < P.studyMinYears) err.push(`تشترط خدمة فعلية لا تقل عن ${P.studyMinYears} سنة. خدمة الموظف ${svcY.toFixed(1)} سنة.`);
       if (!r.committee) warn.push("يُدخل رقم قبول الجهة الدراسية وكتاب موافقة الوزارة.");
       break;

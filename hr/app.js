@@ -164,6 +164,27 @@ function thanksEffect(d) {
   const e = emp(d.empId) || {}, a = e.lastAllowanceOrderDate && d.date < e.lastAllowanceOrderDate, p = e.lastPromotionOrderDate && d.date < e.lastPromotionOrderDate;
   return a && p ? ["بلا أثر: سابق لأمري العلاوة والترقية", "bad"] : a ? ["أثره على الترقية فقط (سابق لأمر العلاوة)", "warn"] : p ? ["أثره على العلاوة فقط (سابق لأمر الترقية)", "warn"] : null;
 }
+/* المخصصات: نسب ومبالغ قابلة للتعديل من ضوابط العلاوات والترقيات */
+const ALW_DEF = { hazard: 80, transport: 20000, marital: 50000, child: 10000, cert: { phd: 100, master: 75, hdip: 55, bachelor: 45, diploma: 35, secondary: 25, prep: 15 } };
+const alw = () => { const a = cfg().allowances || {}; return { ...ALW_DEF, ...a, cert: { ...ALW_DEF.cert, ...(a.cert || {}) } }; };
+const CERT_ALW = [["phd", "الدكتوراه أو ما يعادلها"], ["master", "الماجستير أو ما يعادلها"], ["hdip", "الدبلوم العالي"], ["bachelor", "البكالوريوس"], ["diploma", "الدبلوم"], ["secondary", "الإعدادية بفروعها والمهنية"], ["prep", "دون الإعدادية (مخصصات حرفة)"]];
+// الشهادة الحالية من ملف الموظف، وإلا فشهادة التعيين
+const certAlwKey = e => e?.degree || ({ phd: "phd", master: "master", prof: "bachelor", bach: "bachelor", dipl: "diploma", prep: "secondary", inter: "prep", primary: "prep", none: "prep" })[e?.apptCert] || "";
+function payOf(e) {
+  const nom = salaryOf(e?.grade, e?.stage); if (!nom) return null;
+  const A = alw(), k = certAlwKey(e), ch = Number(e.children) || 0, rows = [["الراتب الاسمي", nom]];
+  if (+A.hazard) rows.push([`مخصصات الخطورة المهنية (${A.hazard}% من الاسمي)`, Math.round(nom * A.hazard / 100)]);
+  if (k && +A.cert[k]) rows.push([`${k === "prep" ? "مخصصات الحرفة" : "مخصصات الشهادة"}: ${(CERT_ALW.find(x => x[0] === k) || [])[1]} (${A.cert[k]}%)`, Math.round(nom * A.cert[k] / 100)]);
+  if (+A.transport) rows.push(["مخصصات النقل", +A.transport]);
+  if (/^متزوج/.test(e.marital || "") && +A.marital) rows.push(["المخصصات الزوجية", +A.marital]);
+  if (ch && +A.child) rows.push([`مخصصات الأطفال (${ch} × ${Number(A.child).toLocaleString("en-US")})`, ch * A.child]);
+  return { rows, total: rows.reduce((s, r) => s + r[1], 0), noCert: !k };
+}
+function payCard(e) {
+  const p = payOf(e); if (!p) return "";
+  return `<div class="card"><h3>الراتب الحالي (تقديري، قبل الاستقطاعات)</h3>${table(["البند", "المبلغ"], [...p.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${money(r[1])}</td></tr>`), `<tr><td><b>المجموع</b></td><td><b>${money(p.total)}</b></td></tr>`])}
+  ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، وبحسب الحالة الزوجية وعدد الأطفال في ملف الموظف. لا يشمل الاستقطاعات (التوقيفات التقاعدية، الضريبة…).</p></div>`;
+}
 function dues(e) {
   const c = cfg(); const out = {};
   const docs = S.d.documents.filter(d => d.empId === e.id);
@@ -509,7 +530,7 @@ const EMP_FIELDS = () => {
     ["grade", "الدرجة الوظيفية (1–10)", "number"], ["stage", "المرحلة (1–11)", "number"], ["lastAllowanceDate", "تاريخ آخر علاوة", "date"],
     ["lastPromotionDate", "تاريخ آخر ترقية", "date"], ["lastAllowanceOrderDate", "تاريخ صدور أمر آخر علاوة", "date"], ["lastPromotionOrderDate", "تاريخ صدور أمر آخر ترقية", "date"],
     ["apptCert", "الشهادة عند التعيين (تحدد الدرجة والمرحلة وسقف الترقية)", "select", Object.entries(APPT_CERT).map(([k, x]) => [k, x[0]])], ["confirmDate", "تاريخ التثبيت (بعد إكمال السنة التدريبية)", "date"],
-    ["degree", "الشهادة (لشروط الإجازة الدراسية)", "select", DEGREES],
+    ["degree", "الشهادة الحالية (لمخصصات الشهادة والإجازة الدراسية)", "select", DEGREES],
     ["sect", "أرصدة الإجازات الافتتاحية (من سجل الخدمة المدقّق)"],
     ["balDate", "تاريخ احتساب الرصيد الافتتاحي", "date"], ["openRegular", "رصيد الاعتيادية الافتتاحي (يوم)", "number"], ["openSickFull", "رصيد المرضية التام الافتتاحي", "number"],
     ["openSickHalf", "رصيد المرضية النصف الافتتاحي", "number"], ["childcareCount", "مرات رعاية الطفل السابقة", "number"], ["hajjUsed", "تمتع بإجازة حج سابقاً", "select", [["", "لا"], ["1", "نعم"]]],
@@ -612,7 +633,7 @@ function pgEmp(v, id) {
       ${kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", d.promo ? `${pc !== "ok" ? pill(ps, pc) + " · " : ""}${d.trainee ? "بعد إكمال السنة التدريبية" : `مدة الدرجة ${d.promoYears} سنوات`}` : d.ceil ? `يستمر بالعلاوات حتى المرحلة ${maxStageOf(e)}` : "", "var(--info)")}
       ${kpi("الإحالة على التقاعد", d.retire ? fmt(d.retire) : "—", `بعمر ${cfg().retirementAge} سنة`, "var(--mut)")}</div>
       <div class="toolbar no-print"><span class="grow"></span>${can("promotions") && d.trainee ? `<button class="btn" data-act="confirm" data-id="${e.id}">تثبيت</button>` : ""}${can("promotions") && e.grade && !d.maxStage ? `<button class="btn acc" id="ga">منح علاوة</button>` : ""}${can("promotions") && e.grade > 1 && !d.ceil && !d.trainee ? `<button class="btn" id="gp">ترقية</button>` : ""}</div>
-      ${promoTable(P, false)}`;
+      ${payCard(e)}${promoTable(P, false)}`;
   }
   v.innerHTML = `<div class="print-only" style="text-align:center"><h2>${esc(cfg().centerName)}</h2><p>${esc(cfg().authority)} — استمارة معلومات موظف</p></div>
   <div class="card"><div class="toolbar" style="margin:0"><div style="transform:scale(1.15);transform-origin:right">${person(e)}</div><span class="grow"></span>
@@ -1297,6 +1318,12 @@ function pgPromotions(v) {
       <div><label>التنبيه قبل انتهاء العقد (يوم)</label><input type="number" min="0" name="contractWarnDays" value="${c.contractWarnDays ?? 90}" ${dis}></div>
       <div class="full"><label>المدة الأصغرية للترقية (سنوات) لكل درجة</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px">${Array.from({ length: 10 }, (_, i) => 10 - i).map(g => `<div><span class="small muted">الدرجة ${g}</span><input type="number" min="0" step="any" data-py="${g}" value="${c.promoYears?.[g] ?? 4}" ${dis}></div>`).join("")}</div></div></div>
       <div class="full"><label>سلّم الرواتب الاسمية — قانون رواتب موظفي الدولة والقطاع العام رقم (22) لسنة 2008 (بالدينار)</label>${table(["الدرجة", "راتب المرحلة الأولى", "العلاوة السنوية", "راتب المرحلة " + (c.stagesPerGrade || 11)], Array.from({ length: 10 }, (_, i) => i + 1).map(g => `<tr><td><b>${g}</b></td><td><input type="number" min="0" step="1000" data-ss="${g}" value="${salScale()[g][0]}" ${dis} style="max-width:150px"></td><td><input type="number" min="0" step="500" data-si="${g}" value="${salScale()[g][1]}" ${dis} style="max-width:120px"></td><td>${money(salaryOf(g, c.stagesPerGrade || 11))}</td></tr>`))}</div>
+      <div class="full"><label>المخصصات (تُجمع مع الراتب الاسمي لعرض الراتب الحالي)</label><div class="form" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">
+        <div><span class="small muted">الخطورة المهنية (% من الاسمي)</span><input type="number" min="0" data-al="hazard" value="${alw().hazard}" ${dis}></div>
+        <div><span class="small muted">النقل (دينار ثابت)</span><input type="number" min="0" step="1000" data-al="transport" value="${alw().transport}" ${dis}></div>
+        <div><span class="small muted">الزوجية (دينار)</span><input type="number" min="0" step="1000" data-al="marital" value="${alw().marital}" ${dis}></div>
+        <div><span class="small muted">لكل طفل (دينار)</span><input type="number" min="0" step="1000" data-al="child" value="${alw().child}" ${dis}></div>
+        ${CERT_ALW.map(([k, n]) => `<div><span class="small muted">${n} (%)</span><input type="number" min="0" data-ac="${k}" value="${alw().cert[k]}" ${dis}></div>`).join("")}</div></div>
       <div class="full"><label>درجة التعيين حسب الشهادة</label>${table(["الشهادة", "الدرجة", "المرحلة", "الراتب الاسمي", "السقف"], Object.values(APPT_CERT).map(x => `<tr><td>${esc(x[0])}</td><td>${x[1]}</td><td>${x[2]}</td><td>${money(salaryOf(x[1], x[2]))}</td><td>${x[3] ? `يسكن عند الدرجة ${x[3]} ويستمر بالعلاوات لنهاية الدرجة ${x[3] - 1}` : "—"}</td></tr>`))}</div>
       ${ed ? `<div class="toolbar" style="margin:14px 0 0"><button class="btn" id="prs">حفظ الضوابط</button></div>` : ""}
       <p class="hint">كتب الشكر تُقدِّم موعد العلاوة والترقية بعدد أشهر القِدَم، والعقوبات تؤخّره، ويُحتسبان تلقائياً من «الكتب والأوامر». كتاب الشكر الصادر بتاريخ يسبق تاريخ صدور أمر العلاوة أو الترقية الأخيرة لا يُحتسب له قِدَم (منع صارم)، والعقوبة الملغاة بـ«إلغاء عقوبة» يزول أثرها.</p></div>`;
@@ -1308,7 +1335,8 @@ function pgPromotions(v) {
   const prs = $("#prs", v); if (prs) prs.onclick = guard(async () => { const g = n => Number($(`[name="${n}"]`, v).value); const py = {}; $$("[data-py]", v).forEach(i => py[i.dataset.py] = Number(i.value));
     if (!(g("allowMonths") > 0) || !(g("stagesPerGrade") > 0) || !(g("retirementAge") > 0)) throw new Error("أدخل قيماً صحيحة");
     const ss = {}; $$("[data-ss]", v).forEach(i => { const k = i.dataset.ss, inc = Number($(`[data-si="${k}"]`, v).value); if (!(Number(i.value) > 0) || !(inc >= 0)) throw new Error("قيمة غير صحيحة في سلم الرواتب (الدرجة " + k + ")"); ss[k] = [Number(i.value), inc]; });
-    await save("settings", { ...S.d.settings, allowMonths: g("allowMonths"), stagesPerGrade: g("stagesPerGrade"), retirementAge: g("retirementAge"), contractWarnDays: g("contractWarnDays"), promoYears: py, salaryScale: ss }); toast("تم حفظ ضوابط العلاوات والترقيات"); render(); });
+    const al = { cert: {} }; $$("[data-al]", v).forEach(i => al[i.dataset.al] = Math.max(0, Number(i.value) || 0)); $$("[data-ac]", v).forEach(i => al.cert[i.dataset.ac] = Math.max(0, Number(i.value) || 0));
+    await save("settings", { ...S.d.settings, allowances: al, allowMonths: g("allowMonths"), stagesPerGrade: g("stagesPerGrade"), retirementAge: g("retirementAge"), contractWarnDays: g("contractWarnDays"), promoYears: py, salaryScale: ss }); toast("تم حفظ ضوابط العلاوات والترقيات"); render(); });
   const gt = $("#gotr", v); if (gt) gt.onclick = ev => { ev.preventDefault(); $('[data-tab="pr:trn"]', v)?.click(); };
   bindRowActions(v);
 }
@@ -1552,7 +1580,7 @@ function pgMyHome(v) {
   v.innerHTML = `<div class="card">${person(e)}</div>
   <div class="kpis">${kpi("دوام اليوم", !isWorkday(t) ? "عطلة" : leaveOn(e.id, t) ? "مجاز" : a ? a.status : "لم يُسجَّل", a?.in ? `${a.in} – ${a.out || "…"}` : "", "var(--pri)")}
   ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
-  ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
+  ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>${payCard(e)}
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
   <div class="card"><h3>سجل العلاوات والترقيات</h3>${d.retire ? `<p class="hint">الإحالة على التقاعد: ${fmt(d.retire)} (بعمر ${cfg().retirementAge} سنة)</p>` : ""}${promoTable(S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>
   <div class="card"><h3>كتب الشكر والأوامر</h3>${docTable(S.d.documents.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>`;

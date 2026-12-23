@@ -332,8 +332,9 @@ function roleLabel(u) {
 function navFor() {
   // مدير الموارد البشرية وموظفوها ومدير المركز: صفحات شؤونهم الوظيفية (ملفي، إجازاتي، دوامي) إن كان الحساب مرتبطًا بملف موظف
   const own = ["admin", "hr", "manager"].includes(S.me.role) && S.me.empId;
-  const mine = own ? [["me", "ملفي", "me"], ...(S.me.role !== "manager" ? [["myleaves", "إجازاتي", "leave"]] : []), ["myatt", "دوامي", "clock"]] : [];
-  if (S.me.role === "manager") { const p = PAGES.manager.filter(x => x[0] !== "myleaves"); return own ? [...p.slice(0, 3), ["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"], ...p.slice(3)] : PAGES.manager; }
+  // تُجمع في عنصر واحد «حسابي» يفتح على شريط تنقّل سفلي (ملفي، إجازاتي، دوامي)
+  const mine = own ? [["me", "حسابي", "me"]] : [];
+  if (S.me.role === "manager") { const p = PAGES.manager.filter(x => x[0] !== "myleaves"); return own ? [...p.slice(0, 3), ...mine, ...p.slice(3)] : PAGES.manager; }
   if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
   [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
@@ -341,6 +342,8 @@ function navFor() {
 }
 
 /* ================== الصفحات ================== */
+const MINE = [["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]];
+const ownAcc = () => ["admin", "hr", "manager"].includes(S.me?.role) && !!S.me?.empId;
 const PAGES = {
   admin: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
   hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"]],
@@ -357,19 +360,19 @@ function render() { setTimeout(() => keepTabs(), 0);
   if (typeof asFab === "function") asFab();   // أيقونة المساعد الإداري العائمة
   if (!S.me) return renderLogin(root);
   const [page, param] = (location.hash.replace(/^#\//, "") || "home").split("/");
-  const allowed = navFor().map(p => p[0]).concat(["admin", "hr", "manager"].includes(S.me.role) ? ["emp"] : []);
-  const pg = allowed.includes(page) ? page : "home";
-  const title = pg === "emp" ? "ملف الموظف" : navFor().find(p => p[0] === pg)?.[1];
+  const allowed = navFor().map(p => p[0]).concat(["admin", "hr", "manager"].includes(S.me.role) ? ["emp"] : [], ownAcc() ? ["myleaves", "myatt"] : []);
+  const pg = allowed.includes(page) ? page : "home", inMine = ownAcc() && MINE.some(x => x[0] === pg);
+  const title = pg === "emp" ? "ملف الموظف" : inMine ? "حسابي · " + MINE.find(x => x[0] === pg)[1] : navFor().find(p => p[0] === pg)?.[1];
   const pend = can("leaves") ? S.d.leaves.filter(l => l.status === "pending_paper" || sickOverdue(l)).length : 0;
   root.innerHTML = `<div class="app"><aside class="side" id="side">
     <div class="brand">${logoHTML()}<div><b>${esc(cfg().centerName)}</b></div></div>
-    <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
+    <nav class="nav">${navFor().map(([k, l, ic]) => `<a href="#/${k}" class="${(pg === k || (pg === "emp" && k === "employees") || (inMine && k === "me")) ? "on" : ""}">${icon(ic)}<span>${l}</span>${k === "leaves" && pend ? `<span class="badge">${pend}</span>` : ""}</a>`).join("")}</nav>
     <div class="me"><b>${esc(S.me.name || S.me.username)}</b><span class="small" style="color:#9fc9c3">${roleLabel(S.me)}</span></div></aside>
     <div class="main"><header class="top"><button class="menu-btn" id="menu" aria-label="القائمة">${icon("menu", 24)}</button>
       <button class="hbrand hme" id="hav" title="الملف الشخصي" aria-label="الملف الشخصي"><span class="hav" id="havi">${avatarHTML()}</span><span class="htx"><b class="hname">${esc(S.me.name || S.me.username)}</b><small class="hrole">${esc(roleLabel(S.me))}</small><small class="hsys">نظام إدارة الموارد البشرية</small></span></button>
       <span class="hright"><span class="date">${longDate(today())}</span><button class="hib hbell" id="hbell" title="الإشعارات" aria-label="الإشعارات"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="nbadge" id="nbadge"></span></button><button class="hib" id="hlogout" title="تسجيل الخروج" aria-label="تسجيل الخروج"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button></span></header>
     <div class="ptitle"><h2>${title}</h2><span class="pwho">${esc(S.me.name || S.me.username)} · ${roleLabel(S.me)}</span></div>
-    <div class="content" id="view"></div></div></div>`;
+    <div class="content" id="view"></div>${inMine ? `<nav class="botnav">${MINE.map(([k, l, ic]) => `<a href="#/${k}" class="${pg === k ? "on" : ""}">${icon(ic, 22)}<span>${l}</span></a>`).join("")}</nav>` : ""}</div></div>`;
   $("#hlogout").onclick = guard(async () => { await api("POST", "/api/logout"); S.me = null; location.hash = ""; render(); });
   $("#hbell").onclick = e => { e.stopPropagation(); openBell(); };
   $("#hav").onclick = openProfile;

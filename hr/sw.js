@@ -1,6 +1,6 @@
 /* عامل الخدمة لنظام دوامي: يحفظ ملفات التطبيق ومحرّك بايثون على الجهاز ليفتح بسرعة.
    بيانات الموظفين لا تمر من هنا (تُحفظ في قاعدة البيانات المحلية للتطبيق وتتزامن مع Firestore). */
-const V = "hr-v50";
+const V = "hr-v51";
 const CORE = ["./", "index.html", "boot.js", "hr.js", "engine.js", "leader.js", "self.js", "app.js", "leaves.js", "letters.js", "archive.js", "assistant.js", "xl.js", "bulk.js", "tsearch.js", "autofill.js", "style.css",
   "py/server.py", "py/bridge.py", "assets/logo.png", "assets/moh-logo.png", "icon-192.png", "manifest.webmanifest",
   "../config.js", "../vendor/firebase.js", "../fonts/cairo.css",
@@ -14,7 +14,8 @@ self.addEventListener("fetch", e => {
     e.respondWith(caches.match(r, { ignoreSearch: true }).then(h => h || fetch(r).then(res => { if (res.ok) { const cl = res.clone(); caches.open(V).then(c => c.put(r, cl)); } return res; })));
     return;
   }
-  e.respondWith(fetch(r).then(res => { if (res.ok) { const cl = res.clone(); caches.open(V).then(c => c.put(r, cl)); } return res; })
+  e.respondWith(fetch(r, { cache: "no-cache" }).then(res => // يتحقق من الخادم كل مرة فتظهر التحديثات فور نشرها
+ { if (res.ok) { const cl = res.clone(); caches.open(V).then(c => c.put(r, cl)); } return res; })
     .catch(() => caches.match(r, { ignoreSearch: true }).then(h => h || (r.mode === "navigate" ? caches.match("index.html") : Response.error()))));
 });
 

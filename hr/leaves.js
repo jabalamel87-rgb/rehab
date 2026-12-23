@@ -47,6 +47,7 @@ const LV_DEFAULTS = {
   orderSignTitle: "الطبيب الاختصاص",
   orderSignName: "اسعد عبد المهدي عبد الغني العبايجي",
   orderSignPost: "مدير المركز",
+  authOrders: [],           // [{no, date, from}] أوامر تخويل الصلاحيات للمركز؛ يُذكر النافذ منها بتاريخ الأمر
   orderCopies: "الحسابات\nالوحدة المعنية\nالموظف المعني\nالإضبارة الشخصية\nالحفظ",
   signHeads: [],             // [{n, v}] المسؤولون المباشرون (مسؤولو الشعب) الموقّعون على الاستمارة؛ v = الشعبة (والقديم d = وحدة)
   signMgrs: ["اسعد عبد المهدي عبد الغني العبايجي"],
@@ -440,7 +441,7 @@ function needsOrder(l) {
 }
 const msgs = v => [...v.info.map(x => `<div class="lmsg info">${esc(x)}</div>`), ...v.warn.map(x => `<div class="lmsg warn">⚠ ${esc(x)}</div>`), ...v.err.map(x => `<div class="lmsg err">✖ ${esc(x)}</div>`)].join("") + (v.err.length ? "" : `<div class="lmsg ok">✔ مستوفٍ للضوابط</div>`);
 const hist = (l, act, note = "", extra = {}) => { l.history = [...(l.history || []), { by: S.me.name || S.me.username, role: roleLabel(S.me), act, note, at: new Date().toISOString(), ...extra }]; };
-const saveLeave = async l => { const s = await save("leaves", l); normLeaves(); return s; };
+const saveLeave = async l => { if (l.wantOrder && !l.orderNo) l.orderBy = S.me.name || S.me.username; const s = await save("leaves", l); normLeaves(); return s; };  // orderBy = موظف الإجازات الذي أصدر الأمر (يُطبع أسفله)
 
 /* ---------- جدول الإجازات ---------- */
 const dur = l => l.status === "open_hourly" ? "مفتوحة" : l.type === "hourly" ? `${num(l.hours)} ساعة` : (SICK_OPEN.includes(l.status) || l.status === "closed_nogrant" ? "—" : `${num(l.days)} يوم`);
@@ -731,15 +732,19 @@ function showLeave(id) {
 }
 
 /* ---------- الأمر الإداري ---------- */
+// أمر تخويل الصلاحيات النافذ في تاريخ معيّن (آخر أمر تاريخه لا يتجاوزه)، فيبقى الأمر القديم صحيحاً عند إعادة طباعته
+function authFor(d) { return (LV().authOrders || []).filter(a => a.no && a.date && a.date <= d).sort((a, c) => c.date.localeCompare(a.date))[0] || null; }
 function payText(l) { const sp = l.split; if (!sp) return l.pay; const parts = Object.entries(sp).filter(([, v]) => v > 0);
   if (parts.length === 1) return { full: "براتب تام", half: "بنصف راتب", reg: "تُحتسب من رصيد إجازته الاعتيادية", unpaid: "بدون راتب" }[parts[0][0]]; return "(" + l.pay + ")"; }
 function printOrder(id) {
   // أمر الإجازة يُطبع بقالب الأمر الإداري نفسه الذي تصدره الموارد البشرية (letterHTML في letters.js): الترويسة والتوقيع و«نسخة منه إلى»
-  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), cf = ltCfg(), who = isF(e) ? "الموظفة" : "الموظف";
-  const main = `منح ${who} (${e.name || ""}) / ${e.jobTitle || ""} في ${deptName(e.deptId)} إجازة ${T.n} لمدة (${l.days}) يوماً ${payText(l)}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${l.letter ? `، استناداً إلى كتاب (${l.letter.inst}) المرقم (${l.letter.no}) في ${fmt(l.letter.date)}` : l.committee ? `، استناداً إلى (${l.committee})` : ""}.`;
-  const body = [`استناداً إلى أحكام ${T.law}، والصلاحيات المخوّلة لنا، تقرر ما يأتي:`, `1. ${main}`, `2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.`].join("\n");
+  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), cf = ltCfg(), who = isF(e) ? "السيدة" : "السيد";
+  const main = `منح ${who} (${e.name || ""}${e.jobTitle ? " / " + e.jobTitle : ""}) إجازة ${T.n} لمدة (${l.days}) يوماً ${payText(l)}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${!l.letter && l.committee ? `، استناداً إلى (${l.committee})` : ""}.`;
+  const au = authFor(l.orderDate || today()), auTxt = au ? `والصلاحيات المخوّلة لنا بموجب الأمر الإداري${au.from ? ` الصادر من (${au.from})` : ""} المرقم (${au.no}) في ${fmt(au.date)}` : "والصلاحيات المخوّلة لنا";
+  const pre = l.letter ? `استناداً إلى كتاب (${l.letter.inst}) ذي العدد (${l.letter.no}) في ${fmt(l.letter.date)}، ${auTxt}، تقرر ما يأتي:` : `استناداً إلى أحكام ${T.law}، ${auTxt}، تقرر ما يأتي:`;
+  const body = [pre, `1. ${main}`, `2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.`].join("\n");
   const cc = String(P.orderCopies || "").split("\n").map(s => s.trim()).filter(Boolean).map(s => s === "الموظف المعني" && isF(e) ? "الموظفة المعنية" : s);
-  const by = [...(l.history || [])].reverse().find(h => /اعتماد|الأمر/.test(h.act || ""))?.by;
+  const by = l.orderBy || [...(l.history || [])].reverse().find(h => /اعتماد|الأمر|منح إجازة/.test(h.act || ""))?.by;
   printLetter({ type: "order", number: l.orderNo || "", date: l.orderDate || today(), showNo: !!l.orderNo, greet: "", close: "", body, cc,
     signerJob: P.orderSignTitle || "", signer: P.orderSignName || "", signerTitle: P.orderSignPost || "", font: cf.font || "Arial",
     createdBy: by || S.me?.name || "", createdAt: l.orderDate || today() });
@@ -856,7 +861,10 @@ function lvRules(b, admin) {
      <div class="full"><label>السند القانوني</label><input data-lp="u${UK_KEY[k]}Law" value="${esc(P["u" + UK_KEY[k] + "Law"])}" ${dis}></div></div></div>`).join("")}
    <div class="form" style="margin-top:10px"><div class="full"><label>هل يُضاف الرصيد الشهري للاعتيادية عن أيام الإجازة بدون راتب؟</label><select data-lp="unpaidCreditMonthly" ${dis}>${opts([["", "لا (يُخصم بنسبة أيام الإجازة في الشهر)"], ["1", "نعم"]], P.unpaidCreditMonthly ? "1" : "")}</select></div></div></div>
   <div class="card"><h3>الأمر الإداري</h3><div class="form"><div><label>صفة الموقّع</label><input data-lp="orderSignTitle" value="${esc(P.orderSignTitle)}" ${dis}></div><div><label>اسم الموقّع</label><input data-lp="orderSignName" value="${esc(P.orderSignName)}" ${dis}></div>
-   <div><label>المنصب</label><input data-lp="orderSignPost" value="${esc(P.orderSignPost)}" ${dis}></div><div><label>نسخة منه إلى (سطر لكل جهة)</label><textarea data-lp="orderCopies" ${dis}>${esc(P.orderCopies)}</textarea></div></div></div>
+   <div><label>المنصب</label><input data-lp="orderSignPost" value="${esc(P.orderSignPost)}" ${dis}></div><div><label>نسخة منه إلى (سطر لكل جهة)</label><textarea data-lp="orderCopies" ${dis}>${esc(P.orderCopies)}</textarea></div></div>
+   <b class="small" style="display:block;margin-top:12px">أوامر تخويل الصلاحيات للمركز</b><p class="hint" style="margin:4px 0">يُذكر في متن كل أمر إجازة رقم وتاريخ أمر التخويل النافذ في تاريخ صدوره. عند صدور أمر تخويل جديد أضفه هنا، ولا تحذف القديم، لتبقى الأوامر السابقة صحيحة عند إعادة طباعتها.</p>
+   <div style="margin:6px 0">${(P.authOrders || []).slice().sort((a, c) => c.date.localeCompare(a.date)).map(a => `<span class="pill ${a === authFor(today()) ? "ok" : ""}" style="margin:2px">${a.from ? esc(a.from) + " · " : ""}المرقم ${esc(a.no)} في ${fmt(a.date)}${a === authFor(today()) ? " (النافذ)" : ""} ${admin ? `<a href="#" data-rma="${P.authOrders.indexOf(a)}">✖</a>` : ""}</span>`).join("") || `<span class="pill warn">لم يُسجَّل أمر تخويل؛ يُكتب «والصلاحيات المخوّلة لنا» دون رقم</span>`}</div>
+   ${admin ? `<div class="toolbar"><input id="ano" placeholder="رقم أمر التخويل" style="width:140px"><input type="date" id="adt" style="width:auto"><input id="afr" placeholder="الجهة المانحة (مثلاً: دائرة صحة كربلاء المقدسة)" style="flex:1;min-width:180px"><button class="btn sm" id="aau">إضافة</button></div>` : ""}</div>
   <div class="card"><h3>الموقّعون على الاستمارة الوزارية</h3><p class="hint">تظهر هذه الأسماء كاقتراحات عند تسجيل الاستمارة الموقّعة. المسؤول المباشر = <b>مسؤول الشعبة</b>، ويُقترح تلقائياً لموظفي شعبته. وموظفو الوحدات غير المرتبطة بشعبة ومسؤولو الشعب أنفسهم مسؤولهم المباشر مدير المركز.</p>
    <b class="small">المسؤولون المباشرون (مسؤولو الشعب)</b><div style="margin:6px 0">${(cfg().divisions || []).map(x => { const m = P.signHeads.find(h => h.v === x.id), hn = m ? m.n : (emp(x.headEmpId) || {}).name; return `<span class="pill ${hn ? "info" : "warn"}" style="margin:2px">${esc(x.name)}: <b>${esc(hn || "لم يُحدَّد")}</b>${m && admin ? ` <a href="#" data-rmh="${P.signHeads.indexOf(m)}" title="حذف الاسم المكتوب والعودة إلى مسؤول الشعبة المحدد في الإعدادات">✖</a>` : ""}</span>`; }).join("")}</div>
    <p class="hint" style="margin-top:0">الأسماء تؤخذ من الإعدادات ← الشعب والوحدات (مسؤول الشعبة). ولكتابة الاسم كما يوقّع على الاستمارة، أو لشعبة بلا مسؤول مسجّل، أضفه هنا.</p>
@@ -868,8 +876,10 @@ function lvRules(b, admin) {
   if (!admin) return;
   const put = async o => { await save("settings", { ...S.d.settings, leave: { ...(S.d.settings.leave || {}), ...o } }); render(); };
   $("#sv").onclick = guard(async () => { const o = {}; $$("[data-lp]", b).forEach(x => { const k = x.dataset.lp; o[k] = ["hajjOnce", "unpaidCreditMonthly"].includes(k) ? !!x.value : typeof LV_DEFAULTS[k] === "number" ? Number(x.value) : x.value; }); await put(o); toast("تم حفظ الضوابط"); });
-  $("#rs").onclick = () => confirmBox("استعادة القيم الافتراضية للضوابط؟ (تبقى قوائم الموقّعين)", async () => { const keep = { signHeads: P.signHeads, signMgrs: P.signMgrs }; await save("settings", { ...S.d.settings, leave: keep }); render(); }, "استعادة", "");
+  $("#rs").onclick = () => confirmBox("استعادة القيم الافتراضية للضوابط؟ (تبقى قوائم الموقّعين)", async () => { const keep = { signHeads: P.signHeads, signMgrs: P.signMgrs, authOrders: P.authOrders }; await save("settings", { ...S.d.settings, leave: keep }); render(); }, "استعادة", "");
   $("#ah").onclick = guard(async () => { if (!$("#nh").value.trim()) throw new Error("اكتب الاسم"); if (!$("#nhd").value) throw new Error("اختر الشعبة"); await put({ signHeads: [...P.signHeads.filter(h => h.v !== $("#nhd").value), { n: $("#nh").value.trim(), v: $("#nhd").value }] }); });
+  $("#aau").onclick = guard(async () => { const no = $("#ano").value.trim(), date = $("#adt").value; if (!no || !date) throw new Error("اكتب رقم أمر التخويل وتاريخه"); await put({ authOrders: [...(P.authOrders || []), { no, date, from: $("#afr").value.trim() }] }); });
+  $$("[data-rma]", b).forEach(a => a.onclick = guard(async ev => { ev.preventDefault(); await put({ authOrders: P.authOrders.filter((_, i) => i !== +a.dataset.rma) }); }));
   $("#amg").onclick = guard(async () => { if (!$("#nm").value.trim()) throw new Error("اكتب الاسم"); await put({ signMgrs: [...P.signMgrs, $("#nm").value.trim()] }); });
   $$("[data-rmh]", b).forEach(a => a.onclick = guard(async ev => { ev.preventDefault(); await put({ signHeads: P.signHeads.filter((_, i) => i !== +a.dataset.rmh) }); }));
   $$("[data-rmm]", b).forEach(a => a.onclick = guard(async ev => { ev.preventDefault(); await put({ signMgrs: P.signMgrs.filter((_, i) => i !== +a.dataset.rmm) }); }));

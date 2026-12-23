@@ -596,7 +596,14 @@ function editEmployee(rec = {}) {
         dp.innerHTML = opts(L.map(d => [d.id, d.name]), L.some(d => d.id === cur) ? cur : "", "—"); };
       dv.onchange = fill; dp.onchange = () => { const d = deptOf(dp.value); if (d?.divId && d.divId !== dv.value) { dv.value = d.divId; fill(); } }; fill();
       const ac = $('[name="apptCert"]', el), gr = $('[name="grade"]', el), st = $('[name="stage"]', el);
-      if (ac && gr && st) ac.addEventListener("change", () => { const x = APPT_CERT[ac.value]; if (x && (isNew || !gr.value)) { gr.value = x[1]; st.value = x[2]; toast(`درجة التعيين: الدرجة ${x[1]} المرحلة ${x[2]} — راتب اسمي ${money(salaryOf(x[1], x[2]))}`); } }); },
+      if (ac && gr && st) ac.addEventListener("change", () => { const x = APPT_CERT[ac.value]; if (x && (isNew || !gr.value)) { gr.value = x[1]; st.value = x[2]; gr.dispatchEvent(new Event("change")); toast(`درجة التعيين: الدرجة ${x[1]} المرحلة ${x[2]} — راتب اسمي ${money(salaryOf(x[1], x[2]))}`); } });
+      // ربط صارم: الدرجة ↔ العنوان الوظيفي، والراتب الاسمي من الدرجة والمرحلة
+      const jt = $('[name="jobTitle"]', el);
+      if (jt && gr && st) { const box = document.createElement("div"); box.className = "hint"; st.parentElement.appendChild(box); let g0 = Number(gr.value) || 0;
+        const show = () => { const g = +gr.value, s = +st.value, h = titleHint({ jobTitle: jt.value, grade: g }); box.innerHTML = (g && s ? `الراتب الاسمي: <b>${money(salaryOf(g, s))}</b>` : "") + (h ? `<div style="color:var(--warn)">${esc(h)}</div>` : ""); };
+        gr.addEventListener("change", () => { const g = Number(gr.value); if (g && g0 && g !== g0) { const t = titleFor({ jobTitle: jt.value, grade: g0 }, g); if (t && t !== jt.value) { jt.value = t; toast("تغيّر العنوان الوظيفي تبعاً للدرجة: " + t); } } g0 = g; show(); });
+        jt.addEventListener("change", () => { const x = ladderOf({ jobTitle: jt.value, grade: gr.value }); if (x && x.g !== Number(gr.value)) { gr.value = x.g; g0 = x.g; toast(`تغيّرت الدرجة تبعاً للعنوان الوظيفي: الدرجة ${x.g}`); } show(); });
+        st.addEventListener("input", show); gr.addEventListener("input", show); show(); } },
     onOk: async el => {
       const v = formVals(el);
       const miss = EMP_FIELDS().filter(f => f[4] && !v[f[0]] && v[f[0]] !== 0).map(f => f[1]);
@@ -604,6 +611,7 @@ function editEmployee(rec = {}) {
       if (S.d.employees.some(e => e.empNo === v.empNo && e.id !== rec.id)) throw new Error("الرقم الوظيفي مستخدم لموظف آخر");
       if (v.grade && (v.grade < 1 || v.grade > 10)) throw new Error("الدرجة يجب أن تكون بين 1 و10");
       if (v.stage && (v.stage < 1 || v.stage > maxStageOf({ ...rec, ...v }))) throw new Error("المرحلة خارج المدى");
+      { const x = v.jobTitle && v.grade ? ladderOf({ ...rec, ...v }) : null; if (x && x.g !== Number(v.grade)) throw new Error(`العنوان الوظيفي «${v.jobTitle}» مقرر للدرجة ${x.g} لا للدرجة ${v.grade}.`); }
       if (v.apptCert && v.grade && ceilOf(v) && Number(v.grade) < ceilOf(v)) throw new Error(`حامل شهادة «${APPT_CERT[v.apptCert][0]}» يسكن عند الدرجة ${ceilOf(v)} ولا يُرقّى فوقها`);
       const s = await save("employees", { ...rec, ...v });
       toast(isNew ? "تمت إضافة الموظف" : "تم حفظ التعديلات");
@@ -648,7 +656,7 @@ function pgEmp(v, id) {
   if (tab === "info") {
     const kv = (l, x) => `<div><span>${l}</span><b>${x || "—"}</b></div>`;
     body = `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>
-    <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType) + (isTrainee(e) ? " " + pill("متدرب", "warn") : ""))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${e.confirmDate ? kv("تاريخ التثبيت", fmt(e.confirmDate)) : ""}${e.grade && e.stage ? kv("الراتب الاسمي", money(salaryOf(e.grade, e.stage))) : ""}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
+    <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle) + (titleHint(e) ? `<div class="small" style="color:var(--warn)">${esc(titleHint(e))}</div>` : ""))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType) + (isTrainee(e) ? " " + pill("متدرب", "warn") : ""))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${e.confirmDate ? kv("تاريخ التثبيت", fmt(e.confirmDate)) : ""}${e.grade && e.stage ? kv("الراتب الاسمي", money(salaryOf(e.grade, e.stage))) : ""}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
     ${e.notes ? `<p class="muted"><b>ملاحظات:</b> ${esc(e.notes)}</p>` : ""}</div>`;
   } else if (tab === "leaves") {
     body = empLeavesTab(e);
@@ -664,7 +672,7 @@ function pgEmp(v, id) {
     const [as, ac] = dueState(d.allow), [ps, pc] = dueState(d.promo);
     body = `<div class="kpis">${kpi("الدرجة / المرحلة", e.grade ? `${e.grade} / ${e.stage || "—"}` : "—", (e.grade && e.stage ? "راتب اسمي " + money(salaryOf(e.grade, e.stage)) + " · " : "") + esc(e.employmentType || "") + (d.trainee ? " · " + pill("متدرب حتى " + fmt(d.confirm), "warn") : ""))}
       ${kpi("العلاوة القادمة", d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allow ? `${ac !== "ok" ? pill(as, ac) : ""} ${d.allowCredit ? `· قِدَم ${d.allowCredit} شهر` : ""}${d.allowDelay ? ` · تأخير ${d.allowDelay} شهر` : ""}` : "", "var(--acc)")}
-      ${kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", d.promo ? `${pc !== "ok" ? pill(ps, pc) + " · " : ""}${d.trainee ? "بعد إكمال السنة التدريبية" : `مدة الدرجة ${d.promoYears} سنوات`}` : d.ceil ? `يستمر بالعلاوات حتى المرحلة ${maxStageOf(e)}` : "", "var(--info)")}
+      ${kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", d.promo ? `${pc !== "ok" ? pill(ps, pc) + " · " : ""}${titleFor(e, Number(e.grade) - 1) ? "إلى «" + esc(titleFor(e, Number(e.grade) - 1)) + "» · " : ""}${d.trainee ? "بعد إكمال السنة التدريبية" : `مدة الدرجة ${d.promoYears} سنوات`}` : d.ceil ? `يستمر بالعلاوات حتى المرحلة ${maxStageOf(e)}` : "", "var(--info)")}
       ${payKpi(e)}${kpi("الإحالة على التقاعد", d.retire ? fmt(d.retire) : "—", `بعمر ${cfg().retirementAge} سنة`, "var(--mut)")}</div>
       <div class="toolbar no-print"><span class="grow"></span>${can("promotions") && d.trainee ? `<button class="btn" data-act="confirm" data-id="${e.id}">تثبيت</button>` : ""}${can("promotions") && e.grade && !d.maxStage ? `<button class="btn acc" id="ga">منح علاوة</button>` : ""}${can("promotions") && e.grade > 1 && !d.ceil && !d.trainee ? `<button class="btn" id="gp">ترقية</button>` : ""}</div>
       ${promoTable(P, false)}`;
@@ -1291,7 +1299,7 @@ function grantPromotion(e) {
     body: `<div class="form" style="grid-template-columns:1fr"><p>من الدرجة <b>${g}</b> (المرحلة ${e.stage || "—"}) إلى الدرجة <b>${g - 1}</b></p>
     <div><label>المرحلة في الدرجة الجديدة</label><input type="number" min="1" max="${cfg().stagesPerGrade}" name="stage" value="${stageFor(g - 1, salaryOf(g, e.stage))}"><div class="hint">حسب سلّم رواتب 2008: الراتب الحالي ${money(salaryOf(g, e.stage))}، واقترح النظام أول مرحلة في الدرجة ${g - 1} يساوي راتبها ذلك أو يزيد عليه (${money(salaryOf(g - 1, stageFor(g - 1, salaryOf(g, e.stage))))}).</div></div>
     <div><label>تاريخ الترقية</label><input type="date" name="date" value="${d.promo && d.promo <= today() ? d.promo : today()}"></div>
-    <div><label>العنوان الوظيفي الجديد (اختياري)</label><input name="jobTitle" value="${esc(e.jobTitle)}"></div>
+    <div><label>العنوان الوظيفي الجديد</label><input name="jobTitle" value="${esc(titleFor(e, g - 1) || e.jobTitle)}">${titleFor(e, g - 1) ? `<div class="hint">مقترح تلقائياً من جدول العناوين الوظيفية للدرجة ${g - 1} (العنوان الحالي: ${esc(e.jobTitle)}).</div>` : `<div class="hint">العنوان الحالي غير موجود في جدول العناوين الوظيفية، فعدّله يدوياً إن لزم.</div>`}</div>
     <div><label>رقم الأمر الإداري</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر الإداري</label><input type="date" name="orderDate" value="${today()}"><div class="hint">كتب الشكر الصادرة قبل هذا التاريخ لا يترتب عليها قِدَم.</div></div><div><label>ملاحظات</label><input name="note"></div></div>`,
     ok: "تنفيذ الترقية",
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ");
@@ -1613,7 +1621,7 @@ function pgMyHome(v) {
   const mine = S.d.leaves.filter(l => l.empId === e.id).sort((x, y) => y.from.localeCompare(x.from)).slice(0, 5);
   v.innerHTML = `<div class="card">${person(e)}</div>
   <div class="kpis">${kpi("دوام اليوم", !isWorkday(t) ? "عطلة" : leaveOn(e.id, t) ? "مجاز" : a ? a.status : "لم يُسجَّل", a?.in ? `${a.in} – ${a.out || "…"}` : "", "var(--pri)")}
-  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${payKpi(e)}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), "تقديري", "var(--acc)") : ""}</div>
+  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${payKpi(e)}${d.allow ? kpi("العلاوة القادمة", fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi("الترقية القادمة", fmt(d.promo), titleFor(e, Number(e.grade) - 1) ? "تقديري · إلى «" + esc(titleFor(e, Number(e.grade) - 1)) + "»" : "تقديري", "var(--acc)") : ""}</div>
   ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
   <div class="card"><h3>سجل العلاوات والترقيات</h3>${d.retire ? `<p class="hint">الإحالة على التقاعد: ${fmt(d.retire)} (بعمر ${cfg().retirementAge} سنة)</p>` : ""}${promoTable(S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>
@@ -1673,3 +1681,8 @@ function liveSync() {
   new MutationObserver(() => { if (!q) q = requestAnimationFrame(label); }).observe(document.body, { childList: true, subtree: true });
   label();
 })();
+
+// اقتراح العناوين الوظيفية من الجدول عند الكتابة في أي حقل «العنوان الوظيفي»
+document.addEventListener("focusin", ev => { const i = ev.target; if (i?.name !== "jobTitle" || typeof JOB_TITLES === "undefined") return;
+  if (!document.getElementById("jtl")) { const d = document.createElement("datalist"); d.id = "jtl"; d.innerHTML = JOB_TITLES.map(t => `<option value="${esc(t)}">`).join(""); document.body.appendChild(d); }
+  i.setAttribute("list", "jtl"); i.setAttribute("autocomplete", "off"); });

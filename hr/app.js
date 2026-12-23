@@ -85,7 +85,7 @@ function modal({ title, body, ok = "حفظ", cancel = "إلغاء", size = "", o
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal ${size}"><header><h3>${title}</h3><button data-x>×</button></header><div class="body">${body}</div>
   <footer>${onOk ? `<button class="btn ${okClass}" data-ok>${ok}</button>` : ""}<button class="btn sec" data-x>${onOk ? cancel : "إغلاق"}</button></footer></div>`;
-  const close = () => bg.remove();
+  const close = () => { bg.remove(); if (S.qBack && !document.querySelector(".modal-bg")) { const q = S.qBack; S.qBack = null; quickEmp(q); } };
   $$("[data-x]", bg).forEach(b => b.onclick = close);
   bg.addEventListener("mousedown", e => { if (e.target === bg) close(); });
   if (onOk) $("[data-ok]", bg).onclick = guard(async () => { const b = $("[data-ok]", bg); b.disabled = true; try { if ((await onOk(bg)) !== false) close(); } finally { b.disabled = false; } });
@@ -1771,9 +1771,9 @@ function quickEmp(id) {
   el.innerHTML = `<div class="sheet"><div class="grip"></div>${person(e, e.jobTitle || "")}
     <div class="kpis" style="grid-template-columns:1fr 1fr;margin:14px 0 0">${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "اسمي " + money(salaryOf(e.grade, e.stage)), "var(--info)") : kpi("الوحدة", esc(deptName(e.deptId) || "—"), esc(e.employmentType || ""), "var(--info)")}${payKpi(e) || kpi("الرقم الوظيفي", esc(e.empNo || "—"), "", "var(--pri)")}
     ${e.grade ? kpi("العلاوة القادمة", d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allowCredit ? `قِدَم ${d.allowCredit} شهر` : "", "var(--acc)") : ""}${e.grade ? kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", nt ? `إلى «${esc(nt)}»` : "", "var(--info)") : ""}</div>
-    ${bt.length ? `<div class="sheet-btns">${bt.join("")}</div>` : ""}<div class="toolbar" style="margin:12px 0 0"><span class="grow"></span><a class="btn sm sec" href="#/emp/${e.id}" data-close>فتح الملف الكامل ‹</a></div></div>`;
+    ${bt.length ? `<div class="sheet-btns">${bt.join("")}</div>` : ""}<div class="toolbar" style="margin:12px 0 0"><span class="grow"></span><a class="btn sm sec" href="#/emp/${e.id}" data-close data-full>فتح الملف الكامل ‹</a></div></div>`;
   const close = () => el.remove();
   el.addEventListener("click", ev => { if (ev.target === el || ev.target.closest("[data-close]")) close(); });
-  $$("[data-sq]", el).forEach(b => b.onclick = () => { close(); ({ allow: () => grantAllowance(e), promo: () => grantPromotion(e), confirm: () => confirmTrainee(e), adj: () => adjustSalary(e), doc: () => editDoc({ empId: e.id }), edit: () => editEmployee({ ...e }) })[b.dataset.sq](); });
+  $$("[data-sq]", el).forEach(b => b.onclick = () => { close(); S.qBack = e.id; setTimeout(() => { if (!document.querySelector(".modal-bg")) S.qBack = null; }, 300); ({ allow: () => grantAllowance(e), promo: () => grantPromotion(e), confirm: () => confirmTrainee(e), adj: () => adjustSalary(e), doc: () => editDoc({ empId: e.id }), edit: () => editEmployee({ ...e }) })[b.dataset.sq](); });
   document.body.appendChild(el);
 }

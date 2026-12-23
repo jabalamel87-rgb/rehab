@@ -51,7 +51,7 @@ COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions":
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
              "letters": "documents", "parties": "documents"}
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
-EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate"},
+EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate", "alwMarital", "alwChildren", "degree"},
                       "attendance": {"bioId"}}
 # الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}

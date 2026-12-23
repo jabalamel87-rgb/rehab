@@ -387,3 +387,7 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .seg{display:grid;grid-template-columns:repeat(5,1fr);background:#e9efed;border-radius:12px;padding:3px;gap:2px;margin-bottom:10px}
 .seg button{border:0;background:transparent;border-radius:9px;padding:7px 2px;font:inherit;font-size:.8rem;font-weight:700;color:var(--mut);cursor:pointer;white-space:nowrap}
 .seg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+.tpick{border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff}.tpick input{margin:6px 0}
+.tp-sel{display:flex;flex-wrap:wrap;gap:6px}.tp-sel button{border:0;background:var(--pri);color:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}.tp-sel button b{opacity:.75;font-weight:400}
+.tp-list{max-height:220px;overflow:auto;border-top:1px solid var(--line)}.tp-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 6px;font:inherit;text-align:start;cursor:pointer}.tp-list button:active,.tp-list button:hover{background:#eef4f2}

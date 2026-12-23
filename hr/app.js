@@ -1522,16 +1522,22 @@ function bulkThanks() {
     <div><label>رقم الكتاب</label><input name="number"></div><div><label>تاريخ الكتاب</label><input type="date" name="date" value="${today()}"></div>
     <div class="full"><label>الموضوع</label><textarea name="subject"></textarea></div>
     <div class="full"><label>المشمولون</label><select id="bsc">${opts([["all", "كل الموظفين"], ["titles", "حسب العنوان الوظيفي"]], "all")}</select></div>
-    <div class="full hide" id="btw"><label>العناوين الوظيفية</label><div style="display:flex;flex-wrap:wrap;gap:6px 14px">${titles.map((t, i) => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-bt="${i}">${esc(t)}</label>`).join("") || '<span class="muted">لا توجد عناوين وظيفية مسجلة</span>'}</div></div>
+    <div class="full hide" id="btw"><label>العناوين الوظيفية</label><div class="tpick"><div class="tp-sel" id="btsel"></div><input type="search" id="btq" placeholder="اكتب جزءاً من العنوان الوظيفي ثم اختره"><div class="tp-list" id="btl"></div></div></div>
     <div class="full"><div class="hint">يُستثنى تلقائياً المجاز إجازة طويلة (طويلة الأمد، الدراسية، بدون راتب، المرضية الطويلة) والمتغيب يوم صدور الكتاب، ويُشمل المعيّن المتفرّغ رغم إجازته. يمكنك إلغاء تحديد أي موظف يدوياً.</div><div id="bpv"></div></div></div>`,
     ok: "حفظ الكتاب للمشمولين",
     onMount: el => {
       const sc = $("#bsc", el), dt = $('[name="date"]', el);
-      const list = () => { const T = new Set($$("[data-bt]", el).filter(c => c.checked).map(c => titles[+c.dataset.bt])); return pool.filter(e => sc.value === "all" || T.has(e.jobTitle)).map(e => ({ e, x: thanksExclusion(e, dt.value || today()) })); };
+      const T = new Set(), tn = t => typeof jtNorm === "function" ? jtNorm(t) : String(t).toLowerCase(), tc = t => pool.filter(e => e.jobTitle === t).length;
+      const drawT = () => { const q = tn($("#btq", el).value.trim()), R = titles.filter(t => !T.has(t) && (!q || tn(t).includes(q)));
+        $("#btsel", el).innerHTML = [...T].map(t => `<button type="button" data-btx="${esc(t)}">${esc(t)} <b>${tc(t)}</b> ×</button>`).join("") || '<span class="muted small">لم تختر عنواناً بعد</span>';
+        $("#btl", el).innerHTML = R.map(t => `<button type="button" data-bta="${esc(t)}"><span>${esc(t)}</span><span class="muted small">${tc(t)} موظف</span></button>`).join("") || `<div class="muted small" style="padding:10px">${titles.length ? "لا يوجد عنوان مطابق" : "لا توجد عناوين وظيفية مسجلة"}</div>`;
+        $$("[data-bta]", el).forEach(b => b.onclick = () => { T.add(b.dataset.bta); const q = $("#btq", el); q.value = ""; drawT(); draw(); q.focus(); });
+        $$("[data-btx]", el).forEach(b => b.onclick = () => { T.delete(b.dataset.btx); drawT(); draw(); }); };
+      const list = () => { return pool.filter(e => sc.value === "all" || T.has(e.jobTitle)).map(e => ({ e, x: thanksExclusion(e, dt.value || today()) })); };
       const draw = () => { $("#btw", el).classList.toggle("hide", sc.value !== "titles"); const L = list(), inc = L.filter(r => !r.x && !off.has(r.e.id));
         $("#bpv", el).innerHTML = `<p><b>المشمولون: ${inc.length}</b> · المستثنون: ${L.length - inc.length}</p><div style="max-height:260px;overflow:auto">${table(["", "الموظف", "العنوان الوظيفي", "الحالة"], L.map(({ e, x }) => `<tr><td><input type="checkbox" data-be="${e.id}" ${x ? "disabled" : off.has(e.id) ? "" : "checked"}></td><td>${esc(e.name)}</td><td>${esc(e.jobTitle)}</td><td>${x ? pill(x, "bad") : leaveOn(e.id, dt.value)?.type === TYPES.carer?.n ? pill("معيّن متفرّغ — مشمول", "ok") : pill("مشمول", "ok")}</td></tr>`), "لا يوجد موظفون")}</div>`;
         $$("[data-be]", el).forEach(c => c.onchange = () => { c.checked ? off.delete(c.dataset.be) : off.add(c.dataset.be); draw(); }); };
-      sc.onchange = draw; dt.onchange = draw; $$("[data-bt]", el).forEach(c => c.onchange = draw); el._bt = list; draw();
+      sc.onchange = draw; dt.onchange = draw; $("#btq", el).oninput = drawT; el._bt = list; drawT(); draw();
     },
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد تاريخ الكتاب"); if (!v.number) throw new Error("أدخل رقم الكتاب");
       const inc = el._bt().filter(r => !r.x && !off.has(r.e.id)); if (!inc.length) throw new Error("لا يوجد موظف مشمول");

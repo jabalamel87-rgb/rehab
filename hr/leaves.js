@@ -738,8 +738,8 @@ function payText(l) { const sp = l.split; if (!sp) return l.pay; const parts = O
   if (parts.length === 1) return { full: "براتب تام", half: "بنصف راتب", reg: "تُحتسب من رصيد إجازته الاعتيادية", unpaid: "بدون راتب" }[parts[0][0]]; return "(" + l.pay + ")"; }
 function printOrder(id) {
   // أمر الإجازة يُطبع بقالب الأمر الإداري نفسه الذي تصدره الموارد البشرية (letterHTML في letters.js): الترويسة والتوقيع و«نسخة منه إلى»
-  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), cf = ltCfg(), who = isF(e) ? "الموظفة" : "الموظف";
-  const main = `منح ${who} (${e.name || ""}) / ${e.jobTitle || ""} في ${deptName(e.deptId)} إجازة ${T.n} لمدة (${l.days}) يوماً ${payText(l)}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${!l.letter && l.committee ? `، استناداً إلى (${l.committee})` : ""}.`;
+  const l = S.d.leaves.find(x => x.id === id), e = emp(l.empId) || {}, T = TYPES[l.type], P = LV(), cf = ltCfg(), who = isF(e) ? "السيدة" : "السيد";
+  const main = `منح ${who} (${e.name || ""})${e.jobTitle ? " / " + e.jobTitle : ""} إجازة ${T.n} لمدة (${l.days}) يوماً ${payText(l)}، للفترة من ${fmt(l.from)} ولغاية ${fmt(l.to)}${!l.letter && l.committee ? `، استناداً إلى (${l.committee})` : ""}.`;
   const au = authFor(l.orderDate || today()), auTxt = au ? `والصلاحيات المخوّلة لنا بموجب الأمر الإداري${au.from ? ` الصادر من (${au.from})` : ""} المرقم (${au.no}) في ${fmt(au.date)}` : "والصلاحيات المخوّلة لنا";
   const pre = l.letter ? `استناداً إلى كتاب (${l.letter.inst}) ذي العدد (${l.letter.no}) في ${fmt(l.letter.date)}، ${auTxt}، تقرر ما يأتي:` : `استناداً إلى أحكام ${T.law}، ${auTxt}، تقرر ما يأتي:`;
   const body = [pre, `1. ${main}`, `2. على ${who} المباشرة ${isF(e) ? "بعملها" : "بعمله"} في اليوم التالي لانتهاء الإجازة وإشعار شعبة الموارد البشرية بذلك.`].join("\n");

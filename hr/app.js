@@ -176,14 +176,17 @@ function payOf(e) {
   if (+A.hazard) rows.push([`مخصصات الخطورة المهنية (${A.hazard}% من الاسمي)`, Math.round(nom * A.hazard / 100)]);
   if (k && +A.cert[k]) rows.push([`${k === "prep" ? "مخصصات الحرفة" : "مخصصات الشهادة"}: ${(CERT_ALW.find(x => x[0] === k) || [])[1]} (${A.cert[k]}%)`, Math.round(nom * A.cert[k] / 100)]);
   if (+A.transport) rows.push(["مخصصات النقل", +A.transport]);
-  if (/^متزوج/.test(e.marital || "") && +A.marital) rows.push(["المخصصات الزوجية", +A.marital]);
-  if (ch && +A.child) rows.push([`مخصصات الأطفال (${ch} × ${Number(A.child).toLocaleString("en-US")})`, ch * A.child]);
-  return { rows, total: rows.reduce((s, r) => s + r[1], 0), noCert: !k };
+  // الزوجية والأطفال تُمنح لأحد الزوجين فقط، فلا تُستنتج من الحالة الزوجية: تُؤشَّر في ملف الموظف
+  const kids = Math.min(ch || Infinity, Number(e.alwChildren) || 0);
+  if (e.alwMarital && +A.marital) rows.push(["المخصصات الزوجية", +A.marital]);
+  if (kids && +A.child) rows.push([`مخصصات الأطفال (${kids} × ${Number(A.child).toLocaleString("en-US")})`, kids * A.child]);
+  const famNote = !e.alwMarital && /^متزوج/.test(e.marital || "") ? "الموظف متزوج ولم يُؤشَّر استحقاقه المخصصات الزوجية في ملفه (تُمنح لأحد الزوجين)." : "";
+  return { rows, total: rows.reduce((s, r) => s + r[1], 0), noCert: !k, famNote };
 }
 function payCard(e) {
   const p = payOf(e); if (!p) return "";
   return `<div class="card"><h3>الراتب الحالي (تقديري، قبل الاستقطاعات)</h3>${table(["البند", "المبلغ"], [...p.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${money(r[1])}</td></tr>`), `<tr><td><b>المجموع</b></td><td><b>${money(p.total)}</b></td></tr>`])}
-  ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، وبحسب الحالة الزوجية وعدد الأطفال في ملف الموظف. لا يشمل الاستقطاعات (التوقيفات التقاعدية، الضريبة…).</p></div>`;
+  ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}${p.famNote ? `<p class="hint">${p.famNote}</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، والزوجية والأطفال حسب ما أُشّر استحقاقه في ملف الموظف. لا يشمل الاستقطاعات (التوقيفات التقاعدية، الضريبة…).</p></div>`;
 }
 function dues(e) {
   const c = cfg(); const out = {};
@@ -531,6 +534,7 @@ const EMP_FIELDS = () => {
     ["lastPromotionDate", "تاريخ آخر ترقية", "date"], ["lastAllowanceOrderDate", "تاريخ صدور أمر آخر علاوة", "date"], ["lastPromotionOrderDate", "تاريخ صدور أمر آخر ترقية", "date"],
     ["apptCert", "الشهادة عند التعيين (تحدد الدرجة والمرحلة وسقف الترقية)", "select", Object.entries(APPT_CERT).map(([k, x]) => [k, x[0]])], ["confirmDate", "تاريخ التثبيت (بعد إكمال السنة التدريبية)", "date"],
     ["degree", "الشهادة الحالية (لمخصصات الشهادة والإجازة الدراسية)", "select", DEGREES],
+    ["alwMarital", "يستحق المخصصات الزوجية (تُمنح لأحد الزوجين)", "select", [["", "لا"], ["1", "نعم"]]], ["alwChildren", "عدد الأطفال المشمولين بمخصصات الأطفال", "number"],
     ["sect", "أرصدة الإجازات الافتتاحية (من سجل الخدمة المدقّق)"],
     ["balDate", "تاريخ احتساب الرصيد الافتتاحي", "date"], ["openRegular", "رصيد الاعتيادية الافتتاحي (يوم)", "number"], ["openSickFull", "رصيد المرضية التام الافتتاحي", "number"],
     ["openSickHalf", "رصيد المرضية النصف الافتتاحي", "number"], ["childcareCount", "مرات رعاية الطفل السابقة", "number"], ["hajjUsed", "تمتع بإجازة حج سابقاً", "select", [["", "لا"], ["1", "نعم"]]],

@@ -51,8 +51,13 @@ COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions":
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
              "letters": "documents", "parties": "documents"}
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
-EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate", "alwMarital", "alwChildren", "degree"},
-                      "attendance": {"bioId"}, "salary": {"deductions"}}
+# حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
+EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
+                                     "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren"},
+                      "leaves": {"balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
+                      "attendance": {"bioId", "centerJoinDate"},
+                      "documents": {"notes"},
+                      "salary": {"deductions", "alwMarital", "alwChildren", "degree", "marital", "children"}}
 # الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
 SELF_ROLES = {"employee", "head", "manager"}

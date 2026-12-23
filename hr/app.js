@@ -1403,10 +1403,10 @@ function pgPromotions(v) {
   if (tab === "due") {
     const win = S.sub.prWin || "30", K = S.sub.prK || "all", all = promoTasks(win);
     const cnt = k => all.filter(x => k === "all" ? x.k !== "retire" : x.k === k).length, L = all.filter(x => K === "all" ? x.k !== "retire" : x.k === K);
-    body = `<div class="toolbar" style="margin-bottom:10px">${docBtns()}<span class="grow"></span><button class="btn sec" id="ex">تصدير</button></div>
-    <input type="search" id="prq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="margin-bottom:10px">
-    <div class="chips">${[["all", "الكل"], ["allow", "العلاوات"], ["promo", "الترقيات"], ["trn", "المتدربون"], ["contract", "العقود"], ["retire", "التقاعد"]].map(([k, l]) => `<button data-prk="${k}" class="${K === k ? "on" : ""}">${l} (${cnt(k)})</button>`).join("")}</div>
-    <div class="chips">${[["0", "المستحقون الآن"], ["30", "خلال 30 يوماً"], ["60", "خلال 60 يوماً"], ["180", "خلال 6 أشهر"], ["all", "الكل"]].map(([k, l]) => `<button data-prw="${k}" class="${win === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    body = `<div class="actrow">${docBtns()}<button class="btn sec" id="ex">تصدير</button></div>
+    <div class="fcards">${[["all", "الكل"], ["allow", "العلاوات"], ["promo", "الترقيات"], ["trn", "المتدربون"], ["contract", "العقود"], ["retire", "التقاعد"]].map(([k, l]) => `<button data-prk="${k}" class="${K === k ? "on" : ""}"><b>${cnt(k)}</b><span>${l}</span></button>`).join("")}</div>
+    <div class="seg">${[["0", "الآن"], ["30", "30 يوماً"], ["60", "60 يوماً"], ["180", "6 أشهر"], ["all", "الكل"]].map(([k, l]) => `<button data-prw="${k}" class="${win === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <input type="search" id="prq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="margin-bottom:8px">
     <div class="card" style="padding:0" id="tkl">${L.length ? L.map(taskRow).join("") : `<div class="empty">لا يوجد في هذه الفترة</div>`}</div>
     <p class="hint">النقر على اسم الموظف يفتح نافذته السريعة، والزر ينفّذ الإجراء مباشرة. المواعيد تقديرية من آخر علاوة أو ترقية، تُقدَّم بقِدَم كتب الشكر والمدوّر وتؤخَّر بالعقوبات.</p>`;
     setTimeout(() => {
@@ -1437,7 +1437,7 @@ function pgPromotions(v) {
       <p class="hint">كتب الشكر تُقدِّم موعد العلاوة والترقية بعدد أشهر القِدَم، والعقوبات تؤخّره، ويُحتسبان تلقائياً من «الكتب والأوامر». كتاب الشكر الصادر بتاريخ يسبق تاريخ صدور أمر العلاوة أو الترقية الأخيرة لا يُحتسب له قِدَم (منع صارم)، والعقوبة الملغاة بـ«إلغاء عقوبة» يزول أثرها.</p></div>`;
   } else {
     const P = [...S.d.promotions].sort((a, b) => b.date.localeCompare(a.date));
-    body = `<div class="toolbar" style="margin-bottom:10px">${docBtns()}</div><div class="card" style="padding:0">${promoTable(P)}</div>`;
+    body = `${canDocs() ? `<div class="actrow">${docBtns()}</div>` : ""}<div class="card" style="padding:0">${promoTable(P)}</div>`;
   }
   v.innerHTML = `<div class="tabbar">${tabs("pr", [["due", "المستحقون"], ["log", "السجل"]])}<button class="btn sm sec gear ${tab === "rules" ? "on" : ""}" data-tab="pr:rules" title="الضوابط">⚙ الضوابط</button></div>` + body;
   const prs = $("#prs", v); if (prs) prs.onclick = guard(async () => { const g = n => Number($(`[name="${n}"]`, v).value); const py = {}; $$("[data-py]", v).forEach(i => py[i.dataset.py] = Number(i.value));

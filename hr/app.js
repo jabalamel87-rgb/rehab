@@ -226,7 +226,7 @@ function dues(e) {
     if (baseA) {
       const cr = sumAfter("كتاب شكر", mx(baseA, e.lastAllowanceOrderDate)), dl = sumAfter("عقوبة", baseA), ms = maxStageOf(e);
       // المدوّر من «تعديل راتب» قِدَم للعلاوة، على ألا يتجاوز مع كتب الشكر حدّ القِدَم في العلاوة الواحدة؛ وإلا يُرحَّل كله إلى العلاوة التالية (قرار سيف)
-      const cy = Number(e.allowCarry?.days) || 0, capD = Number(c.carryCapMonths ?? 6) * 30;
+      const cy = Number(e.allowCarry?.days) || 0, capD = Number(c.carryCapMonths ?? 12) * 30;
       const used = !cy ? 0 : !cr ? Math.min(cy, capD) : cr * 30 + cy <= capD ? cy : 0;
       out.allow = Number(e.stage) >= ms ? null : addDays(addMonths(baseA, Number(c.allowMonths || 12) - cr + dl), -used);
       out.allowCredit = cr; out.allowDelay = dl; out.maxStage = Number(e.stage) >= ms; out.carry = cy; out.carryUsed = used;
@@ -1318,7 +1318,7 @@ function adjustSalary(e) {
     <div><label>المرحلة الجديدة <span class="req">*</span></label><input type="number" min="1" name="stage" value="${s0}"></div>
     <div class="full"><label>العنوان الوظيفي الجديد</label><input name="jobTitle" value="${esc(e.jobTitle || "")}"><div class="hint" id="adjh"></div></div>
     <div class="full"><label>الفترة المدوّرة (قِدَم للعلاوة والترفيع)</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input type="number" min="0" max="11" name="carryM" placeholder="أشهر"><input type="number" min="0" max="29" name="carryD" placeholder="أيام"></div>
-      <div class="hint">تُحتسب مع كتب الشكر. في العلاوة السنوية لا يتجاوز مجموعهما ${cfg().carryCapMonths ?? 6} أشهر، وإلا يُرحَّل المدوّر كله إلى العلاوة التالية. وفي الترفيع يُحتسب كاملاً.</div></div>
+      <div class="hint">تُحتسب مع كتب الشكر. في العلاوة السنوية لا يتجاوز مجموعهما ${cfg().carryCapMonths ?? 12} أشهر، وإلا يُرحَّل المدوّر كله إلى العلاوة التالية. وفي الترفيع يُحتسب كاملاً.</div></div>
     <div><label>تاريخ النفاذ <span class="req">*</span></label><input type="date" name="date" value="${today()}"></div>
     <div><label>رقم الأمر الإداري</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر</label><input type="date" name="orderDate" value="${today()}"></div>
     <div class="full"><label>ملاحظات</label><input name="note"></div></div>`,
@@ -1403,7 +1403,7 @@ function pgPromotions(v) {
     body = `<div class="card"><h3>ضوابط العلاوات والترقيات والتقاعد</h3><div class="lmsg warn">عدّلها عند ورود كتب أو تعليمات جديدة من الوزارة. تُطبَّق فوراً على مواعيد الاستحقاق.${ed ? "" : " (التعديل لمدير الموارد البشرية وموظف العلاوات والترقيات)"}</div>
       <div class="form" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
       <div><label>مدة العلاوة السنوية (شهر)</label><input type="number" min="1" name="allowMonths" value="${c.allowMonths ?? 12}" ${dis}></div>
-      <div><label>حدّ القِدَم (كتب الشكر + المدوّر) في العلاوة الواحدة (شهر)</label><input type="number" min="0" name="carryCapMonths" value="${c.carryCapMonths ?? 6}" ${dis}></div>
+      <div><label>حدّ القِدَم (كتب الشكر + المدوّر) في العلاوة الواحدة (شهر)</label><input type="number" min="0" name="carryCapMonths" value="${c.carryCapMonths ?? 12}" ${dis}></div>
       <div><label>عدد المراحل في كل درجة</label><input type="number" min="1" name="stagesPerGrade" value="${c.stagesPerGrade}" ${dis}></div>
       <div><label>سن الإحالة على التقاعد</label><input type="number" min="1" name="retirementAge" value="${c.retirementAge}" ${dis}></div>
       <div><label>التنبيه قبل انتهاء العقد (يوم)</label><input type="number" min="0" name="contractWarnDays" value="${c.contractWarnDays ?? 90}" ${dis}></div>

@@ -159,6 +159,22 @@ def leave_cap_err(con, it):
         if h >= (cap("hoursPerDay") or 7):
             return f"مرفوض: الإجازة الزمنية أقل من يوم دوام ({n(cap('hoursPerDay') or 7)} ساعات)؛ للمدة الأطول تُقدَّم إجازة اعتيادية."
         day = str(it.get("from") or "")[:10]
+        # منع صارم: الزمنية داخل الدوام الرسمي فقط (لا تُقدَّم في الليل ولا في العطلة الأسبوعية)
+        if not it.get("fromInquiry"):
+            st = _rec(con, "settings", "main") or {}
+            tmin = lambda s: int(str(s)[:2]) * 60 + int(str(s)[3:5])
+            ws, we = st.get("workStart") or "08:00", st.get("workEnd") or "14:30"
+            try:
+                if day and (datetime.strptime(day, "%Y-%m-%d").weekday() + 1) % 7 in (st.get("weekend") or [5, 6]):
+                    return "مرفوض: التاريخ المحدد عطلة أسبوعية."
+                if it.get("time"):
+                    tm = tmin(it["time"])
+                    if tm < tmin(ws) or tm >= tmin(we):
+                        return f"مرفوض: ساعة الخروج ({it['time']}) خارج الدوام الرسمي ({ws}–{we})."
+                    if h and h > -(-(tmin(we) - tm) // 60):
+                        return f"مرفوض: المدة تتجاوز نهاية الدوام الرسمي ({we})."
+            except ValueError:
+                return "مرفوض: صيغة التاريخ أو الساعة غير صحيحة."
         same = [d for d in _emp_leaves(con, it) if d.get("type") == "hourly" and str(d.get("from") or "")[:10] == day and not d.get("fromInquiry")]
         if same and not it.get("fromInquiry"):   # منع صارم: زمنية واحدة في اليوم (عدا التأخير الذي يُستقطع تلقائياً)
             return "مرفوض: الإجازة الزمنية مرة واحدة في اليوم، وللموظف إجازة زمنية مسجلة في هذا اليوم."
@@ -1234,6 +1250,8 @@ class H(BaseHTTPRequestHandler):
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
                                 hr_open = it.get("type") == "hourly" and not od   # الزمنية: تُسجَّل ساعة الخروج وتبقى العودة مفتوحة لحين إقفالها من موظف الإجازات
                                 it.update({"empId": u["emp_id"], "status": "open_hourly" if hr_open else "pending_paper", "byHR": False, **({"hours": 0} if hr_open else {})})
+                                if hr_open and str(it.get("from") or "")[:10] != datetime.now().strftime("%Y-%m-%d"):
+                                    return self.err("مرفوض: الإجازة الزمنية تُسجَّل في يومها، لحظة الخروج.")
                         cap_err = leave_cap_err(con, it)   # قواعد المنع الصارمة: لا يُحفظ طلب يتجاوز السقف
                         if cap_err:
                             return self.err(cap_err)

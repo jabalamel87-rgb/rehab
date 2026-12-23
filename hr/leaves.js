@@ -283,6 +283,15 @@ function validate(r) {
     r.to = r.from;
     if (offDay(r.from)) err.push("التاريخ المحدد عطلة.");
     if (open && !r.time) err.push("حدّد ساعة الخروج.");
+    // منع صارم: الزمنية داخل الدوام الرسمي فقط، والموظف يسجّل خروجه في لحظته (لا مسبقاً ولا بأثر رجعي ولا خارج الدوام)
+    const ws = toMin(cfg().workStart || "08:00"), we = toMin(cfg().workEnd || "14:30"), tm = r.time ? toMin(r.time) : null;
+    if (tm != null && !r.fromInquiry && (tm < ws || tm >= we)) err.push(`ساعة الخروج (${r.time}) خارج الدوام الرسمي؛ الإجازة الزمنية تُقدَّم بين ${cfg().workStart} و${cfg().workEnd} فقط.`);
+    if (tm != null && !r.fromInquiry && !open && +r.hours && tm >= ws && tm < we && r.hours > Math.ceil((we - tm) / 60 - 1e-9)) err.push(`المدة تتجاوز نهاية الدوام الرسمي (${cfg().workEnd}) لمن خرج الساعة ${r.time}.`);
+    if (open && !r.byHR) { const nw = new Date(), nm = nw.getHours() * 60 + nw.getMinutes();
+      if (r.from !== today()) err.push("الإجازة الزمنية تُسجَّل في يومها، لحظة الخروج.");
+      else if (nm < ws || nm >= we) err.push(`لا تُقدَّم الإجازة الزمنية خارج الدوام الرسمي (${cfg().workStart}–${cfg().workEnd}).`);
+      else if (tm != null && Math.abs(tm - nm) > 30) err.push("ساعة الخروج يجب أن تكون الساعة الحالية (بفارق لا يزيد على 30 دقيقة).");
+    }
     if (open && S.d.leaves.some(l => l.empId === e.id && l.id !== r.id && l.status === "open_hourly")) err.push("للموظف خروج زمني مفتوح لم يُقفل بعد.");
     if (!open && (r.hours <= 0 || r.hours >= P.hoursPerDay)) err.push(`الإجازة الزمنية يجب أن تكون أقل من ${P.hoursPerDay} ساعات (يوم دوام كامل). للمدة الأطول قدّم إجازة اعتيادية.`);
     const m = r.from.slice(0, 7), hrsOf = (a, b) => S.d.leaves.filter(l => l.empId === e.id && l.id !== r.id && l.type === "hourly" && l.from >= a && l.from <= b && !DEAD.includes(l.status)).reduce((x, l) => x + Number(l.hours || 0), 0);
@@ -584,6 +593,7 @@ function openHourly() {
       const g = n => $(`[name="${n}"]`, el), e = emp(g("empId").value);
       if (!e || !g("from").value || !g("time").value) throw new Error("حدّد الموظف والتاريخ وساعة الخروج");
       if (offDay(g("from").value)) throw new Error("التاريخ المحدد عطلة.");
+      { const tm = toMin(g("time").value); if (tm < toMin(cfg().workStart || "08:00") || tm >= toMin(cfg().workEnd || "14:30")) throw new Error(`ساعة الخروج خارج الدوام الرسمي (${cfg().workStart}–${cfg().workEnd}).`); }
       if (S.d.leaves.some(l => l.empId === e.id && l.status === "open_hourly")) throw new Error("لهذا الموظف خروج زمني مفتوح لم يُقفل بعد.");
       const l = { empId: e.id, type: "hourly", from: g("from").value, to: g("from").value, hours: 0, time: g("time").value, days: 0, pay: "براتب تام", status: "open_hourly", byHR: true, reason: g("reason").value.trim(), history: [] };
       hist(l, "تسجيل خروج زمني مفتوح بلا مدة");

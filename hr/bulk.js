@@ -67,6 +67,7 @@ function bkCsv(txt) {
   return rows;
 }
 async function bkReadFile(f) {
+  if (typeof xlRows === "function") return xlRows(f);   // يتعرّف على النوع من محتوى الملف (xlsx / xls / csv)
   const buf = await f.arrayBuffer();
   if (/\.xlsx$/i.test(f.name)) return bkXlsx(buf);
   if (/\.xls$/i.test(f.name)) throw new Error("صيغة xls القديمة غير مدعومة؛ احفظ الملف من Excel بصيغة .xlsx");
@@ -81,6 +82,17 @@ const BK_ALIAS = { "الاسم": "name", "اسم الموظف": "name", "الا�
   "اخر علاوه": "lastAllowanceDate", "اخر ترقيه": "lastPromotionDate", "اخر ترفيع": "lastPromotionDate", "الحاله": "status", "الفئه": "category", "التحصيل": "qualification",
   "الشهاده": "degree", "رقم البصمه": "bioId", "الام": "motherName", "اسم الام": "motherName", "المواليد": "birthDate", "الجنس": "gender", "الاختصاص": "specialty",
   "البطاقه الوطنيه": "nationalId", "العنوان": "address", "السكن": "address" };
+const BK_RX = [[/(اسم|الاسم).*(الام|ام)$|^الام|^ام /, "motherName"], [/تاريخ.*(تعيين|التعيين|المباشره بالخدمه)|^التعيين$/, "hireDate"], [/مباشره.*(المركز|الدائره)/, "centerJoinDate"],
+  [/(تولد|ميلاد|مواليد)/, "birthDate"], [/بصم/, "bioId"], [/(رقم|الرقم).*(وظيف|الموظف|الاستمار)|^ت ?الوظيفي|^الرقم$|^رقم$/, "empNo"], [/(هاتف|موبايل|جوال|تلفون)/, "phone"],
+  [/(بطاقه|هويه|الوطنيه)/, "nationalId"], [/(عنوان|مسمي).*(وظيف)/, "jobTitle"], [/^(ال)?(درجه)/, "grade"], [/^(ال)?(مرحله)/, "stage"], [/علاوه/, "lastAllowanceDate"],
+  [/(ترفيع|ترقيه)/, "lastPromotionDate"], [/(تحصيل|الشهاده|شهاده)/, "qualification"], [/اختصاص/, "specialty"], [/جنس/, "gender"], [/شعبه/, "divId"], [/(وحده|القسم|قسم)/, "deptId"],
+  [/فئه/, "category"], [/نوع.*(تعيين|العقد)|صفه التعيين/, "employmentType"], [/(سكن|عنوان)/, "address"], [/زوجيه/, "marital"], [/اطفال|الاولاد/, "children"],
+  [/(اسم|الاسم)/, "name"]];
+// الدرجة والمرحلة تُكتب أحياناً بالحروف: «السابعة»، «الحادية عشرة»
+const BK_ORD = ["اولي", "ثانيه", "ثالثه", "رابعه", "خامسه", "سادسه", "سابعه", "ثامنه", "تاسعه", "عاشره"];
+function bkOrd(v) { const n = BK_N(v).replace(/^(الدرجه|المرحله|درجه|مرحله)\s*/, "").replace(/^ال/, "").replace(/ي$/, "ي");
+  if (/حاديه|احدي/.test(n)) return 11; if (/عشر/.test(n) && /ثانيه|ثاني/.test(n)) return 12;
+  const i = BK_ORD.findIndex(w => n.startsWith(w) || n.startsWith(w.replace(/ه$/, ""))); return i >= 0 ? i + 1 : null; }
 const bkFields = () => EMP_FIELDS().filter(f => f[0] !== "sect" && f[2] !== "textarea" || f[0] === "notes");
 function bkMapHead(head) {
   const F = bkFields(), used = new Set();
@@ -89,11 +101,13 @@ function bkMapHead(head) {
     let f = F.find(x => BK_N(x[1]) === hn) || F.find(x => BK_N(x[1]).split(" (")[0] === hn);
     if (!f && BK_ALIAS[hn]) f = F.find(x => x[0] === BK_ALIAS[hn]);
     if (!f) { const c = F.filter(x => BK_N(x[1]).startsWith(hn + " ")); if (c.length === 1) f = c[0]; }
+    if (!f) { const k = (BK_RX.find(([rx]) => rx.test(hn)) || [])[1]; if (k) f = F.find(x => x[0] === k); }
     if (!f || used.has(f[0])) return null; used.add(f[0]); return f;
   });
 }
 function bkDate(v) {
-  v = BK_DIG(v); if (!v) return "";
+  v = BK_DIG(v).replace(/\s*م$/, ""); if (!v) return "";
+  if (/^(19|20)\d\d$/.test(v)) return `${v}-01-01`;   // سنة فقط
   if (/^\d{4,6}(\.\d+)?$/.test(v) && +v > 60 && +v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 864e5); return d.toISOString().slice(0, 10); }
   let m = v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
   m = v.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
@@ -104,7 +118,9 @@ function bkValue(f, raw, ctx) {
   const [k, , type, op] = f; let v = String(raw ?? "").trim(); if (!v) return { v: undefined };
   if (k === "gender") return /انث|انثي|f/i.test(BK_N(v)) ? { v: "أنثى" } : /ذكر|^m/i.test(BK_N(v)) ? { v: "ذكر" } : { err: `الجنس غير مفهوم (${v})` };
   if (type === "date") { const d = bkDate(v); return d === null ? { err: `تاريخ غير مفهوم في «${f[1]}» (${v})` } : { v: d }; }
-  if (type === "number") { const n = Number(BK_DIG(v).replace(/[^\d.]/g, "")); return isNaN(n) ? { err: `رقم غير صالح في «${f[1]}»` } : { v: n }; }
+  if (type === "number") { const dg = BK_DIG(v); let n = /\d/.test(dg) ? Number((dg.match(/\d+(\.\d+)?/) || [""])[0]) : NaN;
+    if (isNaN(n) && (k === "grade" || k === "stage")) n = bkOrd(v) ?? NaN;
+    return isNaN(n) ? { err: `قيمة غير مفهومة في «${f[1].split(" (")[0]}» (${v})` } : { v: n }; }
   if (k === "empNo" || k === "bioId" || k === "phone" || k === "nationalId") return { v: BK_DIG(v).replace(/\.0$/, "") };
   if (k === "divId") { const d = (cfg().divisions || []).find(x => BK_N(x.name) === BK_N(v) || BK_N(x.name).includes(BK_N(v))); return d ? { v: d.id } : { err: `شعبة غير معروفة (${v})` }; }
   if (k === "deptId") { const d = S.d.departments.find(x => BK_N(x.name) === BK_N(v)); if (d) return { v: d.id }; ctx.newUnits.add(v.trim()); return { v: "new:" + v.trim() }; }
@@ -119,22 +135,27 @@ function bkParse(rows) {
   rows = rows.filter(r => r.some(x => String(x ?? "").trim()));
   if (rows.length < 2) throw new Error("الملف فارغ أو فيه صف العناوين فقط");
   // صف العناوين: أول صف فيه عمود الاسم
-  let hi = rows.findIndex(r => bkMapHead(r).some(f => f && f[0] === "name")); if (hi < 0) throw new Error("لم أجد عمود «الاسم» في صف العناوين. استعمل القالب.");
+  // صف العناوين: أكثر صف (من أول 20) تُفهم أعمدته وفيه عمود الاسم، فتُتجاوز صفوف العنوان فوق الجدول
+  let hi = -1, best = 0; rows.slice(0, 20).forEach((r, i) => { const m = bkMapHead(r).filter(Boolean); if (m.some(f => f[0] === "name") && m.length > best) { best = m.length; hi = i; } });
+  if (hi < 0) throw new Error("لم أجد صف عناوين فيه عمود «الاسم». تأكد أن للجدول صف عناوين (الاسم، الرقم الوظيفي، …)، أو استعمل القالب.");
   const map = bkMapHead(rows[hi]), ignored = rows[hi].filter((h, i) => String(h).trim() && !map[i]);
-  if (!map.some(f => f && f[0] === "empNo")) throw new Error("لم أجد عمود «الرقم الوظيفي». هو ضروري لمنع التكرار ولإنشاء الحسابات.");
+  const hasNo = map.some(f => f && f[0] === "empNo");   // بلا رقم وظيفي: المطابقة بالاسم، ولا تُنشأ حسابات لهم حتى يُضاف الرقم
   const ctx = { newUnits: new Set() }, byNo = new Map(S.d.employees.filter(e => e.empNo).map(e => [BK_DIG(e.empNo), e])), seen = new Set();
-  const out = [], bad = [];
+  const out = [], bad = [], warn = [], byName = new Map(S.d.employees.map(e => [BK_N(e.name), e]));
   rows.slice(hi + 1).forEach((r, i) => {
     const line = hi + i + 2, rec = {}, errs = [];
-    map.forEach((f, j) => { if (!f) return; const x = bkValue(f, r[j], ctx); if (x.err) errs.push(x.err); else if (x.v !== undefined) rec[f[0]] = x.v; });
-    if (!rec.name) errs.unshift("الاسم فارغ"); if (!rec.empNo) errs.unshift("الرقم الوظيفي فارغ");
-    if (rec.empNo && seen.has(rec.empNo)) errs.unshift("الرقم الوظيفي مكرر في الملف");
+    const warns = [];
+    map.forEach((f, j) => { if (!f) return; const x = bkValue(f, r[j], ctx); if (x.err) (["name", "empNo"].includes(f[0]) ? errs : warns).push(x.err); else if (x.v !== undefined) rec[f[0]] = x.v; });
+    if (!rec.name) errs.unshift("الاسم فارغ"); if (!rec.empNo && hasNo) errs.unshift("الرقم الوظيفي فارغ");
+    if (warns.length) warn.push({ line, name: rec.name || "", errs: warns });
+    const key = rec.empNo || "n:" + BK_N(rec.name);
+    if (rec.name && seen.has(key)) errs.unshift(rec.empNo ? "الرقم الوظيفي مكرر في الملف" : "الاسم مكرر في الملف");
     if (errs.length) return bad.push({ line, name: rec.name || "", errs });
-    seen.add(rec.empNo);
-    const old = byNo.get(rec.empNo);
+    seen.add(key);
+    const old = rec.empNo ? byNo.get(rec.empNo) : byName.get(BK_N(rec.name));
     out.push(old ? { ...old, ...rec, _upd: true } : { status: "مستمر", ...rec, _new: true });
   });
-  return { out, bad, ignored, newUnits: [...ctx.newUnits], cols: map.filter(Boolean).map(f => f[1]) };
+  return { out, bad, warn, hasNo, ignored, newUnits: [...ctx.newUnits], cols: map.filter(Boolean).map(f => f[1]) };
 }
 
 /* ---------- واجهة الاستيراد ---------- */
@@ -150,8 +171,8 @@ function empImport() {
     <ol class="small" style="line-height:1.9;margin:0 0 10px;padding-inline-start:20px">
       <li>نزّل <a href="#" id="bkt"><b>القالب</b></a> وافتحه في Excel (أو استعمل جدولك الحالي بشرط أن يكون صفه الأول عناوين الأعمدة).</li>
       <li>الأعمدة الضرورية: <b>الاسم</b> و<b>الرقم الوظيفي</b>، والباقي اختياري ويمكن إكماله لاحقاً. التاريخ بصيغة يوم/شهر/سنة.</li>
-      <li>اختر الملف (xlsx أو csv)، أو انسخ الخلايا من Excel والصقها في المربع. ثم راجع المعاينة واضغط «استيراد».</li></ol>
-    <div class="form" style="grid-template-columns:1fr"><div><label>ملف Excel</label><input type="file" id="bkf" accept=".xlsx,.csv,.txt"></div>
+      <li>اختر الملف (xlsx أو xls أو csv)، أو انسخ الخلايا من Excel والصقها في المربع. ثم راجع المعاينة واضغط «استيراد».</li></ol>
+    <div class="form" style="grid-template-columns:1fr"><div><label>ملف Excel</label><input type="file" id="bkf" accept="${typeof XL_ACCEPT === "string" ? XL_ACCEPT : ".xlsx,.csv,.txt"}"></div>
     <div><label>أو الصق الجدول هنا (مع صف العناوين)</label><textarea id="bkp" rows="4" placeholder="انسخ الخلايا من Excel مع صف العناوين ثم الصقها هنا"></textarea></div></div>
     <div class="hint">الموظف الموجود مسبقاً بنفس الرقم الوظيفي تُحدَّث بياناته بالخانات غير الفارغة فقط، ولا يتكرر.</div></div><div id="bk2"></div>`,
     ok: "استيراد", onOk: async () => {
@@ -171,6 +192,8 @@ function empImport() {
       const nN = R.out.filter(x => x._new).length, nU = R.out.length - nN;
       $("#bk2", bg).innerHTML = `<div class="kpis" style="margin-top:10px">${kpi("موظف جديد", num(nN), "", "var(--ok)")}${kpi("تحديث موظف موجود", num(nU), "", "var(--info)")}${kpi("صفوف فيها خطأ", num(R.bad.length), R.bad.length ? "لن تُستورد" : "", R.bad.length ? "var(--bad)" : "var(--pri)")}</div>
         <p class="small muted">الأعمدة المقروءة: ${R.cols.map(esc).join("، ")}${R.ignored.length ? `<br>أعمدة لم تُفهم (ستُهمل): ${R.ignored.map(esc).join("، ")}` : ""}${R.newUnits.length ? `<br><b>وحدات جديدة ستُنشأ:</b> ${R.newUnits.map(esc).join("، ")}` : ""}</p>
+        ${R.hasNo ? "" : `<div class="lmsg warn">لا يوجد عمود «الرقم الوظيفي»: سيُطابَق الموظف الموجود بالاسم، ولن تُنشأ حسابات دخول إلا لمن أُضيف رقمه لاحقاً.</div>`}
+        ${R.warn.length ? `<div class="lmsg info"><b>خانات لم تُفهم وأُهملت (يُستورد الصف بدونها):</b><ul style="margin:4px 0">${R.warn.slice(0, 10).map(b => `<li>الصف ${b.line}${b.name ? ` (${esc(b.name)})` : ""}: ${b.errs.map(esc).join("، ")}</li>`).join("")}${R.warn.length > 10 ? `<li>و${R.warn.length - 10} صفاً آخر…</li>` : ""}</ul></div>` : ""}
         ${R.bad.length ? `<div class="lmsg warn"><b>صفوف لن تُستورد:</b><ul style="margin:4px 0">${R.bad.slice(0, 15).map(b => `<li>الصف ${b.line}${b.name ? ` (${esc(b.name)})` : ""}: ${b.errs.map(esc).join("، ")}</li>`).join("")}${R.bad.length > 15 ? `<li>و${R.bad.length - 15} صفاً آخر…</li>` : ""}</ul></div>` : ""}
         ${table(["", "الرقم الوظيفي", "الاسم", "الجنس", "العنوان الوظيفي", "الوحدة", "تاريخ التعيين"], R.out.slice(0, 12).map(e => `<tr><td>${e._new ? pill("جديد", "ok") : pill("تحديث", "info")}</td><td>${esc(e.empNo)}</td><td>${esc(e.name)}</td><td>${esc(e.gender || "")}</td><td>${esc(e.jobTitle || "")}</td><td>${esc(String(e.deptId || "").startsWith("new:") ? e.deptId.slice(4) : deptName(e.deptId))}</td><td>${e.hireDate ? fmt(e.hireDate) : "—"}</td></tr>`))}
         ${R.out.length > 12 ? `<p class="small muted">و${R.out.length - 12} موظفاً آخر…</p>` : ""}`;

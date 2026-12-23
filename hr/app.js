@@ -225,6 +225,8 @@ const curTab = (key, def) => S.sub[key] || def;
 function table(head, rows, empty = "لا توجد سجلات") { return `<div class="tbl-wrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.join("") : `<tr><td colspan="${head.length}" class="empty">${empty}</td></tr>`}</tbody></table></div>`; }
 const empOptions = (sel, list = activeEmps()) => opts([...list].sort((a, b) => a.name.localeCompare(b.name, "ar")).map(e => [e.id, `${e.name} (${e.empNo || ""})`]), sel, "— اختر الموظف —");
 function csv(name, head, rows) {
+  // التصدير ملف Excel حقيقي (xlsx) بأعمدة مضبوطة؛ ملف CSV كان يظهر في عمود واحد على حواسيب الإعداد العربي
+  if (typeof xlSave === "function") return xlSave(name, head, rows);
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const txt = "﻿" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" })); a.download = name + ".csv"; a.click();
@@ -722,7 +724,7 @@ function parsePunches(text, order) {
     const H = sp(lines[0]).map(h => h.toLowerCase());
     const find = (...rx) => { for (const r of rx) { const i = H.findIndex(h => r.test(h)); if (i >= 0) return i; } return -1; };
     const iId = find(/ac-?no/, /enroll|user ?id|person ?id|emp.*(no|id|code)|badge|pin/, /^no\.?$/, /^id$/, /رقم البصمة|الرقم الوظيفي|^الرقم$|رقم/);
-    const iDT = find(/date ?time|check ?time|punch ?time|att.*time|^time$/, /التاريخ والوقت|وقت البصمة/);
+    const iDT = find(/date\W*time|check ?time|punch ?time|att.*time|^time$/, /التاريخ والوقت|وقت البصمة/);
     const iD = find(/^date$/, /^التاريخ$/), iT = find(/^time$/, /^الوقت$/);
     if (iId < 0 || (iDT < 0 && iD < 0)) throw new Error("لم أتعرّف على أعمدة الملف (رقم الموظف والتاريخ/الوقت). أرسل لي نموذجاً من الملف لأضيف صيغته.");
     lines.slice(1).forEach(l => { const c = sp(l); const raw = iD >= 0 && iT >= 0 && iD !== iT ? `${c[iD]} ${c[iT]}` : c[iDT >= 0 ? iDT : iD]; const p = parseDT(raw, order); if (p?.time && c[iId]) out.push({ id: normId(c[iId]), ...p }); else bad++; });
@@ -776,7 +778,7 @@ function attImport(v) {
     <li>من الجهاز: <b>القائمة ← إدارة USB (USB Manager) ← تنزيل ← سجل الحضور (Attendance Logs)</b> — يُحفظ ملف باسم <code>1_attlog.dat</code> على الفلاش.</li>
     <li>أو من برنامج الحاسبة المرفق مع الجهاز (ZKTime / ZKBioTime / Attendance Management): صدّر السجل بصيغة <b>CSV أو TXT</b>.</li>
     <li>اختر الملف هنا، راجع المعاينة، ثم اضغط «اعتماد الاستيراد». يمكن استيراد الملف نفسه أكثر من مرة دون تكرار.</li></ol>
-   <div class="form"><div><label>ملف البصمة (.dat / .txt / .csv)</label><input type="file" id="bf" accept=".dat,.txt,.csv,.log" multiple></div>
+   <div class="form"><div><label>ملف البصمة (.dat أو .txt أو .csv أو Excel)</label><input type="file" id="bf" multiple></div>
     <div><label>صيغة التاريخ في الملف</label><select id="bo">${opts([["auto", "تلقائي"], ["dmy", "يوم/شهر/سنة"], ["mdy", "شهر/يوم/سنة"]], st.order)}</select></div>
     <div class="full"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="ba" style="width:auto" ${st.absent ? "checked" : ""}> تسجيل «غائب» لمن لم يبصم في أيام الدوام الموجودة في الملف (عدا المجازين)</label>
     <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="bw" style="width:auto" ${st.overwrite ? "checked" : ""}> استبدال السجلات المُدخلة يدوياً إن وُجدت (افتراضياً تبقى التعديلات اليدوية كما هي)</label></div></div>
@@ -784,7 +786,7 @@ function attImport(v) {
   const run = guard(async () => {
     const files = [...$("#bf").files]; if (!files.length) return;
     let all = [], bad = 0;
-    for (const f of files) { const r = parsePunches(decodeBytes(await f.arrayBuffer()), st.order); all = all.concat(r.out); bad += r.bad; }
+    for (const f of files) { const k = typeof xlKind === "function" ? await xlKind(f) : "text", txt = k === "text" ? decodeBytes(await f.arrayBuffer()) : xlRowsToText((await xlRows(f)).filter(r => r.some(x => String(x).trim()))); const r = parsePunches(txt, st.order); all = all.concat(r.out); bad += r.bad; }
     if (!all.length) throw new Error("لم أجد أي بصمة مقروءة في الملف. تأكد من اختيار ملف سجل الحضور.");
     S.sub.impPunches = all; S.sub.impBad = bad; preview();
   });

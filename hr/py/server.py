@@ -1236,7 +1236,7 @@ class H(BaseHTTPRequestHandler):
                     emp_limited = set().union(*[EMP_FIELDS_BY_PERM.get(x, set()) for x in perms])
                     if not emp_limited or method == "DELETE":
                         return self.err("ليست لديك صلاحية على بيانات الموظفين", 403)
-                elif need and need not in perms and not self_req:
+                elif need and need not in perms and not self_req and not (coll == "documents" and "promotions" in perms):
                     # موظف البصمة يسجّل (أو يلغي) الساعة الزمنية الناتجة عن قرار استفسار التأخر فقط
                     inq_leave = coll == "leaves" and "attendance" in perms and method != "DELETE" and all(
                         isinstance(x, dict) and x.get("fromInquiry") and x.get("type") == "hourly"

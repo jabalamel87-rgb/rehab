@@ -390,7 +390,7 @@ function render() { setTimeout(() => keepTabs(), 0);
   bellSync();
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");
-  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, oversight: pgOversight, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
+  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : S.me.role === "admin" ? pgAdminHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, oversight: pgOversight, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
   v.onclick = e => {
     const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"), sl = t.parentElement.scrollLeft; S.sub[k] = val; render(); keepTabs(k, sl); return; }
     const g = e.target.closest("[data-go]"); if (g && !e.target.closest("button,a,input,select")) location.hash = g.dataset.go;
@@ -424,7 +424,7 @@ function changePassword(forced) {
 
 /* ================== الإشعارات والصورة الشخصية ================== */
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
-const NGO = { oversight: () => "#/oversight", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
+const NGO = { oversight: () => "#/oversight", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
   myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
   hr_promotions: () => "#/promotions", hr_documents: () => "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
@@ -524,6 +524,55 @@ function openProfile() {
   });
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) location.hash = e.data.go; });
+
+/* ---------- لوحة مدير الموارد البشرية: أقسام مرتبة بنمط لوحة الموظف (طلب سيف 2026-12-24) ---------- */
+function pgAdminHome(v) {
+  const t = today(), act = activeEmps(), wd = isWorkday(t);
+  const sec = (title, ic, color, kpis, body, actions) => `<div class="card" style="border-top:4px solid ${color}"><h3>${icon(ic)} ${title}<span class="sp"></span>${actions || ""}</h3><div class="kpis" style="margin-bottom:${body ? 14 : 0}px">${kpis}</div>${body || ""}</div>`;
+  const present = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, t)?.status)).length, lvT = act.filter(e => leaveOn(e.id, t)), du = act.filter(e => dutiesOn(e.id, t).length).length;
+  // 1. اليوم في المركز
+  const today1 = sec("اليوم في المركز", "home", "var(--pri)",
+    kpi("الموظفون المستمرون", num(act.length), "", "var(--pri)", "#/employees") +
+    kpi("الحاضرون اليوم", num(present), wd ? `نسبة ${act.length ? Math.round(present / act.length * 100) : 0}%` : "يوم عطلة", "var(--ok)", "#/attendance") +
+    kpi("المجازون اليوم", num(lvT.length), "", "var(--info)", "#/leaves") + kpi("في واجب رسمي", num(du), "", "var(--acc)", "#/attendance"),
+    lvT.length ? `<details class="hm-more"><summary>المجازون اليوم (${lvT.length})</summary>${table(["الموظف", "النوع", "إلى"], lvT.map(e => { const l = leaveOn(e.id, t); return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.to)}</td></tr>`; }), "")}</details>` : "");
+  // 2. الرقابة: ما تأخّر عند موظفي الموارد البشرية
+  const L = ovLate(), oc = k => L.filter(x => x.k === k).length;
+  const ov = sec("ما تأخّر عند الموظفين", "eye", L.length ? "var(--bad)" : "var(--ok)",
+    Object.entries(OVK).map(([k, n]) => kpi(n, num(oc(k)), "", oc(k) ? "var(--bad)" : "var(--ok)", "#/oversight").replace('<div class="kpi"', `<div class="kpi" data-ovk="${k}"`)).join(""),
+    L.length ? "" : `<div class="lmsg ok">لا متأخرات، كل شيء في موعده 👍</div>`, `<a class="btn sm sec" href="#/oversight">عرض الكل</a>`);
+  // 3. الإجازات
+  const lv = sec("الإجازات", "leave", "var(--info)", leaveClerkKpis().html, "", `<a class="btn sm sec" href="#/leaves">عرض الكل</a>`);
+  // 4. العلاوات والترقيات
+  const perm = act.filter(e => e.employmentType === "ملاك دائم" && e.grade).map(e => ({ e, d: dues(e) }));
+  const dueA = perm.filter(x => x.d.allow && x.d.allow <= t).length, dueP = perm.filter(x => x.d.promo && x.d.promo <= t).length;
+  const soon = perm.filter(x => (x.d.allow && x.d.allow > t && daysBetween(t, x.d.allow) <= 30) || (x.d.promo && x.d.promo > t && daysBetween(t, x.d.promo) <= 30)).length;
+  const ctr = act.filter(e => e.contractEnd && daysBetween(t, e.contractEnd) <= 60).length, trn = act.filter(e => isTrainee(e) && daysBetween(t, trainEnd(e)) <= 30).length;
+  const ret = act.filter(e => { const r = dues(e).retire; return r && daysBetween(t, r) <= 365; }).length;
+  const pr = sec("العلاوات والترقيات", "up", "var(--acc)",
+    kpi("علاوات مستحقة الآن", num(dueA), "", dueA ? "var(--bad)" : "var(--ok)", "#/promotions") + kpi("ترقيات مستحقة الآن", num(dueP), "", dueP ? "var(--bad)" : "var(--ok)", "#/promotions") +
+    kpi("تستحق خلال 30 يوماً", num(soon), "", "var(--warn)", "#/promotions") + kpi("عقود تنتهي خلال 60 يوماً", num(ctr), "", ctr ? "var(--bad)" : "var(--ok)", "#/promotions") +
+    kpi("متدربون بانتظار التثبيت", num(trn), "", "var(--info)", "#/promotions") + kpi("يتقاعدون خلال سنة", num(ret), "", "var(--mut)", "#/promotions"),
+    "", `<a class="btn sm sec" href="#/promotions">عرض الكل</a>`);
+  // 5. الدوام والبصمة
+  const bio = S.d.attendance.filter(a => a.source?.startsWith("بصمة")).map(a => a.date).sort().at(-1);
+  const rec = act.filter(e => attOn(e.id, t)).length, late = act.filter(e => attOn(e.id, t)?.status === "متأخر").length, inq = inqCandidates().length, inqA = inqItems("answered").length;
+  const at = sec("الدوام والبصمة", "clock", "var(--pri2)",
+    kpi("آخر يوم مستورد من البصمة", bio ? fmt(bio) : "لا يوجد", bio && wd && bio < lastWorkdays(2)[1] ? pill("يحتاج استيراداً", "bad") : "", bio ? "var(--ok)" : "var(--bad)", "#/attendance") +
+    kpi("سُجِّل دوامهم اليوم", `${rec} / ${act.length}`, wd ? "" : "يوم عطلة", "var(--pri)", "#/attendance") + kpi("متأخرون اليوم", num(late), "", "var(--warn)", "#/attendance") +
+    kpi("مخالفات بصمة بلا استفسار", num(inq), "", inq ? "var(--bad)" : "var(--ok)", "#/attendance") + kpi("استفسارات بانتظار القرار", num(inqA), "", "var(--info)", "#/attendance"),
+    "", `<a class="btn sm sec" href="#/attendance">عرض الكل</a>`);
+  // 6. الإحصاءات: مطوية في الأسفل
+  const wds = []; let d = t; while (wds.length < 12) { if (isWorkday(d)) wds.unshift(d); d = addDays(d, -1); }
+  const series = wds.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
+  const st = `<details class="card hm-more"><summary>${icon("chart")} إحصاءات الملاك والحضور</summary>
+    <h3 class="small">نسبة الحضور — آخر 12 يوم دوام</h3>${barChart(series, { fmtV: v => v + "%", max: 100 })}
+    <div class="grid g2"><div><h3 class="small">حسب الفئة الوظيفية</h3>${donut(countBy(act, e => e.category))}</div><div><h3 class="small">حسب الوحدة</h3>${hbars(countBy(act, e => e.deptId ? deptName(e.deptId) : "بلا وحدة"))}</div></div></details>`;
+  v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">نظرة على عمل الموارد البشرية كله، واضغط أي بطاقة لتفاصيلها.</span></div>
+  ${!wd ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
+  ${supCard()}${sqAdminCard()}${today1}${ov}${lv}${pr}${at}${st}`;
+  $$("[data-ovk]", v).forEach(x => x.addEventListener("click", () => { S.sub.ovl = x.dataset.ovk; }, true));
+}
 
 /* ---------- الرئيسية ---------- */
 function pgHome(v) {
@@ -1127,7 +1176,7 @@ function pgClerkHome(v) {
       `<button class="btn sm" id="qemp">+ موظف جديد</button>`));
   }
   v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">هذه لوحتك تعرض ما يخص عملك فقط.</span></div>` +
-    (parts.length ? parts.join("") : `<div class="empty">لم تُمنح أي صلاحية بعد. راجع مدير الموارد البشرية.</div>`);
+    sqClerkCard() + (parts.length ? parts.join("") : `<div class="empty">لم تُمنح أي صلاحية بعد. راجع مدير الموارد البشرية.</div>`);
   $$("[data-tabgo]", v).forEach(a => a.onclick = () => { S.sub.at = a.dataset.tabgo.split(":")[1]; });
   $$("[data-qduty]", v).forEach(b => b.onclick = () => { const [id, d] = b.dataset.qduty.split("|"); editDuty({ empId: id, from: d, to: d }); });
   $("#qleave") && ($("#qleave").onclick = () => editLeave());
@@ -1807,14 +1856,66 @@ const ovUser = un => OV.U.find(u => u.username === un);
 const ovWho = un => { const u = ovUser(un); return u ? (u.name || u.username) : un; };
 const ovAge = d => { const n = daysBetween(String(d).slice(0, 10), today()); return n <= 0 ? "اليوم" : n === 1 ? "أمس" : `منذ ${n} يوم`; };
 // المتأخرات: ما تجاوز وقته المعقول في كل قسم
+/* ---------- استفسار المدير عن تأخر المهام (طلب سيف 2026-12-24) ---------- */
+const SQ_PERM = { paper: "leaves", open: "leaves", sick: "leaves", promo: "promotions", att: "attendance" };
+const SQ_ST = { open: ["بانتظار الجواب", "warn"], answered: ["أجاب، بانتظار قرارك", "info"], accepted: ["قُبل الجواب", "ok"], warned: ["تنبيه", "bad"] };
+const sqList = () => S.d.staffinq || [];
+const sqOf = r => sqList().filter(q => q.r === r).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+const sqLate = q => q.status === "open" && q.due && q.due < today();
+const sqMeta = q => `${esc(fmt(String(q.at).slice(0, 10)))} ${esc(String(q.at).slice(11, 16))}`;
+async function sqAsk(x) {
+  try { await ovLoad(); } catch (_) {}
+  const need = SQ_PERM[x.k] || "leaves", hr = OV.U.filter(u => (u.active === true || u.active === 1 || u.active === undefined) && u.role === "hr");
+  const T = hr.filter(u => Array.isArray(u.perms) && u.perms.includes(need)), L = T.length ? T : hr;
+  if (!L.length) return toast("لا يوجد موظف موارد بشرية بحساب في النظام");
+  const task = `${OVK[x.k]}: ${x.t} — ${x.e.name} (${x.s})`, Q = ["ما سبب التأخر؟ ومتى يُنجز؟", "يُرجى الإنجاز اليوم.", "هل توجد عقبة تحتاج تدخلي؟"];
+  modal({ title: "استفسار عن تأخر مهمة", ok: "إرسال الاستفسار",
+    body: `<div class="lmsg info"><b>المهمة:</b> ${esc(task)}</div>
+      <div class="form" style="grid-template-columns:1fr"><div><label>إلى</label><select name="to">${opts(L.map(u => [u.id, `${u.name || u.username} — ${roleLabel(u)}`]), L[0].id)}</select></div>
+      <div><label>عبارة جاهزة</label><div class="qchips">${Q.map((q, i) => `<button type="button" class="${i ? "" : "on"}" data-qc="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>
+      <div><label>نص الاستفسار</label><textarea name="q">${esc(Q[0])}</textarea></div>
+      <div><label>مهلة الجواب</label><select name="days">${opts([["1", "يوم عمل واحد"], ["2", "يوما عمل"]], "1")}</select></div></div>`,
+    onMount: el => $$("[data-qc]", el).forEach(c => c.onclick = () => { $$("[data-qc]", el).forEach(z => z.classList.toggle("on", z === c)); $("[name=q]", el).value = c.dataset.qc; }),
+    onOk: async el => { const v = formVals(el); if (!v.q) throw new Error("اكتب نص الاستفسار");
+      await api("POST", "/api/staffinq", { act: "ask", r: x.r, k: x.k, empId: x.e.id, t: task, to: v.to, q: v.q, days: v.days }); await load(); render(); toast("أُرسل الاستفسار"); } });
+}
+// لوحة موظف الموارد البشرية: الاستفسارات الموجّهة إليه
+function sqClerkCard() {
+  const L = sqList().filter(q => q.to === S.me.id && q.status === "open");
+  if (!L.length) return "";
+  setTimeout(() => $$("[data-sqa]").forEach(b => b.onclick = guard(async () => { const box = b.closest(".qbox"), ans = $("[name=ans]", box).value.trim();
+    if (!ans) throw new Error("اكتب سبب التأخر"); b.disabled = true;
+    try { await api("POST", "/api/staffinq", { act: "answer", id: b.dataset.sqa, ans, eta: $("[name=eta]", box).value }); } finally { b.disabled = false; }
+    await load(); render(); toast("أُرسل جوابك إلى مدير الموارد البشرية"); })));
+  return `<div class="card" style="border-top:4px solid var(--bad)"><h3>استفسارات المدير <span class="pill bad">${L.length}</span></h3>${L.map(q => `<div class="qbox">
+    <div class="m">من ${esc(q.byName)} · ${sqMeta(q)} · ${sqLate(q) ? `<b style="color:var(--bad)">تجاوز مهلة الجواب</b>` : `الجواب قبل ${esc(fmt(q.due))}`}</div>
+    <div class="q"><b>المهمة:</b> ${esc(q.t)}<br>«${esc(q.q)}»</div>
+    <div class="form" style="grid-template-columns:1fr;margin-top:8px"><div><label>السبب</label><textarea name="ans"></textarea></div><div><label>موعد الإنجاز المتوقع</label><input type="date" name="eta" min="${today()}"></div></div>
+    <div style="margin-top:10px"><button class="btn" data-sqa="${q.id}">إرسال الجواب</button></div></div>`).join("")}</div>`;
+}
+// لوحة مدير الموارد البشرية: الأجوبة بانتظار قراره
+function sqAdminCard() {
+  const A = sqList().filter(q => q.status === "answered"), O = sqList().filter(q => q.status === "open"), late = O.filter(sqLate).length;
+  if (!A.length && !O.length) return "";
+  setTimeout(() => $$("[data-sqd]").forEach(b => b.onclick = guard(async () => { const [id, dec] = b.dataset.sqd.split(":");
+    const go = async note => { await api("POST", "/api/staffinq", { act: "decide", id, dec, note }); await load(); render(); toast(dec === "warn" ? "أُرسل التنبيه" : "قُبل الجواب"); };
+    if (dec !== "warn") return go("");
+    modal({ title: "تنبيه على تأخر مهمة", size: "sm", ok: "إرسال التنبيه", body: `<label class="small"><b>نص التنبيه</b> (اختياري)</label><textarea name="note">يُرجى الالتزام بمواعيد إنجاز المهام.</textarea>`,
+      onOk: async el => go($("[name=note]", el).value.trim()) }); })));
+  return `<div class="card" style="border-top:4px solid var(--info)"><h3>استفساراتك عن التأخر ${A.length ? `<span class="pill info">${A.length} جواب</span>` : ""}</h3>
+    ${O.length ? `<div class="small muted" style="margin-bottom:${A.length ? 10 : 0}px">بانتظار الجواب: <b>${O.length}</b>${late ? ` · <b style="color:var(--bad)">${late} تجاوز المهلة</b>` : ""}</div>` : ""}
+    ${A.map(q => `<div class="qbox"><div class="m">${esc(q.toName)} · أجاب ${esc(fmt(String(q.ansAt).slice(0, 10)))} ${esc(String(q.ansAt).slice(11, 16))}</div>
+    <div class="q"><b>المهمة:</b> ${esc(q.t)}<br><b>سؤالك:</b> ${esc(q.q)}<br><b>الجواب:</b> ${esc(q.ans)}${q.eta ? `<br><b>موعد الإنجاز:</b> ${esc(fmt(q.eta))}` : ""}</div>
+    <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn sec" data-sqd="${q.id}:warn">تنبيه</button><button class="btn" data-sqd="${q.id}:ok">مقبول</button></div></div>`).join("")}</div>`;
+}
 function ovLate() {
   const t = today(), t3 = addDays(t, -3), t30 = addDays(t, -30), out = [];
   S.d.leaves.forEach(l => { const e = emp(l.empId); if (!e) return; const c = String(l.createdAt || l.history?.[0]?.at || l.from).slice(0, 10);
-    if (l.status === "pending_paper" && c <= t3) out.push({ k: "paper", e, dt: c, t: `${tn(l)} · ${fmt(l.from)}`, s: `استمارة معلّقة ${ovAge(c)}`, b: ["فتح", `data-lv="${l.id}"`] });
-    else if (l.status === "open_hourly" && l.from < t) out.push({ k: "open", e, dt: l.from, t: `خرج ${l.time || ""} يوم ${fmt(l.from)}`, s: "لم يُقفل في يومه", b: ["فتح", `data-lv="${l.id}"`] });
-    else if (sickOverdue(l)) out.push({ k: "sick", e, dt: l.from, t: `حالة مرضية ${fmt(l.from)}`, s: `لم تُعد الاستمارة ${ovAge(l.from)}`, b: ["النتيجة", `data-lvk="sick" data-id="${l.id}"`] }); });
-  promoTasks("0").filter(x => ["allow", "promo", "trn"].includes(x.k) && x.dt <= t30).forEach(x => out.push({ k: "promo", e: x.e, dt: x.dt, t: `${PK[x.k][3]} · ${x.sub}`, s: `مستحقة منذ ${daysBetween(x.dt, t)} يوم ولم تُمنح`, b: ["فتح", `data-oq="${x.e.id}"`] }));
-  inqItems("answered").concat(inqItems("open").filter(({ a, k }) => inqOverdue(a, k))).forEach(({ a, k }) => { const e = emp(a.empId); if (e) out.push({ k: "att", e, dt: a.date, t: `استفسار ${INQ_KIND[k]} · ${fmt(a.date)}`, s: a[INQ_F[k]].status === "answered" ? "أجاب الموظف وينتظر القرار" : "تجاوز موعد الجواب", b: ["الاستفسارات", `data-gohash="#/attendance" data-tabgo="at:inq"`] }); });
+    if (l.status === "pending_paper" && c <= t3) out.push({ k: "paper", r: "lv:" + l.id, e, dt: c, t: `${tn(l)} · ${fmt(l.from)}`, s: `استمارة معلّقة ${ovAge(c)}`, b: ["فتح", `data-lv="${l.id}"`] });
+    else if (l.status === "open_hourly" && l.from < t) out.push({ k: "open", r: "lv:" + l.id, e, dt: l.from, t: `خرج ${l.time || ""} يوم ${fmt(l.from)}`, s: "لم يُقفل في يومه", b: ["فتح", `data-lv="${l.id}"`] });
+    else if (sickOverdue(l)) out.push({ k: "sick", r: "lv:" + l.id, e, dt: l.from, t: `حالة مرضية ${fmt(l.from)}`, s: `لم تُعد الاستمارة ${ovAge(l.from)}`, b: ["النتيجة", `data-lvk="sick" data-id="${l.id}"`] }); });
+  promoTasks("0").filter(x => ["allow", "promo", "trn"].includes(x.k) && x.dt <= t30).forEach(x => out.push({ k: "promo", r: "pr:" + x.e.id + ":" + x.k, e: x.e, dt: x.dt, t: `${PK[x.k][3]} · ${x.sub}`, s: `مستحقة منذ ${daysBetween(x.dt, t)} يوم ولم تُمنح`, b: ["فتح", `data-oq="${x.e.id}"`] }));
+  inqItems("answered").concat(inqItems("open").filter(({ a, k }) => inqOverdue(a, k))).forEach(({ a, k }) => { const e = emp(a.empId); if (e) out.push({ k: "att", r: "at:" + a.id + ":" + k, e, dt: a.date, t: `استفسار ${INQ_KIND[k]} · ${fmt(a.date)}`, s: a[INQ_F[k]].status === "answered" ? "أجاب الموظف وينتظر القرار" : "تجاوز موعد الجواب", b: ["الاستفسارات", `data-gohash="#/attendance" data-tabgo="at:inq"`] }); });
   return out.sort((a, b) => a.dt.localeCompare(b.dt));
 }
 const OVK = { paper: "الاستمارات", open: "الخروج المفتوح", sick: "المرضية", promo: "العلاوات والترقيات", att: "البصمة" };
@@ -1828,6 +1929,7 @@ async function pgOversight(v) {
   if (tab !== "late") { try { await ovLoad(); } catch (ex) { b.innerHTML = `<div class="lmsg err">تعذّر تحميل سجل العمليات: ${esc(ex.message || ex)}</div>`; return; } }
   if (!$("#ovb") || curTab("ov", "late") !== tab) return;
   ({ late: ovLateTab, chk: ovChkTab, perf: ovPerfTab, log: ovLogTab })[tab](b);
+  $$("[data-sinq]", b).forEach(x => x.onclick = ev => { ev.stopPropagation(); sqAsk(b._R[+x.dataset.sinq]); });
   const q = $("#ovq", b); if (q) q.oninput = () => { const s = q.value.trim().toLowerCase(); $$(".tk-row", b).forEach(r => r.style.display = !s || (r.dataset.tq || "").includes(s) ? "" : "none"); };
   $$("[data-ovf]", b).forEach(x => x.onclick = () => { const [k, val] = x.dataset.ovf.split(":"); S.sub[k] = val; render(); });
   $$("[data-oq]", b).forEach(x => x.onclick = () => quickEmp(x.dataset.oq));
@@ -1835,18 +1937,20 @@ async function pgOversight(v) {
   bindLeaveRows(b);
 }
 function ovLateTab(b) {
-  const L = ovLate(), K = S.sub.ovl || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K);
+  const L = ovLate(), K = S.sub.ovl || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K); b._R = R;
   const bio = S.d.attendance.filter(a => a.source?.startsWith("بصمة")).map(a => a.date).sort().at(-1), lw = lastWorkdays(2)[1];
   b.innerHTML = `${!bio || bio < lw ? `<div class="lmsg err" style="margin-bottom:10px">⚠ آخر يوم مستورد من البصمة: ${bio ? fmt(bio) : "لا يوجد"}. أيام الدوام بعده بلا بصمة مستوردة.</div>` : ""}
   ${ovCards("ovl", [["all", "الكل", c("all")], ["paper", "الاستمارات", c("paper"), "var(--warn)"], ["open", "الخروج المفتوح", c("open"), "var(--acc)"], ["sick", "المرضية", c("sick"), "var(--info)"], ["promo", "العلاوات والترقيات", c("promo"), "#7b5aa6"], ["att", "البصمة", c("att"), "var(--bad)"]], K)}
   ${ovSearch("ابحث باسم الموظف أو رقمه الوظيفي")}
-  <div class="card" style="padding:0">${R.length ? R.map(x => ovRow(x.e, `${pill(OVK[x.k], "info")} ${esc(x.t)}`, `<span style="color:var(--bad)">${esc(x.s)}</span>`, `<button class="btn sm sec" ${x.b[1]}>${x.b[0]}</button>`)).join("") : `<div class="empty">لا متأخرات 👍</div>`}</div>
+  <div class="card" style="padding:0">${R.length ? R.map((x, i) => { const q = sqOf(x.r), qo = q && ["open", "answered"].includes(q.status);
+    return ovRow(x.e, `${pill(OVK[x.k], "info")} ${esc(x.t)}${q ? ` ${pill(q.status === "open" && sqLate(q) ? "استُفسر عنه · تجاوز المهلة" : "استُفسر عنه · " + SQ_ST[q.status][0], q.status === "open" && sqLate(q) ? "bad" : SQ_ST[q.status][1])}` : ""}`, `<span style="color:var(--bad)">${esc(x.s)}</span>`,
+      `<button class="btn sm sec" ${x.b[1]}>${x.b[0]}</button>${qo ? "" : ` <button class="btn sm" data-sinq="${i}">استفسار</button>`}`); }).join("") : `<div class="empty">لا متأخرات 👍</div>`}</div>
   <p class="hint">المتأخر: استمارة معلّقة أكثر من 3 أيام، وخروج زمني لم يُقفل في يومه، وحالة مرضية تجاوزت موعد إعادة الاستمارة، وعلاوة أو ترقية أو تثبيت مستحق منذ أكثر من 30 يوماً، واستفسار بصمة ينتظر القرار أو تجاوز موعد الجواب.</p>`;
 }
 const OVC = { "تعديل حساس": ["الملفات", "var(--bad)"], "أرشفة إجازة": ["الأرشفة", "var(--warn)"], "تجاوز الرصيد الشهري": ["تجاوز الرصيد", "var(--acc)"], "تعديل بصمة": ["البصمة", "var(--info)"], "حذف": ["الحذف", "#7b5aa6"] };
 function ovChkTab(b) {
   const since = addDays(today(), -90), L = OV.A.filter(a => a.action?.startsWith("رقابة: ") && String(a.at).slice(0, 10) >= since).map(a => ({ a, k: a.action.slice(7), d: ovJ(a.detail) || { t: a.detail } }));
-  const K = S.sub.ovc || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K);
+  const K = S.sub.ovc || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K); b._R = R;
   b.innerHTML = `${ovCards("ovc", [["all", "الكل", c("all")], ...Object.entries(OVC).map(([k, [l, col]]) => [k, l, c(k), col])], K)}
   ${ovSearch("ابحث بالموظف أو بمن أجرى العملية")}
   <div class="card" style="padding:0">${R.length ? R.map(({ a, k, d }) => { const e = emp(d.e);
@@ -1865,10 +1969,11 @@ function ovPerfTab(b) {
     const at = OV.A.filter(a => a.user === u.username && inM(a.at) && /الدوام|الواجبات|السماح/.test(a.action || "")).length;
     const pm = u.role === "admin" || !Array.isArray(u.perms) ? ["leaves", "promotions", "attendance", "documents"] : u.perms;
     const late = L.filter(x => (["paper", "open", "sick"].includes(x.k) && pm.includes("leaves")) || (x.k === "promo" && pm.includes("promotions")) || (x.k === "att" && pm.includes("attendance"))).length;
-    return { u, total: done + pr + dc + at, parts: [done && `إجازات ${done}`, pr && `علاوات وترقيات ${pr}`, dc && `كتب ${dc}`, at && `دوام ${at}`].filter(Boolean), avg: n ? sum / n : null, late }; }).sort((a, c) => c.total - a.total);
+    const sq = sqList().filter(q => q.to === u.id && inM(q.at)), sqW = sq.filter(q => q.status === "warned").length;
+    return { u, sq: sq.length, sqW, total: done + pr + dc + at, parts: [done && `إجازات ${done}`, pr && `علاوات وترقيات ${pr}`, dc && `كتب ${dc}`, at && `دوام ${at}`].filter(Boolean), avg: n ? sum / n : null, late }; }).sort((a, c) => c.total - a.total);
   b.innerHTML = `<div class="seg" style="grid-template-columns:1fr 1fr">${[["this", "هذا الشهر"], ["last", "الشهر الماضي"]].map(([k, l]) => `<button data-ovf="ovp:${k}" class="${P === k ? "on" : ""}">${l}</button>`).join("")}</div>
   <div class="card" style="padding:0">${rows.length ? rows.map(r => `<div class="tk-row" style="display:block"><div style="display:flex;align-items:center;gap:10px"><div class="av" style="background:var(--pri)">${esc((r.u.name || r.u.username || "؟")[0])}</div><div class="grow"><b>${esc(r.u.name || r.u.username)}</b><div class="small muted">${esc(roleLabel(r.u))}</div></div></div>
-    <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:10px 0 0">${kpi("أنجز", num(r.total), esc(r.parts.join(" · ")) || "لا شيء", r.total ? "var(--ok)" : "var(--mut)")}${kpi("متوسط إنجاز الإجازة", r.avg == null ? "—" : num(Math.round(r.avg * 10) / 10) + " يوم", "من التقديم إلى الاعتماد", "var(--info)")}${kpi("متأخر في قسمه", num(r.late), "الآن", r.late ? "var(--bad)" : "var(--ok)")}</div></div>`).join("") : `<div class="empty">لا يوجد موظفو موارد بشرية بحسابات</div>`}</div>
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:10px 0 0">${kpi("أنجز", num(r.total), esc(r.parts.join(" · ")) || "لا شيء", r.total ? "var(--ok)" : "var(--mut)")}${kpi("متوسط إنجاز الإجازة", r.avg == null ? "—" : num(Math.round(r.avg * 10) / 10) + " يوم", "من التقديم إلى الاعتماد", "var(--info)")}${kpi("متأخر في قسمه", num(r.late), "الآن", r.late ? "var(--bad)" : "var(--ok)")}</div>${r.sq ? `<div class="small muted" style="margin-top:8px">استفسارات المدير هذا الشهر: <b>${r.sq}</b>${r.sqW ? ` · <b style="color:var(--bad)">تنبيهات ${r.sqW}</b>` : ""}</div>` : ""}</div>`).join("") : `<div class="empty">لا يوجد موظفو موارد بشرية بحسابات</div>`}</div>
   <p class="hint">«أنجز» يحسب: إجراءات الإجازات (تسجيل، اعتماد، رفض، إقفال، نتيجة المرضية…)، والعلاوات والترقيات والكتب التي سجّلها، وعمليات حفظ الدوام والواجبات. «متأخر في قسمه» هو عدد المتأخرات الآن في الأقسام التي يملك صلاحيتها، فيتكرر بين من يشتركون في قسم واحد.</p>`;
 }
 function ovLogTab(b) {

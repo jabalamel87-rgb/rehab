@@ -11,7 +11,7 @@
 """
 import base64, hashlib, hmac, json, os, secrets, shutil, sqlite3, sys, threading, time, uuid
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http import cookies
 from urllib.parse import urlparse, parse_qs
@@ -949,6 +949,8 @@ class H(BaseHTTPRequestHandler):
                 av = con4.execute("SELECT data FROM records WHERE coll='avatars' AND id=?", (u["id"],)).fetchone()
                 out["avatar"] = json.loads(av["data"]).get("img", "") if av else ""
             with db() as con2:
+                out["staffinq"] = [json.loads(r["data"]) for r in (con2.execute("SELECT data FROM records WHERE coll='staffinq'") if u["role"] == "admin"
+                                   else con2.execute("SELECT data FROM records WHERE coll='staffinq' AND emp_id=?", (u["id"],)) if u["role"] == "hr" else [])]
                 out["syncret"] = [json.loads(r["data"]) for r in con2.execute("SELECT data FROM records WHERE coll='syncret'")] if u["role"] in ("admin", "hr") else []
             return self.send_json(out)
         if p.startswith("/api/archive/file/"):
@@ -1259,6 +1261,62 @@ class H(BaseHTTPRequestHandler):
                     con.execute("DELETE FROM records WHERE coll='avatars' AND id=?", (u["id"],))
             return self.send_json({"ok": True})
 
+        if p == "/api/staffinq" and method == "POST":
+            # استفسار مدير الموارد البشرية من موظفيه عن سبب تأخر مهمة (طلب سيف 2026-12-24)
+            act = str(data.get("act") or "")
+            with lock, db() as con:
+                if act == "ask":
+                    if role != "admin":
+                        return self.err("الاستفسار من صلاحية مدير الموارد البشرية", 403)
+                    to = str(data.get("to") or ""); q = str(data.get("q") or "").strip()[:600]; r = str(data.get("r") or "")[:80]
+                    tu = con.execute("SELECT * FROM users WHERE id=? AND active=1 AND role IN ('admin','hr')", (to,)).fetchone()
+                    if not tu:
+                        return self.err("اختر موظف الموارد البشرية المسؤول")
+                    if not q:
+                        return self.err("اكتب نص الاستفسار")
+                    for x in con.execute("SELECT data FROM records WHERE coll='staffinq'"):
+                        o = json.loads(x["data"])
+                        if r and o.get("r") == r and o.get("status") == "open":
+                            return self.err("يوجد استفسار مفتوح عن هذه المهمة بانتظار الجواب", 409)
+                    days = 2 if str(data.get("days")) == "2" else 1
+                    d = datetime.now().date(); n = 0
+                    while n < days:
+                        d += timedelta(days=1)
+                        if d.weekday() not in (4, 5):   # الجمعة والسبت
+                            n += 1
+                    it = {"id": uuid.uuid4().hex[:12], "r": r, "k": str(data.get("k") or "")[:12], "empId": str(data.get("empId") or ""), "t": str(data.get("t") or "")[:300],
+                          "to": to, "toName": tu["name"] or tu["username"], "by": u["id"], "byName": u["name"] or uname, "q": q, "at": now(), "due": d.isoformat(), "status": "open"}
+                    con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("staffinq", it["id"], to, json.dumps(it, ensure_ascii=False), now()))
+                    audit(con, uname, "استفسار عن تأخر مهمة", f"{it['toName']}: {it['t']}")
+                    notify(con, [to], "استفسار من مدير الموارد البشرية", "sinq", it["id"], q)
+                    return self.send_json(it)
+                it = _rec(con, "staffinq", str(data.get("id") or ""))
+                if not it:
+                    return self.err("الاستفسار غير موجود", 404)
+                if act == "answer":
+                    if it.get("to") != u["id"]:
+                        return self.err("هذا الاستفسار ليس موجّهاً إليك", 403)
+                    if it.get("status") != "open":
+                        return self.err("أُجيب عن هذا الاستفسار سابقاً", 409)
+                    ans = str(data.get("ans") or "").strip()[:800]
+                    if not ans:
+                        return self.err("اكتب سبب التأخر")
+                    it.update({"ans": ans, "eta": str(data.get("eta") or "")[:10], "ansAt": now(), "status": "answered"})
+                    audit(con, uname, "جواب استفسار المدير", it.get("t", ""))
+                    notify(con, [it.get("by")], f"أجاب {it.get('toName')} عن استفسارك", "sinq", it["id"], ans)
+                elif act == "decide":
+                    if role != "admin":
+                        return self.err("القرار من صلاحية مدير الموارد البشرية", 403)
+                    if it.get("status") != "answered":
+                        return self.err("لا يوجد جواب بانتظار القرار", 409)
+                    warn = data.get("dec") == "warn"; note = str(data.get("note") or "").strip()[:500]
+                    it.update({"status": "warned" if warn else "accepted", "decAt": now(), "decBy": u["name"] or uname, "note": note})
+                    audit(con, uname, "تنبيه على تأخر مهمة" if warn else "قبول جواب استفسار", f"{it.get('toName')}: {it.get('t')}")
+                    notify(con, [it.get("to")], "تنبيه من مدير الموارد البشرية" if warn else "قُبل جوابك عن الاستفسار", "sinq", it["id"], note or it.get("t", ""))
+                else:
+                    return self.err("عملية غير معروفة")
+                con.execute("UPDATE records SET data=?, updated=? WHERE coll='staffinq' AND id=?", (json.dumps(it, ensure_ascii=False), now(), it["id"]))
+            return self.send_json(it)
         if p == "/api/leave/sup" and method == "POST":
             # موافقة أو رفض المسؤول المباشر على طلب إجازة
             if role not in ("head", "manager", "admin"):

@@ -399,6 +399,43 @@ def doc_cap_err(con, it, batch_prev):
     return None
 
 
+
+def train_end(con, e):
+    """مطابقة لـ trainEnd في app.js: 365 يوماً فعلية بعد التعيين، تُضاف إليها الإجازات بأنواعها والزمنيات (كل 7 ساعات يوم) والغيابات."""
+    from datetime import timedelta
+    H = str(e.get("hireDate") or "")[:10]
+    if len(H) != 10:
+        return ""
+    L = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='leaves' AND emp_id=?", (e["id"],))]
+    L = [l for l in L if l.get("status") in ("approved", "awaiting_report") and l.get("from")]
+    A = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='attendance' AND emp_id=?", (e["id"],))]
+    A = [a for a in A if a.get("status") == "غائب"]
+    h0 = date.fromisoformat(H)
+    end = (h0 + timedelta(days=365)).isoformat()
+    for _ in range(8):
+        inP = lambda d: H <= str(d)[:10] < end
+        lv = sum(float(l.get("days") or 0) for l in L if l.get("type") != "hourly" and inP(l["from"]))
+        hrs = sum(float(l.get("hours") or 0) for l in L if l.get("type") == "hourly" and inP(l["from"]))
+        ab = sum(1 for a in A if inP(a.get("date") or ""))
+        nx = (h0 + timedelta(days=365 + int(lv) + int(hrs // 7) + ab)).isoformat()
+        if nx == end:
+            break
+        end = nx
+    return end
+
+
+def confirm_err(con, it):
+    if it.get("kind") != "تثبيت" or not it.get("empId"):
+        return None
+    er = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (it["empId"],)).fetchone()
+    if not er:
+        return None
+    e = json.loads(er["data"])
+    end = train_end(con, e)
+    if end and str(it.get("date") or "") < end:
+        return f"{e.get('name') or ''}: لم يكمل سنة خدمة فعلية بعد (تكتمل في {'/'.join(reversed(end.split('-')))} بعد إضافة الإجازات والغيابات)."
+    return None
+
 HIGH_DEGS = {"phd", "master", "hdip"}
 
 
@@ -1870,7 +1907,7 @@ class H(BaseHTTPRequestHandler):
                 if coll == "promotions" and role in ("admin", "hr"):
                     for _it in items:
                         if isinstance(_it, dict) and not (_it.get("id") and _rec(con, coll, str(_it["id"]))):   # ترقية جديدة فقط
-                            _e = promo_course_err(con, _it)
+                            _e = promo_course_err(con, _it) or confirm_err(con, _it)
                             if _e:
                                 return self.err(_e)
                 for it in items:

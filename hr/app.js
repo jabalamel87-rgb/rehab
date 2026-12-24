@@ -120,8 +120,8 @@ const graced = (raw, g, extra) => { if (extra && raw <= extra) return 0; raw = M
 // الواجب الرسمي خارج المركز: يُعفي من بصمة الانصراف أو الحضور أو اليوم كاملاً
 const DUTY_MODES = { out: "إعفاء من بصمة الانصراف", in: "إعفاء من بصمة الحضور", full: "يوم كامل خارج المركز" };
 const dutiesOn = (empId, d) => (S.d.duties || []).filter(x => x.empId === empId && x.from <= d && d <= (x.to || x.from));
-const dutyExempt = (empId, d, k) => dutiesOn(empId, d).some(x => x.mode === "full" || x.mode === k);
-const dutyFull = (empId, d) => dutiesOn(empId, d).some(x => x.mode === "full");
+const dutyExempt = (empId, d, k) => !!restOn(empId, d) || dutiesOn(empId, d).some(x => x.mode === "full" || x.mode === k);
+const dutyFull = (empId, d) => !!restOn(empId, d) || dutiesOn(empId, d).some(x => x.mode === "full");
 function effFlag(a) { if (!a?.flag) return ""; if ((a.flag === "لم يبصم انصرافاً" || a.flag.startsWith("انصراف بعد")) && dutyExempt(a.empId, a.date, "out")) return ""; if (a.flag === "لم يبصم حضوراً" && dutyExempt(a.empId, a.date, "in")) return ""; if (a.flag === "لا توجد بصمة" && dutyFull(a.empId, a.date)) return ""; return a.flag; }
 // بصمة الانصراف إلزامية وتُقبل ضمن نافذة (افتراضياً 14:15 – 15:00). قبلها = خروج مبكر، وبعدها لا تُحتسب
 const outWindowStart = (empId, d) => toMin(cfg().outFrom || "14:15") - extraGrace(empId, d, "endMins");
@@ -424,7 +424,7 @@ function changePassword(forced) {
 
 /* ================== الإشعارات والصورة الشخصية ================== */
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
-const NGO = { oversight: () => "#/oversight", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
+const NGO = { oversight: () => "#/oversight", attfix: () => "#/attendance", restcomp: () => "#/home", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
   myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
   hr_promotions: () => "#/promotions", hr_documents: () => "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
@@ -585,7 +585,7 @@ function pgHome(v) {
   const series = wd.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
   const al = alertsList();
   const todayLeaves = act.filter(e => leaveOn(e.id, t));
-  v.innerHTML = `${["manager", "admin"].includes(S.me.role) ? supCard() : ""}
+  v.innerHTML = `${["manager", "admin"].includes(S.me.role) ? supCard() : ""}${S.me.role === "manager" ? restCompCard() : ""}
   ${!isWorkday(t) ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
   <div class="kpis">
     ${kpi("الموظفون المستمرون", num(act.length), `${num(S.d.employees.length)} في السجل الكلي`, "var(--pri)", "#/employees")}
@@ -792,24 +792,156 @@ function bindRowActions(v) {
   }));
 }
 /* ---------- الدوام ---------- */
+/* ---------- الدوام: المهام، تصحيح البصمة، إقفال الشهر، ذوو الاحتياجات الخاصة (طلب سيف 2026-12-24) ---------- */
+const SN_KIND = "ذوو الاحتياجات الخاصة";
+const snOf = (empId, d) => (S.d.exemptions || []).find(x => x.kind === SN_KIND && x.empId === empId && x.from <= d && (!x.to || d <= x.to));
+function restOn(empId, d) { const x = snOf(empId, d); if (x?.sn === "rest" && Number(x.restDay) === parse(d).getDay()) return x;
+  return (S.d.restcomps || []).find(c => c.empId === empId && c.date === d && c.status === "approved") || null; }
+const snLabel = x => x.sn === "rest" ? `استراحة أسبوعية: يوم ${DAYS[x.restDay]}` : `انصراف يومي الساعة ${x.earlyAt || "13:30"}`;
+const monthName = ym => new Date(ym + "-15").toLocaleDateString("ar-IQ-u-nu-latn", { month: "long", year: "numeric" });
+const manualDays = () => Number(cfg().attManualDays) || 3;
+function attRO(d) {
+  if ((cfg().attLocks || {})[d.slice(0, 7)]) return `شهر ${monthName(d.slice(0, 7))} مُقفل، فلا يُعدَّل إلا بعد أن يفتح مدير الموارد البشرية الإقفال.`;
+  if (d > today()) return "لا يُسجَّل دوام لتاريخ مستقبلي.";
+  if (S.me.role === "hr" && d < addDays(today(), -manualDays())) return `دوام يوم أقدم من ${manualDays()} أيام يسجّله مدير الموارد البشرية فقط. ولتصحيح بصمة استعمل زر «تصحيح».`;
+  return "";
+}
+const FIX_REASONS = ["عطل جهاز البصمة (بكتاب)", "واجب رسمي خارج المركز (بأمر)", "بصمة لم تُقرأ (بشهادة المسؤول المباشر)", "أخرى"];
+function attFixReq(empId, d) {
+  const e = emp(empId), a = attOn(empId, d) || {};
+  if (a.fix?.status === "pending") return toast("يوجد طلب تصحيح لهذا اليوم بانتظار اعتماد المدير", true);
+  modal({ title: "تصحيح بصمة — " + esc(e?.name || ""), ok: "إرسال للاعتماد",
+    body: `<div class="lmsg info">يوم ${fmt(d)} · المسجّل من الجهاز: حضور <b>${esc(a.in || "—")}</b> · انصراف <b>${esc(a.out || "—")}</b> 🔒</div>
+    <div class="form"><div><label>الحضور الصحيح</label><input type="time" name="in" value="${esc(a.in || "")}"></div><div><label>الانصراف الصحيح</label><input type="time" name="out" value="${esc(a.out || "")}"></div>
+    <div class="full"><label>سبب التصحيح <span class="req">*</span></label><select name="reason">${opts(FIX_REASONS, "", "— اختر —")}</select></div>
+    <div class="full"><label>رقم وتاريخ الكتاب / الأمر المؤيد${cfg().attOrderReq ? ' <span class="req">*</span>' : ""}</label><input name="doc"></div></div>
+    <div class="lmsg warn">لا يُغيَّر وقت الجهاز الأصلي، ويُحفظ التصحيح بجانبه. لا يسري إلا بعد اعتماد مدير الموارد البشرية، ويظهر في الرقابة.</div>`,
+    onOk: async el => { const v = formVals(el);
+      if (!v.reason) throw new Error("اختر سبب التصحيح"); if (!v.in && !v.out) throw new Error("حدّد الوقت الصحيح");
+      if ((v.in || "") === (a.in || "") && (v.out || "") === (a.out || "")) throw new Error("لم يتغيّر أي وقت");
+      await api("POST", "/api/attfix", { act: "req", empId, date: d, ...v }); await load(); render(); toast("أُرسل التصحيح لاعتماد مدير الموارد البشرية"); } });
+}
+function attFixDec(id, ok) {
+  const go = async note => { await api("POST", "/api/attfix", { act: "dec", id, ok, note }); await load(); render(); toast(ok ? "اعتُمد التصحيح" : "رُفض التصحيح"); };
+  if (ok) return guard(() => go(""))();
+  modal({ title: "رفض التصحيح", size: "sm", ok: "رفض", okClass: "bad", body: `<label class="small"><b>السبب</b></label><textarea name="note"></textarea>`, onOk: async el => go($("[name=note]", el).value.trim()) });
+}
+function attTasks(v) {
+  const K = S.sub.atk || "all", T = [], adm = S.me.role === "admin";
+  inqCandidates().forEach(({ a, k }) => { const e = emp(a.empId); if (e) T.push({ k: "viol", e, d: a.date, t: `${pill(INQ_KIND[k], "bad")} ${esc(a.in || "—")} / ${esc(a.out || "—")} · ${fmt(a.date)}`,
+    b: `${k === "out" ? `<button class="btn sm sec" data-tduty="${e.id}|${a.date}">واجب؟</button> ` : ""}${can("attendance") && String(a.source || "").startsWith("بصمة") ? `<button class="btn sm sec" data-tfix="${e.id}|${a.date}">تصحيح</button> ` : ""}<button class="btn sm" data-atgo="inq:new">استفسار</button>` }); });
+  inqItems("answered").forEach(({ a, k }) => { const e = emp(a.empId), q = a[INQ_F[k]]; if (e) T.push({ k: "ans", e, d: a.date, t: `${pill("أجاب الموظف", "info")} ${INQ_KIND[k]} · ${fmt(a.date)}${q.answer ? ` · «${esc(String(q.answer).slice(0, 60))}»` : ""}`, b: `<button class="btn sm" data-atgo="inq:ans">القرار</button>` }); });
+  S.d.attendance.filter(a => a.fix?.status === "pending").forEach(a => { const e = emp(a.empId), f = a.fix; if (e) T.push({ k: "fix", e, d: a.date,
+    t: `${pill("تصحيح بصمة", "acc")} ${fmt(a.date)}: ${esc(a.in || "—")}/${esc(a.out || "—")} ← ${esc(f.in || a.in || "—")}/${esc(f.out || a.out || "—")} · ${esc(f.reason)}${f.doc ? " · " + esc(f.doc) : ""}`,
+    b: adm ? `<button class="btn sm sec" data-fxd="${a.id}:0">رفض</button> <button class="btn sm" data-fxd="${a.id}:1">اعتماد</button>` : `<span class="small muted">بانتظار مدير الموارد البشرية</span>` }); });
+  (S.d.restcomps || []).filter(c => c.status === "pending").forEach(c => { const e = emp(c.empId); if (e) T.push({ k: "comp", e, d: c.date, t: `${pill("تعويض استراحة", "acc")} عطلة ${fmt(c.forDate)} ← يوم ${fmt(c.date)}`, b: `<span class="small muted">بانتظار موافقة المدير</span>` }); });
+  const n = k => T.filter(x => k === "all" || x.k === k).length, R = T.filter(x => K === "all" || x.k === K).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 200);
+  const bio = S.d.attendance.filter(a => a.source?.startsWith("بصمة")).map(a => a.date).sort().at(-1), lw = lastWorkdays(2)[1];
+  v.innerHTML = `${!bio || bio < lw ? `<div class="lmsg err" style="margin-bottom:10px">⚠ آخر يوم مستورد من البصمة: ${bio ? fmt(bio) : "لا يوجد"}. استورد البصمة أولاً، فالإدخال اليدوي مقيّد.</div>` : ""}
+  <div class="fcards">${[["all", "الكل"], ["viol", "مخالفات بلا استفسار", "var(--bad)"], ["ans", "أجاب الموظف", "var(--info)"], ["fix", adm ? "تصحيحات بانتظار اعتمادك" : "تصحيحات بانتظار الاعتماد", "var(--acc)"], ["comp", "تعويضات بانتظار المدير", "var(--warn)"]]
+    .map(([k, l, c]) => `<button data-atk="${k}" class="${K === k ? "on" : ""}" style="--fc:${c || "var(--pri)"}"><b>${n(k)}</b><span>${l}</span></button>`).join("")}</div>
+  <input type="search" id="atq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="width:100%;margin:8px 0">
+  <div class="card" style="padding:0">${R.length ? R.map(x => `<div class="tk-row" data-tq="${esc((x.e.name + " " + (x.e.empNo || "")).toLowerCase())}"><div class="grow" data-q="${x.e.id}">${person(x.e, x.e.jobTitle || "")}<div class="small muted tk-sub">${x.t}</div></div><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${x.b}</div></div>`).join("") : `<div class="empty">لا مهام معلّقة 👍</div>`}</div>`;
+  $$("[data-atk]", v).forEach(b => b.onclick = () => { S.sub.atk = b.dataset.atk; render(); });
+  $("#atq", v).oninput = e => { const s = e.target.value.trim().toLowerCase(); $$(".tk-row", v).forEach(r => r.style.display = !s || r.dataset.tq.includes(s) ? "" : "none"); };
+  $$("[data-q]", v).forEach(x => x.onclick = () => quickEmp(x.dataset.q));
+  $$("[data-tduty]", v).forEach(b => b.onclick = () => { const [id, d] = b.dataset.tduty.split("|"); editDuty({ empId: id, from: d, to: d }); });
+  $$("[data-tfix]", v).forEach(b => b.onclick = () => { const [id, d] = b.dataset.tfix.split("|"); attFixReq(id, d); });
+  $$("[data-fxd]", v).forEach(b => b.onclick = () => { const [id, ok] = b.dataset.fxd.split(":"); attFixDec(id, ok === "1"); });
+}
+function attLockCard(ym) {
+  const lk = (cfg().attLocks || {})[ym], adm = S.me.role === "admin", mn = monthName(ym);
+  setTimeout(() => { const b = $("#alk"); if (!b) return; b.onclick = () => lk
+    ? modal({ title: "فتح إقفال " + mn, size: "sm", ok: "فتح الإقفال", okClass: "bad", body: `<label class="small"><b>سبب الفتح</b> <span class="req">*</span></label><textarea name="r"></textarea><div class="hint">يُسجَّل في الرقابة.</div>`,
+        onOk: async el => { const r = $("[name=r]", el).value.trim(); if (!r) throw new Error("اكتب السبب"); await api("POST", "/api/attlock", { ym, act: "unlock", reason: r }); await load(); render(); toast("فُتح إقفال الشهر"); } })
+    : confirmBox(`إقفال دوام ${mn}؟ بعد الإقفال لا يتغيّر فيه شيء إلا بفتح الإقفال.`, async () => { await api("POST", "/api/attlock", { ym, act: "lock" }); await load(); render(); toast("أُقفل الشهر 🔒"); }, "إقفال", ""); });
+  if (lk) return `<div class="card" style="border-top:4px solid var(--mut)"><h3>🔒 ${mn} — مُقفل<span class="sp"></span>${adm ? `<button class="btn sm sec" id="alk">فتح الإقفال</button>` : ""}</h3><div class="small muted">أقفله ${esc(lk.by)} في ${fmt(String(lk.at).slice(0, 10))}. لا يُعدَّل أي يوم فيه إلا بعد أن يفتح مدير الموارد البشرية الإقفال مع ذكر السبب.</div></div>`;
+  if (ym >= today().slice(0, 7)) return `<div class="small muted" style="margin-bottom:8px">يُقفل الشهر بعد انتهائه ومراجعة خلاصته.</div>`;
+  const [y, m] = ym.split("-").map(Number), W = workdays(ym + "-01", ymd(new Date(y, m, 0))), A = S.d.attendance.filter(a => a.date.startsWith(ym));
+  const bio = new Set(A.filter(a => String(a.source || "").startsWith("بصمة")).map(a => a.date)), nob = W.filter(d => !bio.has(d)).length;
+  const inq = A.filter(a => ["inquiry", "inquiryIn"].some(f => ["open", "answered"].includes(a[f]?.status))).length, fx = A.filter(a => a.fix?.status === "pending").length, ab = A.filter(a => a.status === "غائب").length, ok = !nob && !inq && !fx;
+  return `<div class="card" style="border-top:4px solid var(--warn)"><h3>${mn} — مفتوح<span class="sp"></span>${adm ? `<button class="btn sm" id="alk" ${ok ? "" : "disabled"}>إقفال الشهر</button>` : ""}</h3>
+    <div class="kpis">${kpi("أيام بلا بصمة مستوردة", num(nob), "", nob ? "var(--bad)" : "var(--ok)")}${kpi("استفسارات بلا قرار", num(inq), "", inq ? "var(--warn)" : "var(--ok)")}${kpi("تصحيحات بلا اعتماد", num(fx), "", fx ? "var(--acc)" : "var(--ok)")}${kpi("غيابات", num(ab), "", "var(--bad)")}</div>
+    ${ok ? `<div class="lmsg ok">جاهز للإقفال${adm ? "" : "، ويقفله مدير الموارد البشرية"}.</div>` : `<div class="lmsg err">لا يُقفل الشهر وفيه أيام بلا بصمة، أو استفسارات بلا قرار، أو تصحيحات بلا اعتماد.</div>`}</div>`;
+}
+function editSN(rec = {}) {
+  const isNew = !rec.id; rec = { sn: "rest", restDay: 2, earlyAt: "13:30", from: today(), ...rec };
+  const wd = [0, 1, 2, 3, 4, 5, 6].filter(i => !(cfg().weekend || [5, 6]).includes(i));
+  modal({ title: isNew ? "امتياز ذوي الاحتياجات الخاصة" : "تعديل امتياز ذوي الاحتياجات الخاصة",
+    body: `<div class="lmsg info">يختار الموظف أحد الخيارين ويصدر به أمر إداري، ويبقى نافذاً حتى يصدر أمر بإلغائه. ولا يُجمع الخياران.</div>
+    <div class="form"><div class="full"><label>الموظف <span class="req">*</span></label><select name="empId" ${isNew ? "" : "disabled"}>${empOptions(rec.empId)}</select></div>
+    <div class="full"><label>الخيار</label><select name="sn">${opts([["rest", "يوم استراحة أسبوعي"], ["early", "انصراف يومي مبكر"]], rec.sn)}</select></div>
+    <div id="snR"><label>يوم الاستراحة</label><select name="restDay">${opts(wd.map(i => [i, DAYS[i]]), rec.restDay)}</select></div>
+    <div id="snE"><label>ساعة الانصراف</label><input type="time" name="earlyAt" value="${esc(rec.earlyAt || "13:30")}"></div>
+    <div><label>نافذ من تاريخ</label><input type="date" name="from" value="${esc(rec.from)}"></div>
+    <div><label>رقم الأمر الإداري${cfg().attOrderReq ? ' <span class="req">*</span>' : ""}</label><input name="orderNo" value="${esc(rec.orderNo || "")}"></div>
+    <div><label>تاريخ الأمر</label><input type="date" name="orderDate" value="${esc(rec.orderDate || "")}"></div>
+    <div class="full hint" id="snH" style="background:var(--pri-soft);border-radius:8px;padding:8px 10px"></div></div>`,
+    onMount: el => { const g = n => $(`[name=${n}]`, el), upd = () => { const r = g("sn").value === "rest"; $("#snR", el).classList.toggle("hide", !r); $("#snE", el).classList.toggle("hide", r);
+        $("#snH", el).innerHTML = r ? `لا يُطالَب ببصمة يوم <b>${DAYS[g("restDay").value]}</b>، ولا يُحسب غياباً ولا إجازة. وإن صادف عطلة رسمية يُعوَّض بيوم آخر بطلب خطي وموافقة المدير.` : `يُقبل انصرافه من الساعة <b>${esc(g("earlyAt").value)}</b> دون أن يُعدّ خروجاً مبكراً.`; };
+      $$("select,input", el).forEach(i => { i.addEventListener("input", upd); i.addEventListener("change", upd); }); upd(); },
+    onOk: async el => { const v = formVals(el); v.empId = v.empId || rec.empId;
+      if (!v.empId) throw new Error("اختر الموظف"); if (!v.from) throw new Error("حدّد تاريخ النفاذ"); if (cfg().attOrderReq && !v.orderNo) throw new Error("رقم الأمر الإداري إلزامي");
+      const it = { ...rec, ...v, kind: SN_KIND, to: rec.to || "", restDay: v.sn === "rest" ? Number(v.restDay) : null, earlyAt: v.sn === "early" ? (v.earlyAt || "13:30") : "", note: "",
+        startMins: 0, endMins: v.sn === "early" ? Math.max(0, toMin(cfg().outFrom || "14:15") - toMin(v.earlyAt || "13:30")) : 0 };
+      const prev = isNew ? (S.d.exemptions || []).filter(x => x.kind === SN_KIND && x.empId === v.empId && (!x.to || x.to >= v.from)) : [];
+      if (prev.some(x => x.from >= v.from)) throw new Error("تاريخ النفاذ يجب أن يكون بعد بداية الامتياز السابق");
+      await saveBulk("exemptions", [...prev.map(x => ({ ...x, to: addDays(v.from, -1), endedBy: v.orderNo || "أمر جديد" })), it]);
+      toast(prev.length ? "سُجّل الامتياز الجديد وأُنهي السابق" : "تم حفظ الامتياز"); render(); } });
+}
+function snCancel(id) {
+  const x = (S.d.exemptions || []).find(z => z.id === id); if (!x) return;
+  modal({ title: "إلغاء امتياز ذوي الاحتياجات الخاصة", size: "sm", ok: "تسجيل الإلغاء", okClass: "bad",
+    body: `<div class="lmsg info">${esc(emp(x.empId)?.name || "")} · ${esc(snLabel(x))}</div><div class="form" style="grid-template-columns:1fr"><div><label>رقم أمر الإلغاء${cfg().attOrderReq ? ' <span class="req">*</span>' : ""}</label><input name="cancelNo"></div><div><label>نافذ الإلغاء من تاريخ</label><input type="date" name="cancelDate" value="${today()}"></div></div>`,
+    onOk: async el => { const v = formVals(el); if (!v.cancelDate) throw new Error("حدّد تاريخ النفاذ"); if (cfg().attOrderReq && !v.cancelNo) throw new Error("رقم الأمر إلزامي");
+      if (v.cancelDate <= x.from) throw new Error("تاريخ الإلغاء بعد بداية الامتياز");
+      await save("exemptions", { ...x, ...v, to: addDays(v.cancelDate, -1) }); toast("سُجّل إلغاء الامتياز"); render(); } });
+}
+function restCompReq() {
+  const ids = [...new Set((S.d.exemptions || []).filter(x => x.kind === SN_KIND && x.sn === "rest").map(x => x.empId))];
+  if (!ids.length) return toast("لا يوجد موظف له يوم استراحة أسبوعي", true);
+  modal({ title: "تعويض يوم استراحة صادف عطلة رسمية", ok: "إرسال لموافقة المدير",
+    body: `<div class="form"><div class="full"><label>الموظف</label><select name="empId">${opts(ids.map(i => [i, emp(i)?.name || i]))}</select></div>
+      <div class="full"><label>العطلة الرسمية التي صادفت يوم استراحته</label><select name="forDate"></select></div>
+      <div><label>يوم التعويض</label><input type="date" name="date"></div><div><label>رقم الطلب الخطي / تاريخه</label><input name="doc"></div>
+      <div class="full"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="paper" style="width:auto"> استُلم الطلب الخطي من الموظف</label></div></div>
+      <div class="lmsg info">لا يسري التعويض إلا بعد موافقة المدير في النظام.</div>`,
+    onMount: el => { const g = n => $(`[name=${n}]`, el), fill = () => { const id = g("empId").value;
+        const F = S.d.closures.filter(c => { const x = snOf(id, c.date); return x?.sn === "rest" && Number(x.restDay) === parse(c.date).getDay() && !(S.d.restcomps || []).some(r => r.empId === id && r.forDate === c.date && r.status !== "rejected"); }).sort((a, b) => b.date.localeCompare(a.date));
+        g("forDate").innerHTML = F.length ? F.map(c => `<option value="${c.date}">${fmt(c.date)} — ${esc(c.reason || "عطلة")}</option>`).join("") : `<option value="">لا توجد عطلة صادفت يوم استراحته</option>`; };
+      g("empId").onchange = fill; fill(); },
+    onOk: async el => { const v = formVals(el); if (!v.forDate) throw new Error("لا توجد عطلة تستحق التعويض"); if (!v.date) throw new Error("حدّد يوم التعويض"); if (!v.paper) throw new Error("أشّر استلام الطلب الخطي");
+      await api("POST", "/api/restcomp", { act: "req", ...v }); await load(); render(); toast("أُرسل الطلب لموافقة المدير"); } });
+}
+function restCompCard() {
+  const L = (S.d.restcomps || []).filter(c => c.status === "pending"); if (!L.length) return "";
+  setTimeout(() => $$("[data-rcd]").forEach(b => b.onclick = guard(async () => { const [id, ok] = b.dataset.rcd.split(":"); b.disabled = true;
+    try { await api("POST", "/api/restcomp", { act: "dec", id, ok: ok === "1" }); } finally { b.disabled = false; } await load(); render(); toast(ok === "1" ? "تمت الموافقة على التعويض" : "رُفض التعويض"); })));
+  return `<div class="card" style="border:2px solid var(--warn)"><h3>تعويض يوم استراحة بانتظار موافقتك <span class="pill warn">${L.length}</span></h3>${L.map(c => `<div class="qbox"><div class="q"><b>${esc(emp(c.empId)?.name || "")}</b> · ذوو الاحتياجات الخاصة<br>صادفت العطلة الرسمية ${fmt(c.forDate)} يوم استراحته، ويُعوَّض بيوم <b>${fmt(c.date)}</b>.${c.doc ? `<br><span class="small muted">الطلب الخطي: ${esc(c.doc)}</span>` : ""}</div>
+    <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn sec" data-rcd="${c.id}:0">رفض</button><button class="btn" data-rcd="${c.id}:1">موافقة</button></div></div>`).join("")}</div>`;
+}
+
 function pgAttendance(v) {
-  const tab = curTab("at", "day");
-  v.innerHTML = tabs("at", [["day", "الدوام اليومي"], ["import", "استيراد من جهاز البصمة"], ["month", "الخلاصة الشهرية"], ["inq", "استفسارات البصمة"], ["exempt", "السماح الخاص"], ["duty", "الواجبات الرسمية"]]) + `<div id="atb"></div>`;
-  ({ day: attDay, import: attImport, month: attMonth, exempt: attExempt, duty: attDuties, inq: attInquiries })[tab]($("#atb"));
+  const tab = curTab("at", "tasks"), SUB = { import: "استيراد من جهاز البصمة", inq: "استفسارات البصمة", exempt: "السماح الخاص", duty: "الواجبات الرسمية" };
+  v.innerHTML = `<div class="toolbar" style="flex-wrap:wrap;gap:6px">${can("attendance") ? `<button class="btn sm" data-atgo="import">استيراد البصمة</button>` : ""}<button class="btn sm sec" data-atgo="inq">الاستفسارات</button><button class="btn sm sec" data-atgo="duty">الواجبات الرسمية</button><button class="btn sm sec" data-atgo="exempt">السماح الخاص</button></div>
+  ${SUB[tab] ? `<div class="toolbar"><button class="btn sm sec" data-atgo="tasks">رجوع</button><b>${SUB[tab]}</b></div>` : tabs("at", [["tasks", "المهام"], ["day", "السجل اليومي"], ["month", "الخلاصة الشهرية"]])}<div id="atb"></div>`;
+  ({ tasks: attTasks, day: attDay, import: attImport, month: attMonth, exempt: attExempt, duty: attDuties, inq: attInquiries })[tab]($("#atb"));
+  $$("[data-atgo]", v).forEach(b => b.onclick = () => { const [t, x] = b.dataset.atgo.split(":"); S.sub.at = t; if (x) S.sub.inqT = x; render(); });
 }
 function attDay(v) {
   const dt = S.sub.attDate || today(); const dep = S.sub.attDept || "";
   const list = activeEmps().filter(e => !dep || e.deptId === dep).sort((a, b) => (a.empNo || "").localeCompare(b.empNo || ""));
-  const off = !isWorkday(dt), cl = closureOn(dt);
+  const off = !isWorkday(dt), cl = closureOn(dt), ro = attRO(dt);
   const ST = ["حاضر", "متأخر", "غائب", "إيفاد / واجب رسمي"];
   const rows = list.map(e => {
-    const lv = leaveOn(e.id, dt), a = attOn(e.id, dt) || {};
+    const lv = leaveOn(e.id, dt), a = attOn(e.id, dt) || {}, bio = String(a.source || "").startsWith("بصمة"), own = S.me.role === "hr" && e.id === S.me.empId, lk = bio || own ? "disabled" : "";
+    if (!lv && restOn(e.id, dt) && !a.in) return `<tr><td>${person(e)}</td><td colspan="4">${pill("استراحة — ذوو الاحتياجات الخاصة", "acc")}</td></tr>`;
     if (lv) return `<tr><td>${person(e)}</td><td colspan="4">${pill("مجاز — " + lv.type, "info")} <span class="muted small">من ${fmt(lv.from)} إلى ${fmt(lv.to)}</span></td></tr>`;
-    return `<tr class="att-row" data-emp="${e.id}"><td>${person(e)}</td><td><input type="time" data-k="in" value="${esc(a.in || "")}"></td><td><input type="time" data-k="out" value="${esc(a.out || "")}"></td>
-      <td><select data-k="status" style="min-width:150px">${opts(ST, a.status, "—")}</select></td><td class="wrap" style="min-width:260px"><div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center"><button class="btn sm sec" data-duty="${e.id}" title="تسجيل واجب رسمي لهذا اليوم">+ واجب</button> ${a.in && lateMins(a) > 0 ? pill(`تأخير ${lateMins(a)} د`, "warn") : ""} ${earlyMins(a) ? pill(`خروج مبكر ${earlyMins(a)} د`, "warn") : ""} ${(() => { const x = { ...a, empId: e.id, date: dt }, f = outIssue(x) || effFlag(x); return (f ? pill(f, "bad") : "") + (lateExcess(x) ? pill(`التأخير رقم ${lateExcess(x)} هذا الشهر — يُعدّ غياباً`, "bad") : autoLateHour(x) ? pill("ساعة زمنية (تأخر)", "warn") : "") + inqPill(x); })()} ${dutiesOn(e.id, dt).map(x => pill("واجب رسمي: " + (x.place || DUTY_MODES[x.mode]) + (x.mode === "out" && x.leaveAt ? " — خرج " + x.leaveAt : ""), "info")).join(" ")} ${exemptionsOn(e.id, dt).map(x => pill("سماح خاص: " + x.kind, "acc")).join(" ")} ${a.source?.startsWith("بصمة") ? pill(a.source, "info") : ""}</div></td></tr>`;
+    return `<tr class="att-row" data-emp="${e.id}"><td>${person(e)}</td><td><input type="time" data-k="in" value="${esc(a.in || "")}" ${lk}></td><td><input type="time" data-k="out" value="${esc(a.out || "")}" ${lk}></td>
+      <td><select data-k="status" style="min-width:150px" ${lk}>${opts(ST, a.status, "—")}</select></td><td class="wrap" style="min-width:260px"><div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">${a.fix?.status === "pending" ? pill("تصحيح بانتظار المدير", "acc") : bio && !own && can("attendance") ? `<button class="btn sm" data-fix="${e.id}">تصحيح 🔒</button>` : ""}<button class="btn sm sec" data-duty="${e.id}" title="تسجيل واجب رسمي لهذا اليوم">+ واجب</button> ${a.in && lateMins(a) > 0 ? pill(`تأخير ${lateMins(a)} د`, "warn") : ""} ${earlyMins(a) ? pill(`خروج مبكر ${earlyMins(a)} د`, "warn") : ""} ${(() => { const x = { ...a, empId: e.id, date: dt }, f = outIssue(x) || effFlag(x); return (f ? pill(f, "bad") : "") + (lateExcess(x) ? pill(`التأخير رقم ${lateExcess(x)} هذا الشهر — يُعدّ غياباً`, "bad") : autoLateHour(x) ? pill("ساعة زمنية (تأخر)", "warn") : "") + inqPill(x); })()} ${dutiesOn(e.id, dt).map(x => pill("واجب رسمي: " + (x.place || DUTY_MODES[x.mode]) + (x.mode === "out" && x.leaveAt ? " — خرج " + x.leaveAt : ""), "info")).join(" ")} ${exemptionsOn(e.id, dt).map(x => pill("سماح خاص: " + x.kind, "acc")).join(" ")} ${a.source?.startsWith("بصمة") ? pill(a.source, "info") : ""}</div></td></tr>`;
   });
   v.innerHTML = `<div class="toolbar"><input type="date" id="ad" value="${dt}"><select id="adp">${opts(S.d.departments.map(d => [d.id, d.name]), dep, "كل الأقسام")}</select>
-   <b>${longDate(dt)}</b><span class="grow"></span>${off ? "" : `<button class="btn sec" id="fill">تعبئة الحاضرين بالوقت الرسمي</button><button class="btn" id="sv">حفظ الدوام</button>`}</div>
+   <b>${longDate(dt)}</b><span class="grow"></span>${off || ro ? "" : `<button class="btn sec" id="fill">تعبئة الحاضرين بالوقت الرسمي</button><button class="btn" id="sv">حفظ الدوام</button>`}</div>${ro && !off ? `<div class="lmsg warn">🔒 ${esc(ro)}</div>` : ""}
    ${off ? `<div class="card" style="background:var(--acc-soft)"><b>${cl ? "يوم تعطيل: " + esc(cl.reason) : "عطلة نهاية الأسبوع (الجمعة والسبت)"}</b> — لا يُسجَّل دوام ولا يُحتسب غياب في هذا اليوم.</div>` :
       `<p class="hint">الدوام الرسمي من ${cfg().workStart} إلى ${cfg().workEnd} — التأخير يبدأ من ${cfg().autoHourlyFrom || "08:36"} (ويُعدّ ساعة زمنية حتى ${cfg().inqInAfter || "09:00"}، وبعدها استفسار)، وبصمة الانصراف إلزامية وتُقبل من ${cfg().outFrom} إلى ${cfg().outTo} (تُعدَّل من الإعدادات). الحالة تُحدَّد تلقائياً عند إدخال وقت الحضور ويمكن تعديلها. المجازون يظهرون تلقائياً.</p>
    <div class="card" style="padding:0">${table(["الموظف", "وقت الحضور", "وقت الانصراف", "الحالة", ""], rows)}</div>`}`;
@@ -818,6 +950,8 @@ function attDay(v) {
   if (off) return;
   $$(".att-row", v).forEach(r => { $('[data-k="in"]', r).addEventListener("change", ev => { const s = $('[data-k="status"]', r); if (!s.value || s.value === "حاضر" || s.value === "متأخر") s.value = autoStatus(ev.target.value, r.dataset.emp, dt); }); });
   $$("[data-duty]", v).forEach(b => b.onclick = () => editDuty({ empId: b.dataset.duty, from: dt, to: dt }));
+  $$("[data-fix]", v).forEach(b => b.onclick = () => attFixReq(b.dataset.fix, dt));
+  if (ro) { $$(".att-row input, .att-row select", v).forEach(i => i.disabled = true); return; }
   $("#fill").onclick = () => $$(".att-row", v).forEach(r => { const s = $('[data-k="status"]', r); if (!s.value && dutyFull(r.dataset.emp, dt)) { s.value = "إيفاد / واجب رسمي"; return; } if (!s.value) { $('[data-k="in"]', r).value = cfg().workStart; $('[data-k="out"]', r).value = cfg().workEnd; s.value = "حاضر"; } });
   $("#sv").onclick = guard(async () => {
     const items = [];
@@ -837,13 +971,13 @@ function attDay(v) {
 function monthStats(e, ym) {
   const [y, m] = ym.split("-").map(Number); const from = `${ym}-01`, last = ymd(new Date(y, m, 0)); const to = last > today() ? today() : last;
   const wd = workdays(from, to); const s = { wd: wd.length, p: 0, late: 0, abs: 0, lv: 0, duty: 0, none: 0, lateMin: 0, early: 0, earlyMin: 0, miss: 0, autoH: 0, lateAbs: 0 };
-  wd.forEach(d => { if (leaveOn(e.id, d)) return s.lv++; const a = attOn(e.id, d); if (!a) return dutyFull(e.id, d) ? s.duty++ : s.none++; if (a.status === "غائب" && dutyFull(e.id, d)) return s.duty++; if (a.status === "غائب") s.abs++; else if (lateExcess(a)) { s.abs++; s.lateAbs++; } else if (a.status?.startsWith("إيفاد")) s.duty++; else { s.p++; if (a.status === "متأخر") { s.late++; s.lateMin += lateMins(a); } const em = earlyMins(a); if (em) { s.early++; s.earlyMin += em; } if (effFlag(a) || outIssue(a)) s.miss++; s.autoH += autoLateHour(a); } });
+  wd.forEach(d => { if (leaveOn(e.id, d)) return s.lv++; const a = attOn(e.id, d); if (!a) return dutyFull(e.id, d) ? s.duty++ : s.none++; if (a.status === "غائب" && dutyFull(e.id, d)) return s.duty++; if (a.status === "غائب") s.abs++; else if (lateExcess(a)) { s.abs++; s.lateAbs++; } else if (a.status?.startsWith("إيفاد") || a.status === "استراحة") s.duty++; else { s.p++; if (a.status === "متأخر") { s.late++; s.lateMin += lateMins(a); } const em = earlyMins(a); if (em) { s.early++; s.earlyMin += em; } if (effFlag(a) || outIssue(a)) s.miss++; s.autoH += autoLateHour(a); } });
   return s;
 }
 function attMonth(v) {
   const ym = S.sub.attMonth || today().slice(0, 7); const dep = S.sub.attDept || "";
   const rows = activeEmps().filter(e => !dep || e.deptId === dep).map(e => ({ e, s: monthStats(e, ym) }));
-  v.innerHTML = `<div class="toolbar"><input type="month" id="am" value="${ym}"><select id="adp">${opts(S.d.departments.map(d => [d.id, d.name]), dep, "كل الأقسام")}</select><span class="grow"></span><button class="btn sec" id="ex">تصدير Excel</button></div>
+  v.innerHTML = attLockCard(ym) + `<div class="toolbar"><input type="month" id="am" value="${ym}"><select id="adp">${opts(S.d.departments.map(d => [d.id, d.name]), dep, "كل الأقسام")}</select><span class="grow"></span><button class="btn sec" id="ex">تصدير Excel</button></div>
   <p class="hint">أيام الدوام الفعلية في الشهر (حتى اليوم): ${rows[0]?.s.wd ?? 0} يوم — بعد استثناء الجمعة والسبت والعطل الرسمية وأيام التعطيل.</p>
   <div class="card" style="padding:0">${table(["الموظف", "حضور", "منها تأخير", "مجموع دقائق التأخير", "ساعات زمنية (تأخر)", "خروج مبكر (مرات/دقائق)", "بصمة ناقصة", "غياب", "إجازات", "إيفاد", "غير مسجّل", "نسبة الالتزام"], rows.map(({ e, s }) => { const base = s.wd - s.lv - s.duty; const r = base > 0 ? Math.round(s.p / base * 100) : 100; return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${s.p}</td><td>${s.late ? pill(s.late, "warn") : 0}</td><td>${s.lateMin}</td><td>${s.autoH ? pill(s.autoH + " س", "warn") : 0}</td><td>${s.early ? pill(s.early + " مرة · " + s.earlyMin + " د", "warn") : 0}</td><td>${s.miss ? pill(s.miss, "") : 0}</td><td>${s.abs ? pill(s.abs + (s.lateAbs ? ` (منها ${s.lateAbs} تأخير)` : ""), "bad") : 0}</td><td>${s.lv}</td><td>${s.duty}</td><td>${s.none ? pill(s.none, "") : 0}</td><td>${pill(r + "%", r >= 95 ? "ok" : r >= 85 ? "warn" : "bad")}</td></tr>`; }))}</div>`;
   $("#am").onchange = e => { S.sub.attMonth = e.target.value || today().slice(0, 7); render(); };
@@ -858,7 +992,7 @@ function attEmpView(e) {
     const d = `${ym}-${pad(i)}`; let bg = "#f1f4f3", c = "var(--mut)", t = "";
     if (d > today()) { } else if (!isWorkday(d)) { bg = "#f8efdc"; c = "#b5832a"; t = closureOn(d)?.reason || "عطلة"; }
     else if (leaveOn(e.id, d)) { bg = "var(--info-soft)"; c = "var(--info)"; t = "إجازة"; }
-    else if (!attOn(e.id, d) && dutyFull(e.id, d)) { bg = "var(--info-soft)"; c = "var(--info)"; t = "واجب رسمي"; } else { const a = attOn(e.id, d); if (a && lateExcess(a)) { bg = "var(--bad-soft)"; c = "var(--bad)"; t = "تأخير يُعدّ غياباً"; } else if (a?.status === "غائب") { bg = "var(--bad-soft)"; c = "var(--bad)"; t = "غائب"; } else if (a?.status === "متأخر") { bg = "var(--warn-soft)"; c = "var(--warn)"; t = `متأخر ${a.in}`; } else if (a) { bg = "var(--ok-soft)"; c = "var(--ok)"; t = `${a.status} ${a.in || ""}-${a.out || ""}`; } }
+    else if (!attOn(e.id, d) && dutyFull(e.id, d)) { bg = "var(--info-soft)"; c = "var(--info)"; t = restOn(e.id, d) ? "استراحة" : "واجب رسمي"; } else { const a = attOn(e.id, d); if (a && lateExcess(a)) { bg = "var(--bad-soft)"; c = "var(--bad)"; t = "تأخير يُعدّ غياباً"; } else if (a?.status === "غائب") { bg = "var(--bad-soft)"; c = "var(--bad)"; t = "غائب"; } else if (a?.status === "متأخر") { bg = "var(--warn-soft)"; c = "var(--warn)"; t = `متأخر ${a.in}`; } else if (a) { bg = "var(--ok-soft)"; c = "var(--ok)"; t = `${a.status} ${a.in || ""}-${a.out || ""}`; } }
     cells += `<div title="${esc(t)}" style="background:${bg};color:${c}">${i}</div>`;
   }
   setTimeout(() => { const el = $("#em"); el && (el.onchange = ev => { S.sub.empMonth = ev.target.value; render(); }); });
@@ -940,7 +1074,7 @@ function buildImport(punches, opt) {
       if (recs.some(r => r.empId === e.id && r.date === d) || leaveOn(e.id, d)) return;
       const id = `a-${e.id}-${d}`, old = S.d.attendance.find(a => a.id === id);
       if (old && (old.source !== "بصمة" || old.in || old.out) && !opt.overwrite) return;
-      if (dutyFull(e.id, d)) return recs.push({ ...(old || {}), id, empId: e.id, date: d, in: "", out: "", status: "إيفاد / واجب رسمي", source: "بصمة", flag: "" });
+      if (dutyFull(e.id, d)) return recs.push({ ...(old || {}), id, empId: e.id, date: d, in: "", out: "", status: restOn(e.id, d) ? "استراحة" : "إيفاد / واجب رسمي", source: "بصمة", flag: "" });
       recs.push({ ...(old || {}), id, empId: e.id, date: d, in: "", out: "", status: "غائب", source: "بصمة", flag: "لا توجد بصمة" });
     }));
   }
@@ -979,7 +1113,7 @@ function attImport(v) {
      <div class="card"><h3>معاينة<span class="sp"></span><button class="btn" id="ok" ${r.recs.length ? "" : "disabled"}>اعتماد الاستيراد (${r.recs.length} سجل)</button></h3>
      ${table(["التاريخ", "الموظف", "الحضور", "الانصراف", "الحالة", "ملاحظة"], Object.keys(by).sort().reverse().flatMap(d => by[d].sort((a, b) => (emp(a.empId)?.empNo || "").localeCompare(emp(b.empId)?.empNo || "")).map(x => `<tr><td>${fmt(d)}</td><td>${esc(emp(x.empId)?.name)}</td><td>${x.in || "—"}</td><td>${x.out || "—"}</td><td>${pill(x.status, x.status === "غائب" ? "bad" : x.status === "متأخر" ? "warn" : "ok")}</td><td>${effFlag(x) ? pill(x.flag, "") : ""}${dutiesOn(x.empId, x.date).length ? pill("واجب رسمي", "info") : ""}${earlyMins(x) ? pill("خروج مبكر " + earlyMins(x) + " د", "warn") : ""}</td></tr>`)).slice(0, 400))}</div>`;
     $("#lk") && ($("#lk").onclick = guard(async () => { const ch = $$("[data-bio]").filter(s => s.value); for (const s of ch) await save("employees", { ...emp(s.value), bioId: s.dataset.bio }); toast(`تم ربط ${ch.length} رقم`); preview(); }));
-    $("#ok").onclick = guard(async () => { await saveBulk("attendance", r.recs); toast(`تم استيراد ${r.recs.length} سجل دوام`); S.sub.impPunches = null; S.sub.at = "day"; S.sub.attDate = r.dates.filter(d => d <= today()).at(-1) || today(); render(); });
+    $("#ok").onclick = guard(async () => { await saveBulk("attendance", r.recs.map(x => ({ ...x, _imp: true }))); toast(`تم استيراد ${r.recs.length} سجل دوام`); S.sub.impPunches = null; S.sub.at = "day"; S.sub.attDate = r.dates.filter(d => d <= today()).at(-1) || today(); render(); });
   };
   $("#bf").onchange = run;
   $("#bo").onchange = e => { st.order = e.target.value; if ($("#bf").files.length) run(); };
@@ -993,9 +1127,9 @@ function attImport(v) {
 const EXEMPT_KINDS = { "تكليف بموافقة رسمية": [30, 0], "حالة صحية بتقرير طبي": [30, 30], "دراسة / دوام مسائي": [0, 60], "أخرى": [0, 0] };
 function exemptStatus(x) { const t = today(); if (x.from > t) return ["لم يبدأ", "info"]; if (x.to && x.to < t) return ["منتهٍ", ""]; if (x.to && daysBetween(t, x.to) <= 7) return [`ينتهي بعد ${daysBetween(t, x.to)} يوم`, "warn"]; return ["سارٍ", "ok"]; }
 function exemptTable(L, showEmp = true) {
-  const canE = can("attendance");
+  const canE = can("attendance"); setTimeout(() => $$("[data-snx]").forEach(b => b.onclick = () => snCancel(b.dataset.snx)));
   return table([...(showEmp ? ["الموظف"] : []), "النوع", "سماح الحضور", "سماح الانصراف", "من", "إلى", "الأمر الإداري", "الحالة", ...(canE ? [""] : [])], L.map(x => { const [sl, sc] = exemptStatus(x);
-    return `<tr>${showEmp ? `<td>${person(emp(x.empId))}</td>` : ""}<td>${pill(x.kind, "acc")}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ""}</td><td>${x.startMins ? `<b>${x.startMins}</b> د` : "—"}</td><td>${x.endMins ? `<b>${x.endMins}</b> د` : "—"}</td><td>${fmt(x.from)}</td><td>${x.to ? fmt(x.to) : "مفتوح"}</td><td>${esc(x.orderNo)}</td><td>${pill(sl, sc)}</td>${canE ? `<td><button class="btn sm sec" data-act="editx" data-id="${x.id}">تعديل</button> <button class="btn sm sec" data-act="delx" data-id="${x.id}">حذف</button></td>` : ""}</tr>`; }), "لا يوجد سماح خاص");
+    return `<tr>${showEmp ? `<td>${person(emp(x.empId))}</td>` : ""}<td>${pill(x.kind, "acc")}${x.kind === SN_KIND ? `<div class="small"><b>${esc(snLabel(x))}</b>${x.orderNo ? "" : ""}</div>` : ""}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ""}</td><td>${x.startMins ? `<b>${x.startMins}</b> د` : "—"}</td><td>${x.endMins ? `<b>${x.endMins}</b> د` : "—"}</td><td>${fmt(x.from)}</td><td>${x.to ? fmt(x.to) : "مفتوح"}</td><td>${esc(x.orderNo)}</td><td>${pill(sl, sc)}</td>${canE ? `<td><button class="btn sm sec" data-act="editx" data-id="${x.id}">تعديل</button>${x.kind === SN_KIND && !x.to ? ` <button class="btn sm sec" data-snx="${x.id}">إلغاء بأمر</button>` : ""} <button class="btn sm sec" data-act="delx" data-id="${x.id}">حذف</button></td>` : ""}</tr>`; }), "لا يوجد سماح خاص");
 }
 function exemptCard(e, canAdd) {
   const L = (S.d.exemptions || []).filter(x => x.empId === e.id).sort((a, b) => b.from.localeCompare(a.from));
@@ -1003,13 +1137,14 @@ function exemptCard(e, canAdd) {
   return `<div class="card"><h3>السماح الخاص${canAdd && can("attendance") ? `<span class="sp"></span><button class="btn sm" id="nx">+ سماح خاص</button>` : ""}</h3>${exemptTable(L, false)}</div>`;
 }
 function editExempt(rec = {}) {
+  if (rec.kind === SN_KIND) return editSN(rec);
   const isNew = !rec.id;
   rec = { kind: "تكليف بموافقة رسمية", from: today(), startMins: 30, endMins: 0, ...rec };
   modal({
     title: isNew ? "إضافة سماح خاص" : "تعديل السماح الخاص",
     body: `<div class="form">
       <div class="full"><label>الموظف <span class="req">*</span></label><select name="empId">${empOptions(rec.empId)}</select></div>
-      <div class="full"><label>النوع</label><select name="kind">${opts(Object.keys(EXEMPT_KINDS), rec.kind)}</select></div>
+      <div class="full"><label>النوع</label><select name="kind">${opts(Object.keys(EXEMPT_KINDS), rec.kind)}</select><div class="hint">لذوي الاحتياجات الخاصة استعمل زر «+ ذوو الاحتياجات الخاصة».</div></div>
       <div><label>دقائق سماح إضافية عند الحضور</label><input type="number" min="0" max="240" name="startMins" value="${esc(rec.startMins)}"></div>
       <div><label>دقائق سماح إضافية عند الانصراف</label><input type="number" min="0" max="240" name="endMins" value="${esc(rec.endMins)}"></div>
       <div><label>من تاريخ</label><input type="date" name="from" value="${esc(rec.from)}"></div>
@@ -1038,10 +1173,10 @@ function attExempt(v) {
   const show = S.sub.xShow || "active"; const t = today();
   const L = (S.d.exemptions || []).filter(x => show === "all" || (x.from <= t && (!x.to || x.to >= t)) || (show === "active" && x.from > t)).sort((a, b) => (a.to || "9999").localeCompare(b.to || "9999"));
   v.innerHTML = `<p class="hint">سماح إضافي لموظفين محددين ولمدة محددة (تكليف أو موافقة رسمية، حالة صحية...) يُضاف إلى السماح العام، ويُطبَّق تلقائياً على الدوام اليومي والبصمة المستوردة والخلاصة الشهرية والتقارير. ينبّه النظام قبل انتهائه بأسبوع.</p>
-  <div class="toolbar"><select id="xs">${opts([["active", "الساري والقادم"], ["all", "الكل (مع المنتهي)"]], show)}</select><span class="grow"></span><button class="btn" id="nx2">+ سماح خاص</button></div>
+  <div class="toolbar"><select id="xs">${opts([["active", "الساري والقادم"], ["all", "الكل (مع المنتهي)"]], show)}</select><span class="grow"></span><button class="btn sec" id="ncp">تعويض يوم استراحة</button><button class="btn sec" id="nsn">+ ذوو الاحتياجات الخاصة</button><button class="btn" id="nx2">+ سماح خاص</button></div>
   <div class="card" style="padding:0">${exemptTable(L)}</div>`;
   $("#xs").onchange = e => { S.sub.xShow = e.target.value; render(); };
-  $("#nx2").onclick = () => editExempt();
+  $("#nx2").onclick = () => editExempt(); $("#nsn").onclick = () => editSN(); $("#ncp").onclick = () => restCompReq();
   bindRowActions(v);
 }
 
@@ -1654,6 +1789,8 @@ async function pgSettings(v) {
     b.innerHTML = `<div class="card"><div class="form">
       <div class="sect">بيانات المركز</div><div class="full"><label>اسم المركز</label><input name="centerName" value="${esc(c.centerName)}"></div><div class="full"><label>الجهة المرتبط بها</label><input name="authority" value="${esc(c.authority)}"></div><div class="full"><label>اسم المركز بالإنكليزية (للكتب الرسمية)</label><input name="centerNameEn" dir="ltr" value="${esc(c.centerNameEn)}"></div><div class="full"><label>الجهة المرتبط بها بالإنكليزية</label><input name="authorityEn" dir="ltr" value="${esc(c.authorityEn)}"></div>
       <div class="sect">الدوام</div><div><label>بداية الدوام الرسمي</label><input type="time" name="workStart" value="${c.workStart}"></div><div><label>نهاية الدوام الرسمي</label><input type="time" name="workEnd" value="${c.workEnd}"></div>
+      <div><label>الإدخال اليدوي للدوام خلال (يوم)</label><input type="number" min="1" max="31" name="attManualDays" value="${c.attManualDays || 3}"><div class="hint">ما هو أقدم، وكذلك الواجب بأثر رجعي، يسجّله مدير الموارد البشرية فقط.</div></div>
+      <div><label>رقم الأمر للواجب والسماح والتصحيح</label><select name="attOrderReq">${opts([["", "اختياري"], ["1", "إلزامي"]], c.attOrderReq ? "1" : "")}</select></div>
       <div><label>بصمة الانصراف تُقبل من الساعة</label><input type="time" name="outFrom" id="g2" value="${c.outFrom}"><div class="hint">قبلها يُحسب خروجاً مبكراً.</div></div>
       <div><label>ولغاية الساعة</label><input type="time" name="outTo" id="g4" value="${c.outTo}"><div class="hint">بعدها لا تُحتسب البصمة ويُعدّ الموظف «لم يبصم انصرافاً».</div></div>
       <div><label>التأخير يبدأ من الساعة</label><input type="time" name="autoHourlyFrom" id="g1" value="${c.autoHourlyFrom || "08:36"}"><div class="hint">قبلها لا يُحسب تأخير. من هذه الساعة حتى ساعة الاستفسار: تأخير + ساعة زمنية تُخصم من رصيد الاعتيادية.</div></div>

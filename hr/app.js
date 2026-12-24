@@ -1395,7 +1395,7 @@ function taskRow(x) {
   const btn = act && can("promotions") ? `<button class="btn sm ${P[1]}" data-act="${act}" data-id="${x.e.id}">${P[0]}</button>` : `<a class="btn sm sec" href="#/emp/${x.e.id}">${P[0]}</a>`;
   return `<div class="tk-row" data-tq="${esc((x.e.name + " " + (x.e.empNo || "")).toLowerCase())}"><div class="grow" data-q="${x.e.id}">${person(x.e, x.e.jobTitle || "")}<div class="small muted tk-sub">${pill(P[3], P[1] === "acc" ? "acc" : P[1] === "" ? "info" : "")} ${pill(s, c)} ${esc(x.sub)}</div></div>${btn}</div>`;
 }
-const docBtns = () => canDocs() ? `<button class="btn sec ab-th" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn" data-do="newdoc">+ كتاب / أمر</button>` : "";
+const docBtns = () => canDocs() ? `<button class="btn sec ab-th" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn sec ab-nd" data-do="newdoc">+ كتاب / أمر</button>` : "";
 function pgPromotions(v) {
   if (["trn", "contract", "retire"].includes(S.sub.pr)) { S.sub.prK = S.sub.pr; S.sub.pr = "due"; }   // التبويبات القديمة صارت أزرار تصفية
   const tab = curTab("pr", "due"); const t = today();

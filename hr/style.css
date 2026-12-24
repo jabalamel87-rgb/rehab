@@ -396,3 +396,5 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .fcards button b{color:var(--fc);font-size:1.35rem;font-weight:800}.fcards button span{color:var(--mut);font-weight:600}
 .fcards .fc-allow{--fc:var(--acc)}.fcards .fc-promo{--fc:var(--info)}.fcards .fc-trn{--fc:#7b5aa6}.fcards .fc-contract{--fc:#b5832a}.fcards .fc-retire{--fc:var(--mut)}
 .fcards button.on{background:#fff;border-color:var(--fc);box-shadow:0 0 0 1px var(--fc)}.fcards button.on b{color:var(--fc)}.fcards button.on span{color:var(--ink)}
+
+.actrow .btn.sec{background:#fff;border:1px solid var(--line);font-weight:700}.actrow .ab-th{color:var(--acc)}.actrow .ab-nd{color:var(--pri)}.actrow .ab-ex{color:var(--info)}

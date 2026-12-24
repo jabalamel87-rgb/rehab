@@ -1971,8 +1971,25 @@ async function pgSettings(v) {
     <div class="toolbar"><button class="btn" id="bn">تنزيل نسخة احتياطية إلى هذا الجهاز</button></div>
     <p class="hint">الملف المنزَّل (hr-….db) هو نفس قاعدة بيانات النظام المحلي: يمكن تشغيله على حاسوب المركز بنسخه إلى <code>data/hr.db</code>. ملفات الأرشيف الممسوحة لا تدخل في هذه النسخة.</p>
     ${table(["الملف", "الحجم"], B.slice(0, 15).map(f => `<tr><td dir="ltr" style="text-align:right">${esc(f.name)}</td><td>${(f.size / 1024).toFixed(0)} KB</td></tr>`), "لا توجد نسخ بعد")}</div>
-    ${demo ? `<div class="card" style="border-color:#f0c8c2"><h3>البيانات التجريبية</h3><p>النظام يحتوي حالياً على بيانات تجريبية للعرض. احذفها قبل إدخال بيانات الموظفين الحقيقية (تبقى الأقسام والإعدادات).</p><button class="btn bad" id="dc">حذف البيانات التجريبية</button></div>` : ""}`;
+    ${demo ? `<div class="card" style="border-color:#f0c8c2"><h3>البيانات التجريبية</h3><p>النظام يحتوي حالياً على بيانات تجريبية للعرض. احذفها قبل إدخال بيانات الموظفين الحقيقية (تبقى الأقسام والإعدادات).</p><button class="btn bad" id="dc">حذف البيانات التجريبية</button></div>` : ""}
+    <div class="card" style="border-color:#f0c8c2"><h3>تصفير النظام</h3><p>لبدء العمل الفعلي بعد التجربة: يحذف كل الموظفين وسجلاتهم وكل الحسابات عدا مدير النظام، وتبقى الضوابط والأقسام والعطل وجهات المخاطبة والمواعيد الدورية.</p><button class="btn bad" id="rst">تصفير النظام</button></div>`;
     $("#bn").onclick = guard(async () => { const r = await api("POST", "/api/backup/now"); toast("تم تنزيل " + r.name); });
+    $("#rst").onclick = () => modal({
+      title: "تصفير النظام", size: "sm",
+      body: `<p style="margin-top:0">يُحذف نهائياً: كل الموظفين، والإجازات، والدوام، والعلاوات والترقيات، والكتب، والصادر والوارد، والأرشيف، والإشعارات، وسجل العمليات، وكل الحسابات عدا حساب مدير النظام.</p>
+        <p>يبقى: الضوابط والإعدادات، والأقسام والشعب، والعطل، وجهات المخاطبة، والمواعيد الدورية.</p>
+        <p class="hint">تُحفظ نسخة احتياطية تلقائياً قبل الحذف.</p>
+        <label class="small"><b>للتأكيد اكتب كلمة: تصفير</b></label><input name="confirm" autocomplete="off">`,
+      ok: "تصفير النظام",
+      onOk: async el => {
+        const c = formVals(el).confirm;
+        if (c !== "تصفير") throw new Error("اكتب كلمة «تصفير» كما هي للتأكيد.");
+        await api("POST", "/api/backup/now");
+        const r = await api("POST", "/api/system/reset", { confirm: c });
+        toast(`صُفّر النظام: حُذف ${r.deleted} سجل و${r.users} حساب`);
+        setTimeout(() => location.reload(), 1200);
+      },
+    });
     $("#dc") && ($("#dc").onclick = () => confirmBox("سيتم حذف كل الموظفين والسجلات التجريبية. هل أنت متأكد؟", async () => { const r = await api("POST", "/api/demo/clear"); await load(); toast(`تم حذف ${r.deleted} سجل`); render(); }, "حذف"));
   } else {
     const A = await api("GET", "/api/audit");

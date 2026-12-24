@@ -119,6 +119,13 @@ async function fullApi(m, p, b) {
     download(bin(await E.read(B => B.backup_bytes())), name);
     return { name };
   }
+  if (p === "/api/system/reset" && m === "POST") {   // تصفير النظام: تُعطَّل حسابات الدخول المحذوفة في Firebase أيضاً
+    if (ME.role !== "admin") throw err("غير مسموح", 403);
+    const gone = E.users().filter(u => u.role !== "admin");
+    const d = out(await E.request(m, p, b));
+    for (const u of gone) await E.unlinkLogin(u).catch(e => console.warn("unlink", e));
+    return d;
+  }
   if (p === "/api/archive/upload" && m === "POST") {
     const { r, bytes } = await E.run(B => {
       const r = JSON.parse(B.call("POST", p, JSON.stringify(b || {}), ME.id));

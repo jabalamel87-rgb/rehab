@@ -356,8 +356,8 @@ function navFor() {
 const MINE = [["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]];
 const ownAcc = () => ["admin", "hr", "manager"].includes(S.me?.role) && !!S.me?.empId;
 const PAGES = {
-  admin: [["home", "الرئيسية", "home"], ["oversight", "الرقابة", "eye"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
-  hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"]],
+  admin: [["home", "الرئيسية", "home"], ["oversight", "الرقابة", "eye"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والأرشيف", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
+  hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والأرشيف", "doc"], ["reports", "التقارير", "chart"]],
   employee: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]],
   head: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["unit", "إجازات الشعبة", "users"], ["myatt", "دوامي", "clock"]],
   manager: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["leaves", "الإجازات", "leave"], ["myleaves", "إجازاتي", "me"], ["reports", "التقارير", "chart"]],
@@ -426,7 +426,7 @@ function changePassword(forced) {
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
 const NGO = { oversight: () => "#/oversight", attfix: () => "#/attendance", restcomp: () => "#/home", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
   myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
-  hr_promotions: () => "#/promotions", hr_documents: () => "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
+  hr_promotions: () => "#/promotions", hr_documents: () => canSeePromo() ? (S.sub.pr = "docs", "#/promotions") : "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
 const unreadN = () => notifs().filter(n => !n.read).length;
 const nGo = n => (NGO[n.kind] || (() => "#/home"))(n);
@@ -1604,6 +1604,8 @@ function pgPromotions(v) {
       $("#prq", v).oninput = ev => { const q = ev.target.value.trim().toLowerCase(); $$(".tk-row", v).forEach(r => r.style.display = !q || r.dataset.tq.includes(q) ? "" : "none"); };
       $("#ex", v).onclick = () => csv("الاستحقاقات", ["الرقم الوظيفي", "الاسم", "النوع", "التاريخ", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "التفاصيل"], L.map(x => [x.e.empNo, x.e.name, PK[x.k][3], x.dt, x.e.grade, x.e.stage, x.e.lastAllowanceDate, x.e.lastPromotionDate, x.sub]));
     });
+  } else if (tab === "docs") {
+    body = `<div id="docbox"></div>`;
   } else if (tab === "rules") {
     const c = cfg(), ed = S.me.role === "admin" || can("promotions"), dis = ed ? "" : "disabled";
     body = `<div class="card"><h3>ضوابط العلاوات والترقيات والتقاعد</h3><div class="lmsg warn">عدّلها عند ورود كتب أو تعليمات جديدة من الوزارة. تُطبَّق فوراً على مواعيد الاستحقاق.${ed ? "" : " (التعديل لمدير الموارد البشرية وموظف العلاوات والترقيات)"}</div>
@@ -1623,12 +1625,13 @@ function pgPromotions(v) {
         ${CERT_ALW.map(([k, n]) => `<div><span class="small muted">${n} (%)</span><input type="number" min="0" data-ac="${k}" value="${alw().cert[k]}" ${dis}></div>`).join("")}</div></div>
       <div class="full"><label>درجة التعيين حسب الشهادة</label>${table(["الشهادة", "الدرجة", "المرحلة", "الراتب الاسمي", "السقف"], Object.values(APPT_CERT).map(x => `<tr><td>${esc(x[0])}</td><td>${x[1]}</td><td>${x[2]}</td><td>${money(salaryOf(x[1], x[2]))}</td><td>${x[3] ? `يسكن عند الدرجة ${x[3]} ويستمر بالعلاوات لنهاية الدرجة ${x[3] - 1}` : "—"}</td></tr>`))}</div>
       ${ed ? `<div class="toolbar" style="margin:14px 0 0"><button class="btn" id="prs">حفظ الضوابط</button></div>` : ""}
-      <p class="hint">كتب الشكر تُقدِّم موعد العلاوة والترقية بعدد أشهر القِدَم، والعقوبات تؤخّره، ويُحتسبان تلقائياً من «الكتب والأوامر». كتاب الشكر الصادر بتاريخ يسبق تاريخ صدور أمر العلاوة أو الترقية الأخيرة لا يُحتسب له قِدَم (منع صارم)، والعقوبة الملغاة بـ«إلغاء عقوبة» يزول أثرها.</p></div>`;
+      <p class="hint">كتب الشكر تُقدِّم موعد العلاوة والترقية بعدد أشهر القِدَم، والعقوبات تؤخّره، ويُحتسبان تلقائياً من تبويب «الكتب والعقوبات». كتاب الشكر الصادر بتاريخ يسبق تاريخ صدور أمر العلاوة أو الترقية الأخيرة لا يُحتسب له قِدَم (منع صارم)، والعقوبة الملغاة بـ«إلغاء عقوبة» يزول أثرها.</p></div>`;
   } else {
     const P = [...S.d.promotions].sort((a, b) => b.date.localeCompare(a.date));
     body = `${canDocs() ? `<div class="actrow">${docBtns()}</div>` : ""}<div class="card" style="padding:0">${promoTable(P)}</div>`;
   }
-  v.innerHTML = `<div class="tabbar">${tabs("pr", [["due", "المستحقون"], ["log", "السجل"]])}<button class="btn sm sec gear ${tab === "rules" ? "on" : ""}" data-tab="pr:rules" title="الضوابط">⚙ الضوابط</button></div>` + body;
+  v.innerHTML = `<div class="tabbar">${tabs("pr", [["due", "المستحقون"], ["log", "السجل"], ["docs", "الكتب والعقوبات"]])}<button class="btn sm sec gear ${tab === "rules" ? "on" : ""}" data-tab="pr:rules" title="الضوابط">⚙ الضوابط</button></div>` + body;
+  if (tab === "docs") return docRecords($("#docbox", v));
   const prs = $("#prs", v); if (prs) prs.onclick = guard(async () => { const g = n => Number($(`[name="${n}"]`, v).value); const py = {}; $$("[data-py]", v).forEach(i => py[i.dataset.py] = Number(i.value));
     if (!(g("allowMonths") > 0) || !(g("stagesPerGrade") > 0) || !(g("retirementAge") > 0)) throw new Error("أدخل قيماً صحيحة");
     const ss = {}; $$("[data-ss]", v).forEach(i => { const k = i.dataset.ss, inc = Number($(`[data-si="${k}"]`, v).value); if (!(Number(i.value) > 0) || !(inc >= 0)) throw new Error("قيمة غير صحيحة في سلم الرواتب (الدرجة " + k + ")"); ss[k] = [Number(i.value), inc]; });
@@ -1678,13 +1681,21 @@ function editDoc(rec = {}) {
   });
 }
 function pgDocuments(v) {
-  const dtabs = can("documents") && typeof pgLetters === "function" ? tabs("dc", [["rec", "📑 سجل الكتب والأوامر"], ["let", "✉️ الكتب الرسمية"]].concat(typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : [])) : "";
-  if (dtabs && curTab("dc", "rec") === "let") { v.innerHTML = dtabs + `<div id="ltbox"></div>`; return pgLetters($("#ltbox", v)); }
-  if (dtabs && curTab("dc", "rec") === "arc") { v.innerHTML = dtabs + `<div id="arcbox"></div>`; return pgArchive($("#arcbox", v)); }
+  // طلب سيف 2026-12-24: سجل الكتب والعقوبات انتقل إلى صفحة العلاوات والترقيات، وبقي هنا الصادر والأرشيف
+  const L = [...(canSeePromo() ? [] : [["rec", "📑 الكتب والعقوبات"]]), ...(can("documents") && typeof pgLetters === "function" ? [["let", "✉️ الكتب الرسمية"]] : []), ...(typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : [])];
+  if (!L.length) return docRecords(v);
+  let cur = curTab("dc", L[0][0]); if (!L.some(x => x[0] === cur)) cur = S.sub.dc = L[0][0];
+  const dtabs = L.length > 1 ? tabs("dc", L) : "";
+  if (cur === "let") { v.innerHTML = dtabs + `<div id="ltbox"></div>`; return pgLetters($("#ltbox", v)); }
+  if (cur === "arc") { v.innerHTML = dtabs + `<div id="arcbox"></div>`; return pgArchive($("#arcbox", v)); }
+  v.innerHTML = dtabs + `<div id="docbox"></div>`; docRecords($("#docbox", v));
+}
+const canSeePromo = () => S.me.role !== "hr" || can("promotions");
+function docRecords(v) {
   const f = S.sub.df || (S.sub.df = { kind: "", q: "", y: "" });
   const D = S.d.documents.filter(d => (!f.kind || d.kind === f.kind) && (!f.q || emp(d.empId)?.name.includes(f.q) || (d.number || "").includes(f.q)) && (!f.y || d.date.startsWith(f.y))).sort((a, b) => b.date.localeCompare(a.date));
   const years = [...new Set(S.d.documents.map(d => d.date.slice(0, 4)))].sort().reverse();
-  v.innerHTML = dtabs + `<div class="kpis">${Object.keys(DOC_SUB).map((k, i) => kpi(({ "كتاب شكر": "كتب الشكر", "عقوبة": "العقوبات", "إلغاء عقوبة": "إلغاء العقوبات" })[k] || "الأوامر الإدارية", num(S.d.documents.filter(d => d.kind === k).length), "", ["var(--ok)", "var(--bad)", "var(--acc)", "var(--info)"][i])).join("")}</div>
+  v.innerHTML = `<div class="kpis">${Object.keys(DOC_SUB).map((k, i) => kpi(({ "كتاب شكر": "كتب الشكر", "عقوبة": "العقوبات", "إلغاء عقوبة": "إلغاء العقوبات" })[k] || "الأوامر الإدارية", num(S.d.documents.filter(d => d.kind === k).length), "", ["var(--ok)", "var(--bad)", "var(--acc)", "var(--info)"][i])).join("")}</div>
   <div class="toolbar"><input type="search" id="dq" placeholder="بحث بالاسم أو رقم الكتاب" value="${esc(f.q)}"><select id="dk">${opts(Object.keys(DOC_SUB), f.kind, "كل الأنواع")}</select><select id="dy">${opts(years, f.y, "كل السنوات")}</select><span class="grow"></span><button class="btn sec" id="nbt">كتاب شكر جماعي</button><button class="btn" id="nd">+ كتاب / أمر</button></div>
   <div class="card" style="padding:0">${docTable(D)}</div>`;
   const upd = (k, el) => { f[k] = el.value; render(); if (k === "q") { const q = $("#dq"); q.focus(); q.setSelectionRange(99, 99); } };

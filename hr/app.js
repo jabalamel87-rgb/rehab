@@ -85,7 +85,7 @@ function modal({ title, body, ok = "حفظ", cancel = "إلغاء", size = "", o
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal ${size}"><header><h3>${title}</h3><button data-x>×</button></header><div class="body">${body}</div>
   <footer>${onOk ? `<button class="btn ${okClass}" data-ok>${ok}</button>` : ""}<button class="btn sec" data-x>${onOk ? cancel : "إغلاق"}</button></footer></div>`;
-  const close = () => { bg.remove(); if (S.qBack && !document.querySelector(".modal-bg")) { const q = S.qBack; S.qBack = null; quickEmp(q); } };
+  const close = () => { bg.remove(); if (S.qBack && !document.querySelector(".modal-bg")) { const q = [].concat(S.qBack); S.qBack = null; quickEmp(...q); } };
   $$("[data-x]", bg).forEach(b => b.onclick = close);
   bg.addEventListener("mousedown", e => { if (e.target === bg) close(); });
   if (onOk) $("[data-ok]", bg).onclick = guard(async () => { const b = $("[data-ok]", bg); b.disabled = true; try { if ((await onOk(bg)) !== false) close(); } finally { b.disabled = false; } });
@@ -1091,7 +1091,7 @@ function pgClerkHome(v) {
   }
   if (P.includes("leaves")) {
     const k = leaveClerkKpis();
-    parts.push(sec("الإجازات", "leave", "var(--info)", k.html, k.body, `<button class="btn sm sec" id="qsick">+ حالة مرضية</button> <button class="btn sm" id="qleave">+ تسجيل إجازة</button>`));
+    parts.push(sec("الإجازات", "leave", "var(--info)", k.html, lvHomeTasks(), `<button class="btn sm sec" id="qsick">+ حالة مرضية</button> <button class="btn sm" id="qleave">+ تسجيل إجازة</button> <a class="btn sm sec" href="#/leaves" data-tabgo="lv:due">كل المهام</a>`));
   }
   if (P.includes("promotions")) {
     const perm = act.filter(e => e.employmentType === "ملاك دائم" && e.grade).map(e => ({ e, d: dues(e) }));
@@ -1762,11 +1762,12 @@ document.addEventListener("focusin", ev => { const i = ev.target; if (i?.name !=
 document.addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-do]"); if (!b) return;
   ({ newdoc: () => editDoc(b.dataset.emp ? { empId: b.dataset.emp } : {}), bulkthanks: () => bulkThanks() })[b.dataset.do]?.(); });
 // نافذة الموظف السريعة: خلاصته وأزرار قسمك، بلا انتقال إلى ملفه
-document.addEventListener("click", ev => { const q = ev.target.closest && ev.target.closest("[data-q]"); if (!q || ev.target.closest("button,a,[data-pay]")) return; quickEmp(q.dataset.q); });
-function quickEmp(id) {
-  const e = emp(id); if (!e) return; const d = dues(e), P = can("promotions"), nt = titleFor(e, Number(e.grade) - 1);
+document.addEventListener("click", ev => { const q = ev.target.closest && ev.target.closest("[data-q]"); if (!q || ev.target.closest("button,a,[data-pay]")) return; quickEmp(q.dataset.q, q.dataset.qc); });
+function quickEmp(id, ctx) {
+  const e = emp(id); if (!e) return; const LVc = ctx === "lv" && can("leaves"), d = dues(e), P = can("promotions") && !LVc, nt = titleFor(e, Number(e.grade) - 1);
   document.querySelectorAll(".sheet-bg").forEach(x => x.remove());
   const bt = [];
+  if (LVc) bt.push(`<button class="btn" data-sq="lvnew">+ تسجيل إجازة</button>`, `<button class="btn sec" data-sq="lvsick">+ حالة مرضية</button>`);
   if (P && e.grade && !d.maxStage) bt.push(`<button class="btn acc" data-sq="allow">منح علاوة</button>`);
   if (P && Number(e.grade) > 1 && !d.ceil && !d.trainee) bt.push(`<button class="btn" data-sq="promo">ترقية</button>`);
   if (P && d.trainee) bt.push(`<button class="btn" data-sq="confirm">تثبيت</button>`);
@@ -1775,11 +1776,13 @@ function quickEmp(id) {
   if (canEditEmp()) bt.push(`<button class="btn sec" data-sq="edit">تعديل البيانات</button>`);
   const el = document.createElement("div"); el.className = "sheet-bg";
   el.innerHTML = `<div class="sheet"><div class="grip"></div>${person(e, e.jobTitle || "")}
-    <div class="kpis" style="grid-template-columns:1fr 1fr;margin:14px 0 0">${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "اسمي " + money(salaryOf(e.grade, e.stage)), "var(--info)") : kpi("الوحدة", esc(deptName(e.deptId) || "—"), esc(e.employmentType || ""), "var(--info)")}${payKpi(e) || kpi("الرقم الوظيفي", esc(e.empNo || "—"), "", "var(--pri)")}
-    ${e.grade ? kpi("العلاوة القادمة", d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allowCredit ? `قِدَم ${d.allowCredit} شهر` : "", "var(--acc)") : ""}${e.grade ? kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", nt ? `إلى «${esc(nt)}»` : "", "var(--info)") : ""}</div>
+    <div class="kpis" style="grid-template-columns:1fr 1fr;margin:14px 0 0">${LVc ? (() => { const B = balances(e), si = sickInfo(e), lo = leaveOn(e.id, today());
+      return kpi("رصيد الاعتيادية", num(B.regular) + " يوم", `الشهري ${num(B.monthly)} · المتراكم ${num(B.accum)}`, B.regular < 5 ? "var(--bad)" : "var(--ok)") + kpi("المتاح لحالة مرضية", `${num(si.nowF)} تام`, `و${num(si.nowH)} نصف${si.open ? " · حالة مفتوحة" : ""}`, "var(--info)") +
+        kpi("اليوم", lo ? "مجاز" : "على رأس العمل", lo ? esc(tn(lo)) + " حتى " + fmt(lo.to) : "", lo ? "var(--acc)" : "var(--pri)") + kpi("الطارئة المتبقية", num(B.emergencyLeft), "هذه السنة", "var(--mut)"); })() : `${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "اسمي " + money(salaryOf(e.grade, e.stage)), "var(--info)") : kpi("الوحدة", esc(deptName(e.deptId) || "—"), esc(e.employmentType || ""), "var(--info)")}${payKpi(e) || kpi("الرقم الوظيفي", esc(e.empNo || "—"), "", "var(--pri)")}
+    ${e.grade ? kpi("العلاوة القادمة", d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allowCredit ? `قِدَم ${d.allowCredit} شهر` : "", "var(--acc)") : ""}${e.grade ? kpi("الترقية القادمة", d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", nt ? `إلى «${esc(nt)}»` : "", "var(--info)") : ""}`}</div>
     ${bt.length ? `<div class="sheet-btns">${bt.join("")}</div>` : ""}<div class="toolbar" style="margin:12px 0 0"><span class="grow"></span><a class="btn sm sec" href="#/emp/${e.id}" data-close data-full>فتح الملف الكامل ‹</a></div></div>`;
   const close = () => el.remove();
   el.addEventListener("click", ev => { if (ev.target === el || ev.target.closest("[data-close]")) close(); });
-  $$("[data-sq]", el).forEach(b => b.onclick = () => { close(); S.qBack = e.id; setTimeout(() => { if (!document.querySelector(".modal-bg")) S.qBack = null; }, 300); ({ allow: () => grantAllowance(e), promo: () => grantPromotion(e), confirm: () => confirmTrainee(e), adj: () => adjustSalary(e), doc: () => editDoc({ empId: e.id }), edit: () => editEmployee({ ...e }) })[b.dataset.sq](); });
+  $$("[data-sq]", el).forEach(b => b.onclick = () => { close(); S.qBack = [e.id, ctx]; setTimeout(() => { if (!document.querySelector(".modal-bg")) S.qBack = null; }, 300); ({ allow: () => grantAllowance(e), promo: () => grantPromotion(e), confirm: () => confirmTrainee(e), adj: () => adjustSalary(e), doc: () => editDoc({ empId: e.id }), edit: () => editEmployee({ ...e }), lvnew: () => editLeave({ empId: e.id }), lvsick: () => editLeave({ empId: e.id, type: "sick" }) })[b.dataset.sq](); });
   document.body.appendChild(el);
 }

@@ -802,14 +802,67 @@ function printOrder(id) {
 /* ---------- الصفحات ---------- */
 function pgLeaves(v) {
   const clerk = can("leaves"), admin = S.me.role === "admin" || clerk;
-  const T = clerk ? [["paper", "الاستمارات المعلّقة"], ["sick", "الحالات المرضية"], ["unpaid", "بدون راتب"], ["all", "سجل الإجازات"], ["cal", "التقويم"], ["bal", "الأرصدة"], ["rules", "الضوابط"], ["guide", "دليل الضوابط"]]
-    : [["all", "سجل الإجازات"], ["unpaid", "بدون راتب"], ["cal", "التقويم"], ["bal", "الأرصدة"], ["guide", "دليل الضوابط"]];
-  let tab = curTab("lv", T[0][0]); if (!T.some(x => x[0] === tab)) tab = T[0][0];
-  const od = S.d.leaves.filter(sickOverdue).length, pp = S.d.leaves.filter(l => l.status === "pending_paper").length;
-  v.innerHTML = `<div class="tabs">${T.map(([k, l]) => `<button data-tab="lv:${k}" class="${tab === k ? "on" : ""}">${l}${k === "paper" && pp ? ` <span class="pill warn">${pp}</span>` : ""}${k === "sick" && od ? ` <span class="pill bad">${od}</span>` : ""}</button>`).join("")}</div><div id="lvb"></div>`;
-  const b = $("#lvb");
-  ({ paper: lvPaper, sick: lvSick, unpaid: lvUnpaid, all: lvAll, cal: lvCal, bal: lvBal, rules: lvRules, guide: lvGuide })[tab](b, admin);
+  // التبويبات القديمة صارت أزراراً داخل التبويبات الجديدة
+  const old = { paper: ["due", "paper"], sick: ["due", "sick"], all: ["log", "list"], cal: ["log", "cal"], unpaid: ["log", "unpaid"], guide: ["rules", "guide"] }[S.sub.lv];
+  if (old) { S.sub.lv = old[0]; if (old[0] === "due") S.sub.lvK = old[1]; else if (old[0] === "log") S.sub.lvv = old[1]; else S.sub.lvr = "guide"; }
+  const T = clerk ? [["due", "المهام"], ["log", "السجل"], ["bal", "الأرصدة"]] : [["log", "السجل"], ["bal", "الأرصدة"]];
+  let tab = curTab("lv", T[0][0]); if (tab !== "rules" && !T.some(x => x[0] === tab)) tab = S.sub.lv = T[0][0];
+  const n = clerk ? lvTasks().filter(x => LK_ACT.includes(x.k)).length : 0;
+  v.innerHTML = `<div class="tabbar"><div class="tabs">${T.map(([k, l]) => `<button data-tab="lv:${k}" class="${tab === k ? "on" : ""}">${l}${k === "due" && n ? ` <span class="pill warn">${n}</span>` : ""}</button>`).join("")}</div><button class="btn sm sec gear ${tab === "rules" ? "on" : ""}" data-tab="lv:rules">⚙ ${clerk ? "الضوابط" : "الدليل"}</button></div><div id="lvb"></div>`;
+  ({ due: lvDue, log: lvLog, bal: lvBal, rules: clerk ? lvRulesSeg : lvGuide })[tab]($("#lvb"), admin);
   bindLeaveRows(v);
+}
+// مهام موظف الإجازات: ما ينتظر إجراءه، وبجانب كل طلب زر الإجراء
+const LK = { paper: ["استلام الاستمارة", "", "الاستمارات المعلّقة"], open: ["إقفال", "acc", "خروج زمني مفتوح"], sick: ["تسجيل النتيجة", "ok", "الحالات المرضية المفتوحة"], unpaid: ["تفاصيل", "sec", "بدون راتب (تبدأ أو تنتهي خلال 30 يوماً)"], today: ["تفاصيل", "sec", "المجازون اليوم"] };
+const LK_ACT = ["paper", "open", "sick"];
+function lvTasks() {
+  const t = today(), L = S.d.leaves, out = [];
+  L.filter(l => l.status === "pending_paper").forEach(l => out.push({ l, k: "paper" }));
+  L.filter(l => l.status === "open_hourly").forEach(l => out.push({ l, k: "open" }));
+  L.filter(l => SICK_OPEN.includes(l.status)).forEach(l => out.push({ l, k: "sick" }));
+  L.filter(l => l.type === "unpaid" && l.status === "approved" && l.to >= t && daysBetween(t, l.from > t ? l.from : l.to) <= 30).forEach(l => out.push({ l, k: "unpaid" }));
+  L.filter(l => l.status === "approved" && l.type !== "hourly" && l.from <= t && l.to >= t).forEach(l => out.push({ l, k: "today" }));
+  return out.map(x => ({ ...x, e: emp(x.l.empId) })).filter(x => x.e).sort((a, c) => a.l.from.localeCompare(c.l.from));
+}
+function lvRow(x) {
+  const { l, e, k } = x, K = LK[k], t = today(), od = k === "sick" && sickOverdue(l);
+  const when = k === "open" ? `خرج ${l.time || ""} · ${fmt(l.from)}` : k === "sick" ? `منذ ${daysBetween(l.from, t)} يوم` : ["today", "unpaid"].includes(k) ? (l.from > t ? `تبدأ ${fmt(l.from)}` : `تعود ${fmt(addDays(l.to, 1))}`) : l.to && l.to !== l.from ? `${fmt(l.from)} ← ${fmt(l.to)}` : fmt(l.from);
+  const extra = k === "paper" ? supPill(l) : k === "sick" ? stPill(l.status) + (od ? " " + pill("متأخرة", "bad") : "") : "";
+  return `<div class="tk-row" data-tq="${esc((e.name + " " + (e.empNo || "") + " " + (l.ref || "")).toLowerCase())}"><div class="grow" data-q="${e.id}" data-qc="lv">${person(e, e.jobTitle || deptName(e.deptId))}<div class="small muted tk-sub">${pill(tn(l), "info")} ${pill(when, od ? "bad" : k === "paper" ? "warn" : "")} ${["open", "sick"].includes(k) ? "" : `<span>${dur(l)}</span>`} ${extra}</div></div><button class="btn sm ${K[1]}" data-lvk="${k}" data-id="${l.id}">${K[0]}</button></div>`;
+}
+document.addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-lvk]"); if (!b) return; b.dataset.lvk === "sick" ? sickOutcome(b.dataset.id) : showLeave(b.dataset.id); });
+function lvDue(b) {
+  const K = S.sub.lvK || "all", all = lvTasks(), isA = x => LK_ACT.includes(x.k);
+  const cnt = k => all.filter(x => k === "all" ? isA(x) : x.k === k).length, L = all.filter(x => K === "all" ? isA(x) : x.k === K);
+  const od = all.filter(x => x.k === "sick" && sickOverdue(x.l)).length;
+  b.innerHTML = `<div class="actrow"><button class="btn sec ab-nd" id="nl">+ تسجيل إجازة</button><button class="btn sec ab-th" id="nh">خروج زمني مفتوح</button><button class="btn sec ab-ex" id="ns">+ حالة مرضية</button></div>
+  ${od ? `<div class="lmsg err" style="margin-bottom:10px">⚠ ${od} استمارة مرضية لم تُعد بعد مرور ${LV().sickFormOverdueDays} يوم على سحبها. تابع مع الموظف.</div>` : ""}
+  <div class="fcards">${[["all", "الكل"], ["paper", "الاستمارات"], ["open", "خروج مفتوح"], ["sick", "المرضية"], ["unpaid", "بدون راتب"], ["today", "المجازون اليوم"]].map(([k, l]) => `<button data-lvf="${k}" class="fc-${k} ${K === k ? "on" : ""}"><b>${cnt(k)}</b><span>${l}</span></button>`).join("")}</div>
+  <input type="search" id="lvq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="margin-bottom:8px">
+  <div class="card" style="padding:0" id="lvl">${L.length ? L.map(lvRow).join("") : `<div class="empty">${K === "all" ? "لا يوجد ما ينتظر إجراءك" : "لا يوجد"}</div>`}</div>
+  <p class="hint">النقر على اسم الموظف يفتح نافذته السريعة. «استلام الاستمارة» يفتح الطلب لتسجيل الموقّعين، فتُعتمد الإجازة ويُخصم الرصيد ويصدر الأمر الإداري إن لزم. لا يُعتمد طلب قبل موافقة المسؤول المباشر في النظام (إن كان له حساب).</p>`;
+  $("#nl", b).onclick = () => editLeave(); $("#nh", b).onclick = () => openHourly(); $("#ns", b).onclick = () => editLeave({ type: "sick" });
+  $$("[data-lvf]", b).forEach(x => x.onclick = () => { S.sub.lvK = x.dataset.lvf; render(); });
+  const q = $("#lvq", b), vis = () => $$(".tk-row", b).filter(r => r.style.display !== "none");
+  q.oninput = () => { const s = q.value.trim().toLowerCase(); $$(".tk-row", b).forEach(r => r.style.display = !s || r.dataset.tq.includes(s) ? "" : "none"); };
+  q.onkeydown = ev => { if (ev.key === "Enter") { const R = vis(); if (R.length === 1) $("[data-lvk]", R[0]).click(); } };
+}
+function lvLog(b, admin) {
+  const V = S.sub.lvv || "list";
+  b.innerHTML = `<div class="seg" style="grid-template-columns:repeat(3,1fr)">${[["list", "القائمة"], ["cal", "التقويم"], ["unpaid", "بدون راتب"]].map(([k, l]) => `<button data-lvv="${k}" class="${V === k ? "on" : ""}">${l}</button>`).join("")}</div><div id="lvlb"></div>`;
+  $$("[data-lvv]", b).forEach(x => x.onclick = () => { S.sub.lvv = x.dataset.lvv; render(); });
+  ({ list: lvAll, cal: lvCal, unpaid: lvUnpaid })[V]($("#lvlb", b), admin);
+}
+function lvRulesSeg(b, admin) {
+  const R = S.sub.lvr || "rules";
+  b.innerHTML = `<div class="seg" style="grid-template-columns:1fr 1fr">${[["rules", "الضوابط"], ["guide", "دليل الضوابط"]].map(([k, l]) => `<button data-lvr2="${k}" class="${R === k ? "on" : ""}">${l}</button>`).join("")}</div><div id="lvrb"></div>`;
+  $$("[data-lvr2]", b).forEach(x => x.onclick = () => { S.sub.lvr = x.dataset.lvr2; render(); });
+  (R === "guide" ? lvGuide : lvRules)($("#lvrb", b), admin);
+}
+// «مهامي» في الصفحة الأولى لموظف الإجازات
+function lvHomeTasks() {
+  const all = lvTasks(), G = LK_ACT.map(k => [k, all.filter(x => x.k === k)]).filter(g => g[1].length);
+  return G.length ? `<h3 class="small">مهامي: ما ينتظر إجراءك</h3>` + G.map(([k, X]) => `<div class="tk-sec">${LK[k][2]} <span class="n">${X.length}</span></div><div class="card" style="padding:0;margin-bottom:10px">${X.slice(0, 6).map(lvRow).join("")}${X.length > 6 ? `<div class="tk-row"><a href="#/leaves" data-tabgo="lv:due" class="small">و${X.length - 6} آخرين…</a></div>` : ""}</div>`).join("") : `<div class="empty">لا يوجد ما ينتظر إجراءك</div>`;
 }
 function lvPaper(b) {
   const p = S.d.leaves.filter(l => l.status === "pending_paper").sort((a, c) => a.from.localeCompare(c.from));

@@ -204,7 +204,8 @@ const manageParties_refresh = () => { render(); };
 function pgLetters(v) {
   const f = S.sub.lf || (S.sub.lf = { q: "" });
   const L = (S.d.letters || []).filter(x => !f.q || [x.subject, x.number, ...(x.to || [])].join(" ").includes(f.q)).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-  v.innerHTML = `<div class="toolbar"><input type="search" id="lq" placeholder="بحث بالموضوع أو الرقم أو الجهة" value="${esc(f.q)}"><span class="grow"></span><button class="btn sec" id="lparties">جهات المخاطبة</button><button class="btn sec" id="lord">+ أمر إداري</button><button class="btn" id="lnew">+ كتاب رسمي جديد</button></div>
+  v.innerHTML = `<div class="lt-acts"><button class="btn" id="lnew">+ كتاب رسمي جديد</button><button class="btn sec" id="lord">+ أمر إداري</button><button class="btn sec" id="lparties">جهات المخاطبة</button></div>
+  <div class="toolbar"><input type="search" id="lq" placeholder="بحث بالموضوع أو الرقم أو الجهة" value="${esc(f.q)}" style="flex:1"></div>
   <div class="card" style="padding:0">${table(["العدد", "التاريخ", "الموضوع", "إلى", "إجراءات"], L.map(x => `<tr><td><b>${esc(x.number)}</b></td><td>${fmt(x.date)}</td><td class="wrap">${x.type === "order" ? pill("أمر إداري", "info") : esc(x.subject)}</td><td class="wrap">${esc((x.to || []).join("، "))}</td>
     <td><button class="btn sec sm" data-le="${x.id}">فتح / تعديل</button> <button class="btn sec sm" data-lp="${x.id}">🖨️</button> <button class="btn sec sm" data-lw="${x.id}">Word</button> <button class="btn sec sm" data-ld="${x.id}">حذف</button></td></tr>`), "لم يُنشأ أي كتاب بعد. اضغط «كتاب رسمي جديد».")}</div>`;
   const q = $("#lq", v); q.oninput = () => { f.q = q.value; render(); const n = $("#lq"); n.focus(); n.setSelectionRange(99, 99); };

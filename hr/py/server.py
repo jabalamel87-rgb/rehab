@@ -60,6 +60,7 @@ EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "las
                       "salary": {"deductions", "alwMarital", "alwChildren", "degree", "marital", "children"}}
 # الإجازات: أنواع يسجّلها موظف الإجازات فقط، والحقول التي يرسلها الموظف عند تقديم طلبه
 HR_ONLY_LEAVES = {"emergency", "sick", "longsick"}
+SELF_LEAVES = {"regular", "hourly", "abroad"}   # يقدّمها الموظف بنفسه، وما عداها يسجّله موظف الإجازات
 SELF_ROLES = {"employee", "head", "manager"}
 SELF_LEAVE_FIELDS = {"id", "type", "from", "to", "hours", "time", "birth", "twins", "committee", "report", "addr", "sub",
                      "reason", "days", "pay", "split", "history", "byHR", "lateAbs", "unpaidKind"}
@@ -1423,8 +1424,8 @@ class H(BaseHTTPRequestHandler):
                                     return self.err("لا يمكن تعديل هذا الطلب", 403)
                                 it = {**od, "status": "cancelled", "history": it.get("history", od.get("history", []))}
                             else:
-                                if it.get("type") in HR_ONLY_LEAVES:
-                                    return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات", 403)
+                                if it.get("type") not in SELF_LEAVES:
+                                    return self.err("هذا النوع من الإجازات يسجّله موظف الإجازات بالمستمسكات", 403)
                                 it = {k: v for k, v in it.items() if k in SELF_LEAVE_FIELDS}
                                 hr_open = it.get("type") == "hourly" and not od   # الزمنية: تُسجَّل ساعة الخروج وتبقى العودة مفتوحة لحين إقفالها من موظف الإجازات
                                 it.update({"empId": u["emp_id"], "status": "open_hourly" if hr_open else "pending_paper", "byHR": False, **({"hours": 0} if hr_open else {})})

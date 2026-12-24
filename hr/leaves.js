@@ -76,7 +76,9 @@ const TYPES = {
   carer: { n: "المعيّن المتفرّغ (سنتان)", law: "قانون رعاية ذوي الإعاقة والاحتياجات الخاصة رقم (38) لسنة 2013 والتعليمات النافذة", cal: true, long: true },
   unpaid: { n: "بدون راتب", law: "قانون الخدمة المدنية رقم (24) لسنة 1960 المعدل (م 43 و44 و46) وقانون الموازنة رقم (13) لسنة 2023 (م 27/أولاً)", cal: true },
 };
-const HR_ONLY = ["emergency", "sick", "longsick"]; // يسجّلها موظف الإجازات فقط
+const HR_ONLY = ["emergency", "sick", "longsick"];
+// يقدّمها الموظف بنفسه (قرار سيف 2026-12-24)، وما عداها يسجّله موظف الإجازات بالمستمسكات
+const SELF_TYPES = ["regular", "hourly", "abroad"];
 const ST = {
   referred: ["محال إلى الجهة الصحية", "info"], awaiting_report: ["بانتظار التقرير الطبي", "info"], closed_nogrant: ["لم تُمنح إجازة", ""],
   pending_paper: ["بانتظار الأصل الموقّع", "warn"], open_hourly: ["خروج زمني مفتوح (لم تُثبَّت مدته)", "info"], approved: ["مُعتمدة", "ok"], rejected: ["مرفوضة", "bad"], cancelled: ["ملغاة", ""],
@@ -502,12 +504,13 @@ function bindLeaveRows(v) {
 /* ---------- نموذج الطلب / التسجيل ---------- */
 function editLeave(pre = {}) {
   const isEmp = !!pre.self || !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
-  const typeList = Object.entries(TYPES).filter(([k, t]) => !t.old && (byHR || !HR_ONLY.includes(k)));
+  const typeList = Object.entries(TYPES).filter(([k, t]) => !t.old && (byHR || SELF_TYPES.includes(k)));
   modal({
     title: byHR ? (pre.type === "sick" ? "تسجيل حالة مرضية (سحب استمارة أو حالة مفاجئة)" : "تسجيل إجازة") : "طلب إجازة جديد",
     body: `<div class="form">
       ${byHR ? `<div class="full"><label>الموظف <span class="req">*</span></label><select name="empId">${empOptions(pre.empId)}</select></div>` : ""}
       <div><label>نوع الإجازة</label><select name="type">${opts(typeList.map(([k, t]) => [k, t.n]), pre.type || "regular")}</select></div>
+      ${byHR ? "" : `<div class="full hint">للإجازات الأخرى (المرضية، الطارئة، الأمومة، الحج، الدراسية، بدون راتب…) راجع موظف الإجازات بالمستمسكات، وسيصلك إشعار عند تسجيلها.</div>`}
       <div id="wPath" class="full"><label>نوع الحالة المرضية</label><select name="path">${opts([["referral", "إحالة أثناء الدوام (سحب استمارة مرضية)"], ["sudden", "حالة مفاجئة (عملية / تدهور صحي) — بانتظار التقرير"]], "referral")}</select></div>
       <div><label id="lFrom">من تاريخ</label><input type="date" name="from" value="${pre.from || ""}"></div>
       <div id="wTo"><label>إلى تاريخ</label><input type="date" name="to" value="${pre.to || ""}"></div>

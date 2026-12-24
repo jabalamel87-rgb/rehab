@@ -1630,7 +1630,7 @@ function promoTasks(win) {
   activeEmps().forEach(e => { const d = dues(e);
     if (e.employmentType === "ملاك دائم" && e.grade) {
       if (!d.maxStage && inW(d.allow)) { const n = d.allowDueN || 0; out.push({ e, k: "allow", dt: n > 1 ? d.allowChain[n - 1] : d.allow, n,
-        sub: n > 1 ? `${allowN(n)} متراكمة (${d.allowChain.slice(0, n).map(x => fmt(x)).join("، ")}) · ${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + n}` : `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") }); }
+        sub: n > 1 ? `${n === 2 ? "علاوتان متراكمتان" : allowN(n) + " متراكمة"} (${d.allowChain.slice(0, n).map(x => fmt(x)).join("، ")}) · ${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + n}` : `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") }); }
       if (d.promo && !d.trainee && Number(e.grade) > 1 && !d.ceil && inW(d.promo)) { const nt = titleFor(e, Number(e.grade) - 1); out.push({ e, k: "promo", dt: d.promo, sub: `إلى الدرجة ${e.grade - 1}` + (nt ? ` «${nt}»` : "") + (promoCourseErr(e) ? " · ينقصه دورة تخصصية" : "") }); }
     }
     if (isTrainee(e) && inW(trainEnd(e))) out.push({ e, k: "trn", dt: trainEnd(e), sub: "اكتمال السنة التدريبية" });

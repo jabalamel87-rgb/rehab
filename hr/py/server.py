@@ -316,7 +316,49 @@ def att_locked(s, rec):
         return ""
     ds = [rec.get("date")] if rec.get("date") else (_days(rec["from"], rec.get("to") or rec["from"]) if rec.get("from") and "kind" not in rec else [])
     return next((d[:7] for d in ds if d and d[:7] in L), "")
-TOP_THANKS_MAX, ALLOW_THANKS_MAX = 2, 3
+
+def _add_months(s, n):
+    y, m, d = [int(x) for x in str(s)[:10].split("-")]
+    m0 = m - 1 + int(n); y += m0 // 12; m = m0 % 12 + 1
+    import calendar
+    return f"{y:04d}-{m:02d}-{min(d, calendar.monthrange(y, m)[1]):02d}"
+
+
+def allow_points(con, e, docs, upto):
+    """مطابقة لـ allowPoints في app.js: استحقاق العلاوات المتتالية دون توقف."""
+    st = con.execute("SELECT data FROM records WHERE coll='settings' AND id='main'").fetchone()
+    nom = int((json.loads(st["data"]) if st else {}).get("allowMonths") or 12)
+    b = str(e.get("lastAllowanceDate") or e.get("hireDate") or "")[:10]
+    if len(b) != 10:
+        return []
+    TH = sorted([d for d in docs if d.get("kind") == "كتاب شكر" and float(d.get("months") or 0) > 0], key=lambda d: str(d.get("date") or ""))
+    out = []
+    for i in range(15):
+        od = str(e.get("lastAllowanceOrderDate") or "")
+        frm = od if i == 0 and od > b else b
+        end = _add_months(b, nom)
+        dl = sum(int(float(d.get("months") or 0)) for d in docs if d.get("kind") == "عقوبة" and b <= str(d.get("date") or "") < end)
+        cr, th = 0, []
+        for d in TH:
+            if len(th) >= 3:
+                break
+            dd = str(d.get("date") or "")
+            if dd >= frm and dd < _add_months(b, nom - cr + dl):
+                cr += int(float(d.get("months") or 0)); th.append(d)
+        due = _add_months(b, nom - cr + dl)
+        out.append({"b": b, "due": due})
+        if due > upto:
+            break
+        b = due
+    return out
+
+TOP_THANKS_MAX, ALLOW_THANKS_MAX, PROMO_THANKS_MAX = 2, 3, 12
+
+
+def _yr_idx(base, d):
+    y1, m1, d1 = [int(x) for x in base[:10].split("-")]
+    y2, m2, d2 = [int(x) for x in d[:10].split("-")]
+    return ((y2 - y1) * 12 + (m2 - m1) - (1 if d2 < d1 else 0)) // 12
 
 
 def _top_thanks(s):
@@ -339,9 +381,44 @@ def doc_cap_err(con, it, batch_prev):
     if _top_thanks(it.get("subtype")) and sum(1 for x in mine if _top_thanks(x.get("subtype"))) >= TOP_THANKS_MAX:
         return f"{nm}: استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة. يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
     base = max([x for x in (e.get("lastAllowanceDate") or e.get("hireDate"), e.get("lastAllowanceOrderDate")) if x] or [""])
-    if base and str(it.get("date") or "") >= base and sum(1 for x in mine if str(x.get("date") or "") >= base) >= ALLOW_THANKS_MAX:
+    _d0 = str(it.get("date") or "")[:10]
+    _all = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],))]
+    _canc = {x.get("refId") for x in _all if x.get("kind") == "إلغاء عقوبة"}
+    _P = allow_points(con, e, [x for x in _all if x.get("id") != it.get("id") and x.get("id") not in _canc], _d0) if base and len(_d0) == 10 and _d0 >= base else []
+    _cy = next((p for p in _P if p["b"] <= _d0 < p["due"]), None)
+    if _cy and sum(1 for x in mine if _cy["b"] <= str(x.get("date") or "") < _cy["due"] and (_cy is not _P[0] or str(x.get("date") or "") >= base)) >= ALLOW_THANKS_MAX:
         return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+    # الترقية الواحدة: 3 كتب في كل سنة من مدتها و12 كتاباً حداً أعلى، والمحتسب ما صدر بعد أمر آخر ترقية (سيف 2026-12-24)
+    bp = max([x for x in (e.get("lastPromotionDate") or e.get("hireDate"), e.get("lastPromotionOrderDate")) if x] or [""])
+    dt = str(it.get("date") or "")
+    if bp and len(dt) >= 10 and dt >= bp:
+        P = [x for x in mine if len(str(x.get("date") or "")) >= 10 and str(x["date"]) >= bp]
+        if len(P) >= PROMO_THANKS_MAX:
+            return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+        # «3 كتب في السنة» يتحقق بحد العلاوة الواحدة أعلاه: سنوات الترقية هي دورات العلاوات المتتالية
     return None
+
+
+HIGH_DEGS = {"phd", "master", "hdip"}
+
+
+def promo_course_err(con, it):
+    """شرط الترقية (سيف 2026-12-24): دورة تدريبية تخصصية بعد آخر ترقية، ويُعفى حملة الشهادات العليا."""
+    if it.get("kind") != "ترقية" or not it.get("empId"):
+        return None
+    er = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (it["empId"],)).fetchone()
+    if not er:
+        return None
+    e = json.loads(er["data"])
+    deg = e.get("degree") or {"phd": "phd", "master": "master"}.get(e.get("apptCert") or "", "")
+    if deg in HIGH_DEGS:
+        return None
+    base = str(e.get("lastPromotionDate") or e.get("hireDate") or "")
+    for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],)):
+        d = json.loads(r["data"])
+        if d.get("kind") == "دورة تدريبية" and "تخصصية" in (d.get("subtype") or "") and str(d.get("date") or "") >= base:
+            return None
+    return f"{e.get('name') or ''}: لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية (حملة الشهادات العليا مستثنون)."
 
 
 def att_rule_err(con, u, coll, od, it, batch):
@@ -1790,6 +1867,12 @@ class H(BaseHTTPRequestHandler):
                             if _e:
                                 return self.err(_e)
                             _prev.append(_it)
+                if coll == "promotions" and role in ("admin", "hr"):
+                    for _it in items:
+                        if isinstance(_it, dict) and not (_it.get("id") and _rec(con, coll, str(_it["id"]))):   # ترقية جديدة فقط
+                            _e = promo_course_err(con, _it)
+                            if _e:
+                                return self.err(_e)
                 for it in items:
                     if not isinstance(it, dict):
                         continue

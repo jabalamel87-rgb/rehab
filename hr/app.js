@@ -165,13 +165,19 @@ function trainEnd(e) {
 const cancelledIds = () => new Set(S.d.documents.filter(d => d.kind === "إلغاء عقوبة" && d.refId).map(d => d.refId));
 // أثر كتاب الشكر بعد قاعدة تاريخ صدور الأمر
 // منع صارم (سيف 2026-12-24): شكر رئيس الوزراء أو رئيس الجمهورية يُحتسب مرتين فقط خلال الخدمة، ولا يُحتسب أكثر من 3 كتب شكر في العلاوة الواحدة
-const TOP_THANKS = s => /رئيس (الوزراء|الجمهورية)/.test(s || ""), TOP_MAX = 2, ALLOW_THANKS_MAX = 3;
+// وفي الترقية الواحدة: 3 كتب في كل سنة من مدتها، و12 كتاباً حداً أعلى، والمحتسب ما صدر بعد أمر آخر ترقية
+const TOP_THANKS = s => /رئيس (الوزراء|الجمهورية)/.test(s || ""), TOP_MAX = 2, ALLOW_THANKS_MAX = 3, PROMO_THANKS_MAX = 12;
+const yrIdx = (base, d) => { const [y1, m1, d1] = base.split("-").map(Number), [y2, m2, d2] = d.split("-").map(Number); return Math.floor(((y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0)) / 12); };
 function thanksCapErr(e, d) {
   if (!e || (d.kind && d.kind !== "كتاب شكر") || !(Number(d.months) > 0)) return null;
   const mine = S.d.documents.filter(x => x.empId === e.id && x.kind === "كتاب شكر" && Number(x.months) > 0 && x.id !== d.id);
   if (TOP_THANKS(d.subtype) && mine.filter(x => TOP_THANKS(x.subtype)).length >= TOP_MAX) return `استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة`;
   const base = [e.lastAllowanceDate || e.hireDate, e.lastAllowanceOrderDate].filter(Boolean).sort().at(-1);
-  if (base && d.date >= base && mine.filter(x => x.date >= base).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`;
+  if (base && d.date >= base) { const P = allowPoints(e, d.date, 15), cy = P.find(p => d.date >= p.b && d.date < p.due);
+    if (cy && mine.filter(x => x.date >= cy.b && x.date < cy.due && (cy !== P[0] || x.date >= base)).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`; }
+  const bp = [e.lastPromotionDate || e.hireDate, e.lastPromotionOrderDate].filter(Boolean).sort().at(-1);
+  if (bp && d.date >= bp) { const P = mine.filter(x => x.date >= bp);
+    if (P.length >= PROMO_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً)`; }   // «3 كتب في السنة» = حد العلاوة الواحدة أعلاه، فسنوات الترقية هي دورات العلاوات المتتالية
   return null;
 }
 function thanksEffect(d) {
@@ -227,6 +233,23 @@ function payCard(e) {
     ${p.ded.map(r => ln("استقطاع: " + esc(r[0]), "− " + money(r[1]), "color:var(--bad)")).join("")}${p.ded.length ? ln("<b>صافي الراتب</b>", `<b>${money(p.net)}</b>`, "font-size:1.1em;color:var(--ok);border-bottom:0") : ""}
   ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}${p.famNote ? `<p class="hint">${p.famNote}</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، والزوجية والأطفال حسب ما أُشّر استحقاقه في ملف الموظف. ${p.ded.length ? "الاستقطاعات يُدخلها موظف التخطيط المالي." : "لم تُدخل استقطاعات بعد (يُدخلها موظف التخطيط المالي)."}</p></div>`;
 }
+// نقاط استحقاق العلاوات دون توقف (سيف 2026-12-24): كل علاوة تبدأ من استحقاق سابقتها، ويُحتسب لها من كتب الشكر
+// ما صدر قبل موعدها (3 كتب حداً أعلى)، وما صدر بعد موعدها يُحتسب للعلاوة التالية. ترجع [{b, due, cr, dl, th}]
+function allowPoints(e, upto, maxN = 12) {
+  const c = cfg(), nom = Number(c.allowMonths || 12), canc = cancelledIds(), base0 = e.lastAllowanceDate || e.hireDate; if (!base0) return [];
+  const docs = S.d.documents.filter(d => d.empId === e.id && !canc.has(d.id));
+  const TH = docs.filter(d => d.kind === "كتاب شكر" && Number(d.months) > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const out = []; let b = base0;
+  for (let i = 0; i < maxN; i++) {
+    const from = i === 0 && e.lastAllowanceOrderDate > b ? e.lastAllowanceOrderDate : b;
+    const dl = docs.filter(d => d.kind === "عقوبة" && d.date >= b && d.date < addMonths(b, nom)).reduce((s, d) => s + Number(d.months || 0), 0);
+    let cr = 0; const th = [];
+    for (const d of TH) { if (th.length >= 3) break; if (d.date >= from && d.date < addMonths(b, nom - cr + dl)) { cr += Number(d.months || 0); th.push(d); } }
+    const due = addMonths(b, nom - cr + dl); out.push({ b, due, cr, dl, th });
+    if (!upto || due > upto) break; b = due;
+  }
+  return out;
+}
 function dues(e) {
   const c = cfg(); const out = {};
   const docs = S.d.documents.filter(d => d.empId === e.id);
@@ -238,12 +261,16 @@ function dues(e) {
   if (e.employmentType === "ملاك دائم" && e.grade) {
     const baseA = e.lastAllowanceDate || e.hireDate;
     if (baseA) {
-      const cr = sumAfter("كتاب شكر", mx(baseA, e.lastAllowanceOrderDate)), dl = sumAfter("عقوبة", baseA), ms = maxStageOf(e);
+      // العلاوات المتراكمة (سيف 2026-12-24): كتب الدورة الأولى ما صدر قبل نهاية سنتها، وما بعدها لدورات العلاوات التالية
+      const nom = Number(c.allowMonths || 12), AP = allowPoints(e, today()), cr = AP[0]?.cr || 0, dl = AP[0]?.dl || 0, ms = maxStageOf(e);
       // المدوّر من «تعديل راتب» قِدَم للعلاوة، على ألا يتجاوز مع كتب الشكر حدّ القِدَم في العلاوة الواحدة؛ وإلا يُرحَّل كله إلى العلاوة التالية (قرار سيف)
       const cy = Number(e.allowCarry?.days) || 0, capD = Number(c.carryCapMonths ?? 12) * 30;
       const used = !cy ? 0 : !cr ? Math.min(cy, capD) : cr * 30 + cy <= capD ? cy : 0;
       out.allow = Number(e.stage) >= ms ? null : addDays(addMonths(baseA, Number(c.allowMonths || 12) - cr + dl), -used);
       out.allowCredit = cr; out.allowDelay = dl; out.maxStage = Number(e.stage) >= ms; out.carry = cy; out.carryUsed = used;
+      // سلسلة الاستحقاق دون توقف: كل علاوة تبدأ من استحقاق سابقتها، بكتب شكرها وعقوباتها في سنتها
+      if (out.allow) { const t0 = today(), left = ms - Number(e.stage), ch = [out.allow, ...AP.slice(1).map(x => x.due)].slice(0, Math.max(1, left));
+        out.allowChain = ch; out.allowDueN = ch.filter(x => x <= t0).length; }
     }
     const baseP = e.lastPromotionDate || e.hireDate; const yrs = Number(c.promoYears?.[e.grade] || 4);
     out.ceil = ceilOf(e) && Number(e.grade) <= ceilOf(e) ? ceilOf(e) : 0;
@@ -1501,20 +1528,27 @@ function attInquiries(v) {
 function promoTable(P, showEmp = true) {
   return table([...(showEmp ? ["الموظف"] : []), "النوع", "التاريخ", "من (درجة/مرحلة)", "إلى (درجة/مرحلة)", "رقم الأمر الإداري", "ملاحظات", ""], P.map(p => `<tr>${showEmp ? `<td>${person(emp(p.empId))}</td>` : ""}<td>${pill(p.kind, p.kind === "ترقية" ? "info" : "acc")}</td><td>${fmt(p.date)}</td><td>${p.fromGrade ?? "—"} / ${p.fromStage ?? "—"}</td><td><b>${p.toGrade ?? "—"} / ${p.toStage ?? "—"}</b></td><td>${esc(p.orderNo)}</td><td class="wrap">${esc(p.note)}</td><td>${S.me.role === "admin" ? `<button class="btn sm sec" data-act="delpromo" data-id="${p.id}">حذف</button>` : ""}</td></tr>`), "لا يوجد سجل");
 }
+const allowN = n => n === 1 ? "علاوة واحدة" : n === 2 ? "علاوتان" : n + " علاوات";
 function grantAllowance(e) {
-  const d = dues(e); const st = Number(e.stage || 1);
+  const d = dues(e); const st = Number(e.stage || 1), N = Math.max(1, d.allowDueN || 0), CH = d.allowChain || [d.allow];
   modal({
     title: "منح علاوة سنوية — " + esc(e.name), size: "sm",
-    body: `<div class="form" style="grid-template-columns:1fr"><p>الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${st + 1}</b> (${money(salaryOf(e.grade, st + 1))})</p>
-    <div><label>تاريخ الاستحقاق</label><input type="date" name="date" value="${d.allow && d.allow <= today() ? d.allow : today()}"></div>
+    body: `<div class="form" style="grid-template-columns:1fr">${N > 1 ? `<div class="lmsg warn">متراكم له <b>${allowN(N)}</b>: ${CH.slice(0, N).map(x => fmt(x)).join("، ")}</div>
+      <div><label>عدد العلاوات المشمولة بهذا الأمر</label><select name="cnt">${opts(Array.from({ length: N }, (_, i) => [i + 1, allowN(i + 1)]), N)}</select></div>` : ""}
+    <p id="gap">الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${st + 1}</b> (${money(salaryOf(e.grade, st + 1))})</p>
+    <div><label id="gdl">تاريخ الاستحقاق</label><input type="date" name="date" value="${d.allow && d.allow <= today() ? d.allow : today()}"></div>
     <div><label>رقم الأمر الإداري</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر الإداري</label><input type="date" name="orderDate" value="${today()}"><div class="hint">كتب الشكر الصادرة قبل هذا التاريخ لا يترتب عليها قِدَم للعلاوة القادمة.</div></div><div><label>ملاحظات</label><input name="note"></div></div>`,
     ok: "تنفيذ العلاوة", okClass: "acc",
+    onMount: el => { const c = $('[name="cnt"]', el); if (!c) return; const up = () => { const n = Number(c.value), to = st + n;
+      $("#gap", el).innerHTML = `الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${to}</b> (${money(salaryOf(e.grade, to))})`;
+      $("#gdl", el).textContent = n > 1 ? "تاريخ استحقاق آخر علاوة مشمولة" : "تاريخ الاستحقاق"; $('[name="date"]', el).value = CH[n - 1]; }; c.onchange = up; up(); },
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ");
       if (!v.orderDate) throw new Error("حدد تاريخ صدور الأمر الإداري");
-      await save("promotions", { empId: e.id, kind: "علاوة سنوية", date: v.date, fromGrade: e.grade, fromStage: st, toGrade: e.grade, toStage: st + 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(e.grade, st + 1), note: v.note });
+      const n = Math.max(1, Math.min(N, Number(v.cnt) || 1)); const dates = n > 1 ? [...CH.slice(0, n - 1), v.date] : [v.date];
+      await saveBulk("promotions", dates.map((dt, i) => ({ empId: e.id, kind: "علاوة سنوية", date: dt, fromGrade: e.grade, fromStage: st + i, toGrade: e.grade, toStage: st + i + 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(e.grade, st + i + 1), note: v.note + (n > 1 ? ` (علاوة ${i + 1} من ${n} متراكمة)` : "") })));
       const left = (d.carry || 0) - (d.carryUsed || 0);
-      await save("employees", { ...e, stage: st + 1, lastAllowanceDate: v.date, lastAllowanceOrderDate: v.orderDate, allowCarry: left > 0 ? { ...e.allowCarry, days: left } : null });
-      toast("تم تسجيل العلاوة وتحديث المرحلة" + (left > 0 ? ` (يبقى مدوّر ${carryTxt(left)} للعلاوة التالية)` : "")); render(); }
+      await save("employees", { ...e, stage: st + n, lastAllowanceDate: v.date, lastAllowanceOrderDate: v.orderDate, allowCarry: left > 0 ? { ...e.allowCarry, days: left } : null });
+      toast((n > 1 ? `تم تسجيل ${allowN(n)} وتحديث المرحلة` : "تم تسجيل العلاوة وتحديث المرحلة") + (left > 0 ? ` (يبقى مدوّر ${carryTxt(left)} للعلاوة التالية)` : "")); render(); }
   });
 }
 const carryTxt = n => { n = Number(n) || 0; const m = Math.floor(n / 30), d = n % 30; return [m ? m + " شهر" : "", d ? d + " يوم" : ""].filter(Boolean).join(" و") || "0 يوم"; };
@@ -1550,11 +1584,17 @@ function adjustSalary(e) {
       toast("تم تعديل الراتب"); render(); }
   });
 }
+// شرط الترقية (سيف 2026-12-24): دورة تدريبية تخصصية خلال مدة الترقية، ويُعفى حملة الشهادات العليا (الدبلوم العالي والماجستير والدكتوراه)
+const HIGH_DEG = e => ["phd", "master", "hdip"].includes(certAlwKey(e));
+const promoBase = e => e.lastPromotionDate || e.hireDate || "";
+const promoCourse = e => S.d.documents.filter(d => d.empId === e.id && d.kind === "دورة تدريبية" && /تخصصية/.test(d.subtype || "") && d.date >= promoBase(e)).sort((a, b) => b.date.localeCompare(a.date))[0];
+const promoCourseErr = e => HIGH_DEG(e) || promoCourse(e) ? null : `لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية${promoBase(e) ? " (" + fmt(promoBase(e)) + ")" : ""}. سجّلها من «+ كتاب / أمر» ← النوع «دورة تدريبية».`;
 function grantPromotion(e) {
   const d = dues(e); const g = Number(e.grade);
   modal({
     title: "ترقية — " + esc(e.name), size: "sm",
     body: `<div class="form" style="grid-template-columns:1fr"><p>من الدرجة <b>${g}</b> (المرحلة ${e.stage || "—"}) إلى الدرجة <b>${g - 1}</b></p>
+    ${HIGH_DEG(e) ? `<div class="lmsg info">حامل شهادة عليا: لا يحتاج دورة تدريبية.</div>` : promoCourse(e) ? `<div class="lmsg ok">الدورة التدريبية التخصصية: ${esc(promoCourse(e).subject || promoCourse(e).subtype)} (${fmt(promoCourse(e).date)})</div>` : `<div class="lmsg err">${promoCourseErr(e)}</div>`}
     <div><label>المرحلة في الدرجة الجديدة</label><input type="number" min="1" max="${cfg().stagesPerGrade}" name="stage" value="${stageFor(g - 1, salaryOf(g, e.stage))}"><div class="hint">حسب سلّم رواتب 2008: الراتب الحالي ${money(salaryOf(g, e.stage))}، واقترح النظام أول مرحلة في الدرجة ${g - 1} يساوي راتبها ذلك أو يزيد عليه (${money(salaryOf(g - 1, stageFor(g - 1, salaryOf(g, e.stage))))}).</div></div>
     <div><label>تاريخ الترقية</label><input type="date" name="date" value="${d.promo && d.promo <= today() ? d.promo : today()}"></div>
     <div><label>العنوان الوظيفي الجديد</label><input name="jobTitle" value="${esc(titleFor(e, g - 1) || e.jobTitle)}">${titleFor(e, g - 1) ? `<div class="hint">مقترح تلقائياً من جدول العناوين الوظيفية للدرجة ${g - 1} (العنوان الحالي: ${esc(e.jobTitle)}).</div>` : `<div class="hint">العنوان الحالي غير موجود في جدول العناوين الوظيفية، فعدّله يدوياً إن لزم.</div>`}</div>
@@ -1563,6 +1603,7 @@ function grantPromotion(e) {
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ");
       if (!v.orderDate) throw new Error("حدد تاريخ صدور الأمر الإداري");
       if (ceilOf(e) && g - 1 < ceilOf(e)) throw new Error(`حامل هذه الشهادة يسكن عند الدرجة ${ceilOf(e)}`);
+      const ce = promoCourseErr(e); if (ce) throw new Error(ce);
       await save("promotions", { empId: e.id, kind: "ترقية", date: v.date, fromGrade: g, fromStage: e.stage, toGrade: g - 1, toStage: v.stage || 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(g - 1, v.stage || 1), note: v.note });
       await save("employees", { ...e, grade: g - 1, stage: v.stage || 1, lastPromotionDate: v.date, lastAllowanceDate: v.date, lastPromotionOrderDate: v.orderDate, lastAllowanceOrderDate: v.orderDate, jobTitle: v.jobTitle || e.jobTitle }); toast("تم تسجيل الترقية"); render(); }
   });
@@ -1588,8 +1629,9 @@ function promoTasks(win) {
   const t = today(), inW = (x, w = win) => !!x && (w === "all" || daysBetween(t, x) <= +w), out = [];
   activeEmps().forEach(e => { const d = dues(e);
     if (e.employmentType === "ملاك دائم" && e.grade) {
-      if (!d.maxStage && inW(d.allow)) out.push({ e, k: "allow", dt: d.allow, sub: `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") });
-      if (d.promo && !d.trainee && Number(e.grade) > 1 && !d.ceil && inW(d.promo)) { const nt = titleFor(e, Number(e.grade) - 1); out.push({ e, k: "promo", dt: d.promo, sub: `إلى الدرجة ${e.grade - 1}` + (nt ? ` «${nt}»` : "") }); }
+      if (!d.maxStage && inW(d.allow)) { const n = d.allowDueN || 0; out.push({ e, k: "allow", dt: n > 1 ? d.allowChain[n - 1] : d.allow, n,
+        sub: n > 1 ? `${allowN(n)} متراكمة (${d.allowChain.slice(0, n).map(x => fmt(x)).join("، ")}) · ${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + n}` : `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") }); }
+      if (d.promo && !d.trainee && Number(e.grade) > 1 && !d.ceil && inW(d.promo)) { const nt = titleFor(e, Number(e.grade) - 1); out.push({ e, k: "promo", dt: d.promo, sub: `إلى الدرجة ${e.grade - 1}` + (nt ? ` «${nt}»` : "") + (promoCourseErr(e) ? " · ينقصه دورة تخصصية" : "") }); }
     }
     if (isTrainee(e) && inW(trainEnd(e))) out.push({ e, k: "trn", dt: trainEnd(e), sub: "اكتمال السنة التدريبية" });
     if (e.contractEnd && inW(e.contractEnd, win === "all" ? "all" : Math.max(+win, Number(cfg().contractWarnDays || 90)))) out.push({ e, k: "contract", dt: e.contractEnd, sub: "انتهاء العقد · " + (e.employmentType || "") });
@@ -1659,7 +1701,7 @@ function pgPromotions(v) {
 }
 
 /* ---------- الكتب والأوامر ---------- */
-const DOC_SUB = { "كتاب شكر": ["شكر وتقدير من رئيس الجمهورية", "شكر وتقدير من رئيس الوزراء", "شكر وتقدير من الوزير", "شكر وتقدير من مدير عام الصحة", "شكر وتقدير من مدير المركز"], "عقوبة": ["لفت نظر", "إنذار", "قطع راتب", "توبيخ", "إنقاص راتب"], "إلغاء عقوبة": ["إلغاء العقوبة بأمر إداري", "إلغاء بقرار لجنة / محكمة", "سحب العقوبة"], "أمر إداري": ["تعيين", "نقل", "تنسيب داخلي", "تكليف", "إيفاد", "مباشرة", "انفكاك", "أخرى"] };
+const DOC_SUB = { "كتاب شكر": ["شكر وتقدير من رئيس الجمهورية", "شكر وتقدير من رئيس الوزراء", "شكر وتقدير من الوزير", "شكر وتقدير من مدير عام الصحة", "شكر وتقدير من مدير المركز"], "عقوبة": ["لفت نظر", "إنذار", "قطع راتب", "توبيخ", "إنقاص راتب"], "إلغاء عقوبة": ["إلغاء العقوبة بأمر إداري", "إلغاء بقرار لجنة / محكمة", "سحب العقوبة"], "أمر إداري": ["تعيين", "نقل", "تنسيب داخلي", "تكليف", "إيفاد", "مباشرة", "انفكاك", "أخرى"], "دورة تدريبية": ["دورة تدريبية تخصصية", "دورة تدريبية عامة"] };
 function docEffect(d) {
   if (d.kind === "إلغاء عقوبة") { const p = S.d.documents.find(x => x.id === d.refId); return p ? pill("يلغي: " + (p.subtype || "عقوبة") + " " + fmt(p.date), "acc") : "—"; }
   if (d.kind === "عقوبة" && cancelledIds().has(d.id)) return pill("ملغاة — زال أثرها", "acc");
@@ -1687,11 +1729,11 @@ function editDoc(rec = {}) {
         $("#rf", el).innerHTML = opts(L.map(x => [x.id, `${x.subtype || "عقوبة"} — ${x.number || ""} في ${fmt(x.date)}${x.months ? " (تأخير " + x.months + " شهر)" : ""}`]), rec.refId || "", L.length ? "— اختر —" : "لا توجد عقوبات نافذة لهذا الموظف"); };
       ei.addEventListener("change", fillRef);
       const upd = (first) => { $("#sub", el).innerHTML = opts(DOC_SUB[k.value], first ? rec.subtype : ""); const m = $("#mw", el);
-        m.classList.toggle("hide", k.value === "أمر إداري" || k.value === "إلغاء عقوبة"); $("#rw", el).classList.toggle("hide", k.value !== "إلغاء عقوبة"); fillRef(); $("#ml", el).textContent = k.value === "كتاب شكر" ? "أشهر القِدَم الممنوحة" : "أشهر تأخير العلاوة/الترقية";
+        m.classList.toggle("hide", k.value === "أمر إداري" || k.value === "إلغاء عقوبة" || k.value === "دورة تدريبية"); $("#rw", el).classList.toggle("hide", k.value !== "إلغاء عقوبة"); fillRef(); $("#ml", el).textContent = k.value === "كتاب شكر" ? "أشهر القِدَم الممنوحة" : "أشهر تأخير العلاوة/الترقية";
         $("#mh", el).textContent = k.value === "كتاب شكر" ? "تُقدِّم موعد العلاوة والترقية بهذا العدد من الأشهر." : "تؤخِّر موعد العلاوة والترقية (اكتب 0 إذا لم يترتب أثر)."; };
       k.onchange = () => upd(false); upd(true);
     },
-    onOk: async el => { const v = formVals(el); if (!v.empId) throw new Error("اختر الموظف"); if (v.kind === "أمر إداري" || v.kind === "إلغاء عقوبة") v.months = 0;
+    onOk: async el => { const v = formVals(el); if (!v.empId) throw new Error("اختر الموظف"); if (v.kind === "أمر إداري" || v.kind === "إلغاء عقوبة" || v.kind === "دورة تدريبية") v.months = 0;
       if (v.kind === "إلغاء عقوبة") { if (!v.refId) throw new Error("اختر العقوبة المراد إلغاؤها"); } else v.refId = "";
       if (v.kind === "إلغاء عقوبة" && v.date && v.refId && v.date < (S.d.documents.find(x => x.id === v.refId)?.date || "")) throw new Error("تاريخ الإلغاء يسبق تاريخ العقوبة");
       const ce = thanksCapErr(emp(v.empId), { ...rec, ...v }); if (ce) throw new Error(ce + ". يمكنك حفظه للسجل فقط بجعل أشهر القِدَم 0.");
@@ -1715,7 +1757,7 @@ function docRecords(v) {
   const f = S.sub.df || (S.sub.df = { kind: "", q: "", y: "" });
   const D = S.d.documents.filter(d => (!f.kind || d.kind === f.kind) && (!f.q || emp(d.empId)?.name.includes(f.q) || (d.number || "").includes(f.q)) && (!f.y || d.date.startsWith(f.y))).sort((a, b) => b.date.localeCompare(a.date));
   const years = [...new Set(S.d.documents.map(d => d.date.slice(0, 4)))].sort().reverse();
-  v.innerHTML = `<div class="kpis">${Object.keys(DOC_SUB).map((k, i) => kpi(({ "كتاب شكر": "كتب الشكر", "عقوبة": "العقوبات", "إلغاء عقوبة": "إلغاء العقوبات" })[k] || "الأوامر الإدارية", num(S.d.documents.filter(d => d.kind === k).length), "", ["var(--ok)", "var(--bad)", "var(--acc)", "var(--info)"][i])).join("")}</div>
+  v.innerHTML = `<div class="kpis">${Object.keys(DOC_SUB).map((k, i) => kpi(({ "كتاب شكر": "كتب الشكر", "عقوبة": "العقوبات", "إلغاء عقوبة": "إلغاء العقوبات", "دورة تدريبية": "الدورات التدريبية" })[k] || "الأوامر الإدارية", num(S.d.documents.filter(d => d.kind === k).length), "", ["var(--ok)", "var(--bad)", "var(--acc)", "var(--info)", "var(--pri)"][i])).join("")}</div>
   <div class="toolbar"><input type="search" id="dq" placeholder="بحث بالاسم أو رقم الكتاب" value="${esc(f.q)}"><select id="dk">${opts(Object.keys(DOC_SUB), f.kind, "كل الأنواع")}</select><select id="dy">${opts(years, f.y, "كل السنوات")}</select><span class="grow"></span><button class="btn sec" id="nbt">كتاب شكر جماعي</button><button class="btn" id="nd">+ كتاب / أمر</button></div>
   <div class="card" style="padding:0">${docTable(D)}</div>`;
   const upd = (k, el) => { f[k] = el.value; render(); if (k === "q") { const q = $("#dq"); q.focus(); q.setSelectionRange(99, 99); } };
@@ -1735,30 +1777,34 @@ function thanksExclusion(e, date) {
 }
 function bulkThanks() {
   const pool = S.d.employees.filter(e => ["مستمر", "مجاز طويلة"].includes(e.status || "مستمر")), titles = [...new Set(pool.map(e => e.jobTitle).filter(Boolean))].sort();
+  const specs = [...new Set(pool.map(e => (e.specialty || "").trim()).filter(Boolean))].sort();   // طلب سيف 2026-12-24: المنح حسب التخصص والجنس أيضاً
   const off = new Set();
   modal({
     title: "كتاب شكر جماعي", size: "xl",
     body: `<div class="form"><div><label>التفصيل</label><select name="subtype">${opts(DOC_SUB["كتاب شكر"])}</select></div><div><label>أشهر القِدَم</label><input type="number" min="0" max="24" name="months" value="1"></div>
     <div><label>رقم الكتاب</label><input name="number"></div><div><label>تاريخ الكتاب</label><input type="date" name="date" value="${today()}"></div>
     <div class="full"><label>الموضوع</label><textarea name="subject"></textarea></div>
-    <div class="full"><label>المشمولون</label><select id="bsc">${opts([["all", "كل الموظفين"], ["titles", "حسب العنوان الوظيفي"]], "all")}</select></div>
-    <div class="full hide" id="btw"><label>العناوين الوظيفية</label><div class="tpick"><div class="tp-sel" id="btsel"></div><input type="search" id="btq" placeholder="اكتب جزءاً من العنوان الوظيفي ثم اختره"><div class="tp-list" id="btl"></div></div></div>
+    <div><label>المشمولون</label><select id="bsc">${opts([["all", "كل الموظفين"], ["titles", "حسب العنوان الوظيفي"], ["spec", "حسب التخصص"]], "all")}</select></div>
+    <div><label>الجنس</label><select id="bgn">${opts([["", "الذكور والإناث"], ["ذكر", "الذكور فقط"], ["أنثى", "الإناث فقط"]], "")}</select></div>
+    <div class="full hide" id="btw"><label id="btlb">العناوين الوظيفية</label><div class="tpick"><div class="tp-sel" id="btsel"></div><input type="search" id="btq" placeholder="اكتب جزءاً من العنوان الوظيفي ثم اختره"><div class="tp-list" id="btl"></div></div></div>
     <div class="full"><div class="hint">يُستثنى تلقائياً المجاز إجازة طويلة (طويلة الأمد، الدراسية، بدون راتب، المرضية الطويلة) والمتغيب يوم صدور الكتاب، ويُشمل المعيّن المتفرّغ رغم إجازته. يمكنك إلغاء تحديد أي موظف يدوياً.</div><div id="bpv"></div></div></div>`,
     ok: "حفظ الكتاب للمشمولين",
     onMount: el => {
       const sc = $("#bsc", el), dt = $('[name="date"]', el);
-      const T = new Set(), tn = t => typeof jtNorm === "function" ? jtNorm(t) : String(t).toLowerCase(), tc = t => pool.filter(e => e.jobTitle === t).length;
-      const drawT = () => { const q = tn($("#btq", el).value.trim()), R = titles.filter(t => !T.has(t) && (!q || tn(t).includes(q)));
-        $("#btsel", el).innerHTML = [...T].map(t => `<button type="button" data-btx="${esc(t)}">${esc(t)} <b>${tc(t)}</b> ×</button>`).join("") || '<span class="muted small">لم تختر عنواناً بعد</span>';
-        $("#btl", el).innerHTML = R.map(t => `<button type="button" data-bta="${esc(t)}"><span>${esc(t)}</span><span class="muted small">${tc(t)} موظف</span></button>`).join("") || `<div class="muted small" style="padding:10px">${titles.length ? "لا يوجد عنوان مطابق" : "لا توجد عناوين وظيفية مسجلة"}</div>`;
+      const T = new Set(), gn = $("#bgn", el), isSp = () => sc.value === "spec", keyOf = e => isSp() ? (e.specialty || "").trim() : e.jobTitle;
+      const tn = t => typeof jtNorm === "function" ? jtNorm(t) : String(t).toLowerCase(), tc = t => pool.filter(e => keyOf(e) === t && (!gn.value || (e.gender || "ذكر") === gn.value)).length;
+      const drawT = () => { const src = isSp() ? specs : titles, q = tn($("#btq", el).value.trim()), R = src.filter(t => !T.has(t) && (!q || tn(t).includes(q)));
+        $("#btlb", el).textContent = isSp() ? "التخصصات" : "العناوين الوظيفية"; $("#btq", el).placeholder = isSp() ? "اكتب جزءاً من التخصص ثم اختره" : "اكتب جزءاً من العنوان الوظيفي ثم اختره";
+        $("#btsel", el).innerHTML = [...T].map(t => `<button type="button" data-btx="${esc(t)}">${esc(t)} <b>${tc(t)}</b> ×</button>`).join("") || `<span class="muted small">${isSp() ? "لم تختر تخصصاً بعد" : "لم تختر عنواناً بعد"}</span>`;
+        $("#btl", el).innerHTML = R.map(t => `<button type="button" data-bta="${esc(t)}"><span>${esc(t)}</span><span class="muted small">${tc(t)} موظف</span></button>`).join("") || `<div class="muted small" style="padding:10px">${src.length ? "لا يوجد ما يطابق" : isSp() ? "لا توجد تخصصات مسجلة في ملفات الموظفين" : "لا توجد عناوين وظيفية مسجلة"}</div>`;
         $$("[data-bta]", el).forEach(b => b.onclick = () => { T.add(b.dataset.bta); const q = $("#btq", el); q.value = ""; drawT(); draw(); q.focus(); });
         $$("[data-btx]", el).forEach(b => b.onclick = () => { T.delete(b.dataset.btx); drawT(); draw(); }); };
       const list = () => { const d0 = { kind: "كتاب شكر", subtype: $('[name="subtype"]', el).value, months: $('[name="months"]', el).value, date: dt.value || today() };
-        return pool.filter(e => sc.value === "all" || T.has(e.jobTitle)).map(e => ({ e, x: thanksExclusion(e, d0.date) || thanksCapErr(e, d0) })); };
-      const draw = () => { $("#btw", el).classList.toggle("hide", sc.value !== "titles"); const L = list(), inc = L.filter(r => !r.x && !off.has(r.e.id));
+        return pool.filter(e => (sc.value === "all" || T.has(keyOf(e))) && (!gn.value || (e.gender || "ذكر") === gn.value)).map(e => ({ e, x: thanksExclusion(e, d0.date) || thanksCapErr(e, d0) })); };
+      const draw = () => { $("#btw", el).classList.toggle("hide", sc.value === "all"); const L = list(), inc = L.filter(r => !r.x && !off.has(r.e.id));
         $("#bpv", el).innerHTML = `<p><b>المشمولون: ${inc.length}</b> · المستثنون: ${L.length - inc.length}</p><div style="max-height:260px;overflow:auto">${table(["", "الموظف", "العنوان الوظيفي", "الحالة"], L.map(({ e, x }) => `<tr><td><input type="checkbox" data-be="${e.id}" ${x ? "disabled" : off.has(e.id) ? "" : "checked"}></td><td>${esc(e.name)}</td><td>${esc(e.jobTitle)}</td><td>${x ? pill(x, "bad") : leaveOn(e.id, dt.value)?.type === TYPES.carer?.n ? pill("معيّن متفرّغ — مشمول", "ok") : pill("مشمول", "ok")}</td></tr>`), "لا يوجد موظفون")}</div>`;
         $$("[data-be]", el).forEach(c => c.onchange = () => { c.checked ? off.delete(c.dataset.be) : off.add(c.dataset.be); draw(); }); };
-      sc.onchange = draw; dt.onchange = draw; $('[name="subtype"]', el).onchange = draw; $('[name="months"]', el).oninput = draw; $("#btq", el).oninput = drawT; el._bt = list; drawT(); draw();
+      sc.onchange = () => { T.clear(); drawT(); draw(); }; gn.onchange = () => { drawT(); draw(); }; dt.onchange = draw; $('[name="subtype"]', el).onchange = draw; $('[name="months"]', el).oninput = draw; $("#btq", el).oninput = drawT; el._bt = list; drawT(); draw();
     },
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد تاريخ الكتاب"); if (!v.number) throw new Error("أدخل رقم الكتاب");
       const inc = el._bt().filter(r => !r.x && !off.has(r.e.id)); if (!inc.length) throw new Error("لا يوجد موظف مشمول");

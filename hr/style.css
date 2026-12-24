@@ -397,4 +397,4 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .fcards .fc-allow{--fc:var(--acc)}.fcards .fc-promo{--fc:var(--info)}.fcards .fc-trn{--fc:#7b5aa6}.fcards .fc-contract{--fc:#b5832a}.fcards .fc-retire{--fc:var(--mut)}
 .fcards button.on{background:#fff;border-color:var(--fc);box-shadow:0 0 0 1px var(--fc)}.fcards button.on b{color:var(--fc)}.fcards button.on span{color:var(--ink)}
 
-.actrow .btn.sec{background:#fff;border:1px solid var(--line);font-weight:700}.actrow .ab-th{color:var(--acc)}.actrow .ab-nd{color:var(--pri)}.actrow .ab-ex{color:var(--info)}
+.actrow .btn.sec{border:0;color:#fff;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}.actrow .ab-th{background:#c49a52}.actrow .ab-nd{background:#4a948c}.actrow .ab-ex{background:#6a8fb8}

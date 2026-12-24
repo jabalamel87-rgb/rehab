@@ -1781,9 +1781,12 @@ function pgReports(v) {
     body = reportLeaves();
   } else {
     const ym = S.sub.exM || t.slice(0, 7);
-    body = `<div class="card"><h3>تصدير البيانات إلى Excel</h3><p class="hint">تُصدَّر الملفات بصيغة CSV تفتح مباشرة في Excel مع دعم العربية.</p>
-    <div class="toolbar"><button class="btn sec" data-x="emp">سجل الموظفين الكامل</button><button class="btn sec" data-x="lv">سجل الإجازات</button><button class="btn sec" data-x="bal">أرصدة الإجازات</button><button class="btn sec" data-x="doc">الكتب والعقوبات</button><button class="btn sec" data-x="pr">سجل العلاوات والترقيات</button></div>
-    <div class="toolbar"><input type="month" id="exm" value="${ym}"><button class="btn sec" data-x="att">سجل الدوام التفصيلي للشهر</button></div></div>`;
+    const tile = (k, ic, t, h) => `<button class="ex-tile" data-x="${k}"><span class="ex-ic">${ic}</span><b>${t}</b><span class="small muted">${h}</span><span class="ex-dl">⬇ تنزيل</span></button>`;
+    body = `<div class="card"><h3>تصدير البيانات إلى Excel</h3><p class="hint" style="margin-top:0">اختر الملف المطلوب، فيُنزَّل ويفتح مباشرة في Excel.</p>
+    <div class="ex-sec">الموظفون</div><div class="ex-grid ex-one">${tile("emp", "👥", "سجل الموظفين", "كل بيانات الملفات")}</div>
+    <div class="ex-sec">الإجازات</div><div class="ex-grid">${tile("lv", "🗓️", "سجل الإجازات", "كل الإجازات المسجّلة")}${tile("bal", "📊", "أرصدة الإجازات", "رصيد كل موظف الآن")}</div>
+    <div class="ex-sec">العلاوات والكتب</div><div class="ex-grid">${tile("pr", "📈", "العلاوات والترقيات", "السجل الكامل")}${tile("doc", "📑", "الكتب والعقوبات", "الشكر والعقوبات والأوامر")}</div>
+    <div class="ex-sec">الدوام</div><div class="ex-grid"><div class="ex-tile ex-m"><span class="ex-ic">🕘</span><b>سجل الدوام التفصيلي</b><label class="small muted">الشهر</label><input type="month" id="exm" value="${ym}"><button class="btn sm" data-x="att">⬇ تنزيل</button></div></div></div>`;
   }
   v.innerHTML = tabs("rp", [["ov", "نظرة عامة"], ["att", "الدوام"], ["lv", "الإجازات"], ["ex", "التصدير"]]) + body;
   if (tab === "ex") {

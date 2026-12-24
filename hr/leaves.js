@@ -1030,6 +1030,16 @@ function hrsDayMark(l) {
   const n = regSim(e, today(), { ...l }, l.id).hourlyDays - regSim(e, today(), null, l.id).hourlyDays;
   if (n > 0) l.hrsDay = n; else delete l.hrsDay;
 }
+// ساعات التأخير المحتسبة زمنية: إن أكملت 7 ساعات يُؤشَّر سجل البصمة ليُشعَر الموظف وموظف الإجازات
+function hrsDayMarkAtt(items) {
+  const by = {}; items.forEach(a => a && a.empId && a.date && (by[a.empId] ||= []).push(a));
+  Object.entries(by).forEach(([id, A]) => { const e = emp(id); if (!e) return;
+    const cnt = R => R.hDed.reduce((o, x) => (o[x.id] = (o[x.id] || 0) + 1, o), {});
+    const b0 = cnt(regSim(e)), keep = S.d.attendance, ids = new Set(A.map(a => a.id).filter(Boolean));
+    try { S.d.attendance = [...keep.filter(x => !(x.empId === id && (ids.has(x.id) || A.some(a => a.date === x.date)))), ...A]; const b1 = cnt(regSim(e));
+      A.forEach(a => { const k = "late:" + a.date, n = (b1[k] || 0) - (b0[k] || 0); if (n > 0) a.hrsDay = n; else if (!b1[k]) delete a.hrsDay; }); }
+    finally { S.d.attendance = keep; } });
+}
 function hourlyDedCard(e) {
   const R = regSim(e); if (!R.hDed.length) return "";
   const oN = R.hDed.filter(x => x.id === "open").length, rows = [...(oN ? [{ d: balStart(e), id: "open", src: "a" }] : []), ...R.hDed.filter(x => x.id !== "open")];

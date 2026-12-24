@@ -373,6 +373,10 @@ def save_notify(con, u, coll, od, it):
             notify(con, users_of_emp(con, it.get("empId")), f"اكتملت لديك 7 ساعات زمنية، فاستُقطع {'يوم' if h == 1 else f'{h} أيام'} من رصيد إجازتك", "myleave", lid, when, lt, skip=me)
             notify(con, staff_with(con, "leaves"), f"اكتملت 7 ساعات زمنية لـ {en}، فاستُقطع {'يوم' if h == 1 else f'{h} أيام'} من رصيده", "hrleave", lid, when, lt, skip=me)
     elif coll == "attendance":
+        if it.get("hrsDay") and not (od or {}).get("hrsDay"):
+            en, d = emp_name(con, it.get("empId")), '/'.join(reversed(str(it.get('date', '')).split('-')))
+            notify(con, users_of_emp(con, it.get("empId")), f"اكتملت لديك 7 ساعات زمنية بساعة تأخر يوم {d}، فاستُقطع يوم من رصيد إجازتك", "myleave", "", it.get("date", ""), skip=me)
+            notify(con, staff_with(con, "leaves"), f"اكتملت 7 ساعات زمنية لـ {en} بساعة تأخر يوم {d}، فاستُقطع يوم من رصيده", "hrleave", "", it.get("date", ""), skip=me)
         for f in ("inquiry", "inquiryIn"):
             a, b = (od or {}).get(f) or {}, it.get(f) or {}
             kind = "بصمة الانصراف" if f == "inquiry" else "التأخر صباحًا"

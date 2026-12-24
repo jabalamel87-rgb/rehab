@@ -65,6 +65,7 @@ async function api(method, path, body) {
 async function load() { const st = await api("GET", "/api/stamp").catch(() => null); S.d = await api("GET", "/api/data"); normLeaves(); if (st) LIVE.stamp = st.stamp; }
 async function save(coll, rec) {
   if (coll === "leaves" && typeof hrsDayMark === "function") try { hrsDayMark(rec); } catch (x) {}
+  if (coll === "attendance" && typeof hrsDayMarkAtt === "function") try { hrsDayMarkAtt([rec]); } catch (x) {}
   const saved = await api("POST", `/api/c/${coll}`, rec);
   const arr = coll === "settings" ? null : S.d[coll];
   if (coll === "settings") S.d.settings = saved;
@@ -73,6 +74,7 @@ async function save(coll, rec) {
   return saved;
 }
 async function saveBulk(coll, items) {
+  if (coll === "attendance" && typeof hrsDayMarkAtt === "function") try { hrsDayMarkAtt(items); } catch (x) {}
   const saved = await api("POST", `/api/bulk/${coll}`, { items });
   saved.forEach(s => { const a = S.d[coll]; const i = a.findIndex(x => x.id === s.id); if (i >= 0) a[i] = s; else a.push(s); });
   liveRebase();

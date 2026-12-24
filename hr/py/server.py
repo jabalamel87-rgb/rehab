@@ -42,16 +42,17 @@ WRITE = {
     "settings":   {"admin"},
     "restcomps":  set(),   # تعويض يوم الاستراحة: عبر /api/restcomp فقط
     "reminders":  {"admin", "hr"},   # التذكيرات والمواعيد (موظف الذاتية)
+    "incoming":   {"admin", "hr"},   # سجل الكتب الواردة (موظف الوارد)
 }
 COLLECTIONS = list(WRITE.keys())
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
 RULE_KEYS = {"leaves": {"leave"},
              "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale", "allowances", "carryCapMonths"}}
 # أقسام العمل التي يمكن منحها لموظف الموارد البشرية (لوحة لكل موظف حسب عمله)
-ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports", "salary"]
+ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports", "salary", "incoming"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
-             "letters": "employees", "parties": "employees", "reminders": "employees"}   # الصادر والأرشيف والتذكيرات: موظف الذاتية (طلب سيف)
+             "letters": "employees", "parties": "employees", "reminders": "employees", "incoming": "incoming"}   # الصادر والأرشيف والتذكيرات: موظف الذاتية (طلب سيف)
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
 # حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
@@ -456,6 +457,34 @@ def promo_course_err(con, it):
         if d.get("kind") == "دورة تدريبية" and "تخصصية" in (d.get("subtype") or "") and str(d.get("date") or "") >= base:
             return None
     return f"{e.get('name') or ''}: لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية (يُستثنى حملة الشهادات العليا والسائق)."
+
+
+# ---------------- سجل الكتب الواردة (طلب سيف 2026-12-24) ----------------
+INC_NEED = ["إجابة", "رأي", "إجراء", "توصيات", "إعلام بإجراءاتنا", "للعلم فقط"]
+
+
+def inc_prep(con, it, prev):
+    """منع صارم للكتاب الوارد، ورقم تسلسلي فريد لكل سنة يُعطى في الخادم."""
+    d = str(it.get("date") or "")[:10]
+    if not d or not str(it.get("from") or "").strip() or not str(it.get("subject") or "").strip():
+        return "تاريخ الورود والجهة المرسلة والموضوع مطلوبة"
+    if it.get("need") not in INC_NEED:
+        return "اختر المطلوب من الكتاب"
+    if it["need"] == "للعلم فقط":
+        it["due"] = ""
+    elif not it.get("due"):
+        return "حدّد مهلة الإجابة"
+    elif str(it["due"])[:10] < d:
+        return "آخر موعد قبل تاريخ الورود"
+    old = _rec(con, "incoming", str(it.get("id") or "")) if it.get("id") else None
+    if old and old.get("no") and str(old.get("date") or "")[:4] == d[:4]:
+        it["no"] = old["no"]
+        return None
+    nums = [int(x.get("no") or 0) for x in (json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='incoming'"))
+            if str(x.get("date") or "")[:4] == d[:4] and x.get("id") != it.get("id")]
+    nums += [int(x.get("no") or 0) for x in prev if str(x.get("date") or "")[:4] == d[:4]]
+    it["no"] = max(nums + [0]) + 1
+    return None
 
 
 def att_rule_err(con, u, coll, od, it, batch):
@@ -1217,6 +1246,9 @@ class H(BaseHTTPRequestHandler):
                     if c in ("letters", "parties", "reminders") and (u["role"] not in ("admin", "hr") or (u["role"] == "hr" and "employees" not in user_perms(u))):
                         out[c] = []   # الكتب الرسمية لا تُعرض إلا لمن يملك صلاحيتها
                         continue
+                    if c == "incoming" and not (u["role"] == "admin" or (u["role"] == "hr" and {"incoming", "employees"} & set(user_perms(u)))):
+                        out[c] = []   # الوارد لموظف الوارد، ومهله تظهر لموظف الذاتية في التذكيرات
+                        continue
                     if u["role"] == "head" and c in ("employees", "leaves"):
                         key = "id" if c == "employees" else "empId"
                         rows = [r for r in con.execute("SELECT data FROM records WHERE coll=?", (c,))
@@ -1904,6 +1936,14 @@ class H(BaseHTTPRequestHandler):
                             if _e:
                                 return self.err(_e)
                             _prev.append(_it)
+                if coll == "incoming" and role in ("admin", "hr"):
+                    _prev = []
+                    for _it in items:
+                        if isinstance(_it, dict):
+                            _e = inc_prep(con, _it, _prev)
+                            if _e:
+                                return self.err(_e)
+                            _prev.append(_it)
                 if coll == "promotions" and role in ("admin", "hr"):
                     for _it in items:
                         if isinstance(_it, dict) and not (_it.get("id") and _rec(con, coll, str(_it["id"]))):   # ترقية جديدة فقط
@@ -2041,7 +2081,7 @@ class H(BaseHTTPRequestHandler):
                 label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
                          "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
                          "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",
-                         "letters": "الكتب الرسمية", "parties": "جهات المخاطبة", "reminders": "التذكيرات والمواعيد"}[coll]
+                         "letters": "الكتب الرسمية", "parties": "جهات المخاطبة", "reminders": "التذكيرات والمواعيد", "incoming": "الكتب الواردة"}[coll]
                 audit(con, uname, ("حفظ جماعي في " if parts[1] == "bulk" else "حفظ في ") + label,
                       ", ".join(str(s.get("name") or s.get("type") or s.get("date") or "") for s in saved[:5]))
             return self.send_json(saved if parts[1] == "bulk" else saved[0])

@@ -376,7 +376,7 @@ function csv(name, head, rows) {
 }
 
 /* ================== الصلاحيات واللوحات ================== */
-const PERMS = { employees: "بيانات الموظفين (الذاتية)", attendance: "الدوام والبصمة", leaves: "الإجازات", promotions: "العلاوات والترقيات", documents: "كتب الشكر والعقوبات والأوامر", reports: "التقارير", salary: "الرواتب والاستقطاعات (التخطيط المالي)" };
+const PERMS = { employees: "بيانات الموظفين (الذاتية)", attendance: "الدوام والبصمة", leaves: "الإجازات", promotions: "العلاوات والترقيات", documents: "كتب الشكر والعقوبات والأوامر", incoming: "الكتب الواردة", reports: "التقارير", salary: "الرواتب والاستقطاعات (التخطيط المالي)" };
 const PRESETS = [["موظف الإجازات", ["leaves"]], ["موظف البصمة والدوام", ["attendance"]], ["موظف العلاوات والترقيات", ["promotions"]], ["موظف الكتب والأوامر", ["documents"]], ["موظف الذاتية", ["employees"]], ["موظف التخطيط المالي", ["salary"]], ["موظف موارد بشرية (كل الأقسام)", Object.keys(PERMS)]];
 const myPerms = () => S.me?.role === "admin" ? Object.keys(PERMS) : (S.me?.perms || []);
 const can = p => S.me?.role === "admin" || (S.me?.role === "hr" && myPerms().includes(p));
@@ -396,7 +396,7 @@ function navFor() {
   if (S.me.role === "manager") { const p = PAGES.manager.filter(x => x[0] !== "myleaves"); return own ? [...p.slice(0, 3), ...mine, ...p.slice(3)] : PAGES.manager; }
   if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
-  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (pg === "documents" ? (can("employees") || (can("documents") && !can("promotions"))) : can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
+  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (pg === "documents" ? (can("employees") || can("incoming") || (can("documents") && !can("promotions"))) : can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
   return out;
 }
 
@@ -404,8 +404,8 @@ function navFor() {
 const MINE = [["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]];
 const ownAcc = () => ["admin", "hr", "manager"].includes(S.me?.role) && !!S.me?.empId;
 const PAGES = {
-  admin: [["home", "الرئيسية", "home"], ["oversight", "الرقابة", "eye"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والأرشيف", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
-  hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والأرشيف", "doc"], ["reports", "التقارير", "chart"]],
+  admin: [["home", "الرئيسية", "home"], ["oversight", "الرقابة", "eye"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والوارد", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
+  hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الصادر والوارد", "doc"], ["reports", "التقارير", "chart"]],
   employee: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]],
   head: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["unit", "إجازات الشعبة", "users"], ["myatt", "دوامي", "clock"]],
   manager: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["leaves", "الإجازات", "leave"], ["myleaves", "إجازاتي", "me"], ["reports", "التقارير", "chart"]],
@@ -1365,6 +1365,13 @@ function pgClerkHome(v) {
       `<button class="btn sm" id="qemp">+ موظف جديد</button>`));
     parts.unshift(remCard());
   }
+  if (P.includes("incoming")) {
+    const A = incAll(), open = A.filter(incOpen), late = open.filter(r => remLeft(r.due) < 0).length, mo = A.filter(r => String(r.date || "").startsWith(today().slice(0, 7))).length;
+    parts.push(sec("الكتب الواردة", "doc", "var(--info)",
+      kpi("تنتظر الإنجاز", num(open.length), "", open.length ? "var(--warn)" : "var(--ok)") + kpi("تجاوزت المهلة", num(late), "", late ? "var(--bad)" : "var(--ok)") + kpi("وارد هذا الشهر", num(mo), "", "var(--pri)"), "",
+      `<button class="btn sm" id="qinc">+ كتاب وارد</button>`));
+    if (!P.includes("employees")) parts.unshift(remCard());
+  }
   v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">هذه لوحتك تعرض ما يخص عملك فقط.</span></div>` +
     sqClerkCard() + (parts.length ? parts.join("") : `<div class="empty">لم تُمنح أي صلاحية بعد. راجع مدير الموارد البشرية.</div>`);
   $$("[data-tabgo]", v).forEach(a => a.onclick = () => { S.sub.at = a.dataset.tabgo.split(":")[1]; });
@@ -1375,6 +1382,7 @@ function pgClerkHome(v) {
   $$("[data-lvr]", v).forEach(r => r.onclick = () => showLeave(r.dataset.lvr));
   $("#qdoc") && ($("#qdoc").onclick = () => editDoc());
   $("#qemp") && ($("#qemp").onclick = () => editEmployee());
+  $("#qinc") && ($("#qinc").onclick = () => editInc());
   bindRowActions(v);
 }
 
@@ -1757,12 +1765,13 @@ function editDoc(rec = {}) {
 }
 function pgDocuments(v) {
   // طلب سيف 2026-12-24: سجل الكتب والعقوبات انتقل إلى صفحة العلاوات والترقيات، وبقي هنا الصادر والأرشيف
-  const L = [...(canSeePromo() ? [] : [["rec", "📑 الكتب والعقوبات"]]), ...(can("employees") && typeof pgLetters === "function" ? [["let", "✉️ الكتب الرسمية"]] : []), ...(can("employees") && typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : []), ...(canRem() ? [["rem", "⏰ التذكيرات والمواعيد"]] : [])];
+  const L = [...(canSeePromo() || !can("documents") ? [] : [["rec", "📑 الكتب والعقوبات"]]), ...(can("employees") && typeof pgLetters === "function" ? [["let", "✉️ الكتب الرسمية"]] : []), ...(can("employees") && typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : []), ...(canInc() ? [["in", "📥 الوارد"]] : []), ...(canRem() || seeInc() ? [["rem", `⏰ التذكيرات والمواعيد${remBadge() ? ` <i class="tbd">${remBadge()}</i>` : ""}`]] : [])];
   if (!L.length) return docRecords(v);
   let cur = curTab("dc", L[0][0]); if (!L.some(x => x[0] === cur)) cur = S.sub.dc = L[0][0];
   const dtabs = L.length > 1 ? tabs("dc", L) : "";
   if (cur === "let") { v.innerHTML = dtabs + `<div id="ltbox"></div>`; return pgLetters($("#ltbox", v)); }
   if (cur === "arc") { v.innerHTML = dtabs + `<div id="arcbox"></div>`; return pgArchive($("#arcbox", v)); }
+  if (cur === "in") { v.innerHTML = dtabs + `<div id="incbox"></div>`; return pgIncoming($("#incbox", v)); }
   if (cur === "rem") { v.innerHTML = dtabs + `<div id="rmbox"></div>`; return pgReminders($("#rmbox", v)); }
   v.innerHTML = dtabs + `<div id="docbox"></div>`; docRecords($("#docbox", v));
 }
@@ -2235,6 +2244,7 @@ const remLeft = d => daysBetween(today(), d);
 const dayN = n => n === 1 ? "يوم واحد" : n === 2 ? "يومين" : n >= 3 && n <= 10 ? n + " أيام" : n + " يوماً";
 const remTag = n => n < 0 ? pill(`فات موعده بـ${dayN(-n)}`, "bad") : n === 0 ? pill("اليوم", "bad") : n === 1 ? pill("غداً", "warn") : pill(`بعد ${dayN(n)}`, n <= 10 ? "warn" : "");
 function remItems() {
+  if (!canRem()) return [];
   const L = (S.d.reminders || []).filter(r => !r.done && r.date).map(r => ({ k: "rem", r, title: r.title, date: r.date, before: Number(r.before ?? 2),
     sub: `${(REM_REP.find(x => x[0] === r.rep) || REM_REP[0])[1]} · الموعد ${fmt(r.date)} · التذكير قبل ${dayN(Number(r.before ?? 2))}` }));
   S.d.employees.filter(e => SEC_DIR[e.secDir] && e.secTo).forEach(e => L.push({ k: "sec", e, title: `انتهاء تنسيب: ${e.name}`, date: e.secTo, before: SEC_WARN,
@@ -2242,10 +2252,12 @@ function remItems() {
   return L.sort((a, b) => a.date.localeCompare(b.date));
 }
 function remRows(L) {
-  return L.map(x => `<div class="rm-row"><div class="grow"><b>${esc(x.title)}</b><div class="small muted">${esc(x.sub)}</div></div><div class="rm-act">${remTag(remLeft(x.date))}
-    ${x.k === "rem" ? (canRem() ? `<button class="btn sm" data-rmdone="${x.r.id}">✓ أُنجز</button><button class="btn sec sm" data-rmed="${x.r.id}">تعديل</button>` : "") : `<a class="btn sec sm" href="#/emp/${x.e.id}">الملف</a>`}</div></div>`).join("");
+  return L.map(x => `<div class="rm-row"><div class="grow"><b>${x.k === "inc" ? "📥 " : ""}${esc(x.title)}</b><div class="small muted">${esc(x.sub)}</div></div><div class="rm-act">${x.k === "inc" ? incTag(x.r) : remTag(remLeft(x.date))}
+    ${x.k === "inc" ? (canInc() ? `<button class="btn sm" data-incdone="${x.r.id}">✓ أُنجز</button><button class="btn sec sm" data-inced="${x.r.id}">فتح</button>` : "") : x.k === "rem" ? (canRem() ? `<button class="btn sm" data-rmdone="${x.r.id}">✓ أُنجز</button><button class="btn sec sm" data-rmed="${x.r.id}">تعديل</button>` : "") : `<a class="btn sec sm" href="#/emp/${x.e.id}">الملف</a>`}</div></div>`).join("");
 }
 function remBind(v) {
+  $$("[data-inced]", v).forEach(b => b.onclick = () => editInc({ ...incAll().find(r => r.id === b.dataset.inced) }));
+  $$("[data-incdone]", v).forEach(b => b.onclick = () => doneInc(incAll().find(r => r.id === b.dataset.incdone)));
   $$("[data-rmed]", v).forEach(b => b.onclick = () => editRem({ ...(S.d.reminders || []).find(r => r.id === b.dataset.rmed) }));
   $$("[data-rmdone]", v).forEach(b => b.onclick = guard(async () => {
     const r = (S.d.reminders || []).find(x => x.id === b.dataset.rmdone); const nx = remNext(r);
@@ -2254,17 +2266,21 @@ function remBind(v) {
   }));
 }
 function remCard() {   // بطاقة الرئيسية: ما فات موعده وما اقترب
-  if (!canRem()) return "";
-  const L = remItems().filter(x => remLeft(x.date) <= Math.max(x.before, 0));
-  if (!L.length) return "";
-  return `<div class="card" style="border-top:4px solid var(--warn)"><h3>⏰ تذكيرات ومواعيد <span class="sp"></span><a class="btn sm sec" href="#/documents" data-rmgo="1">كل المواعيد</a></h3>${remRows(L)}</div>`;
+  const I = remDue(incItems()), R = remDue(remItems());
+  if (!I.length && !R.length) return "";
+  return `<div class="card" style="border-top:4px solid var(--warn)"><h3>⏰ تذكيرات ومواعيد <span class="sp"></span><a class="btn sm sec" href="#/documents" data-rmgo="1">كل المواعيد</a></h3>${I.length ? `<div class="rm-h">📥 مهل الكتب الواردة</div>${remRows(I)}` : ""}${R.length ? `<div class="rm-h">📅 المواعيد الدورية والتنسيب</div>${remRows(R)}` : ""}</div>`;
 }
 function pgReminders(v) {
-  const L = remItems(), late = L.filter(x => remLeft(x.date) < 0).length, soon = L.filter(x => { const n = remLeft(x.date); return n >= 0 && n <= 10; }).length;
-  v.innerHTML = `${canRem() ? `<div class="lt-acts" style="grid-template-columns:1fr"><button class="btn" id="rmnew">+ موعد جديد</button></div>` : ""}
+  const L = remItems(), I = incItems(), late = L.filter(x => remLeft(x.date) < 0).length, soon = L.filter(x => { const n = remLeft(x.date); return n >= 0 && n <= 10; }).length;
+  const ilate = I.filter(x => remLeft(x.date) < 0).length, isoon = remDue(I).length - ilate;
+  v.innerHTML = `${seeInc() ? `<h3 class="rm-sec">📥 مهل الكتب الواردة</h3>
+    <div class="kpis">${kpi("تجاوزت المهلة", num(ilate), "", ilate ? "var(--bad)" : "var(--ok)")}${kpi("خلال يومين", num(isoon), "", isoon ? "var(--warn)" : "var(--ok)")}${kpi("تنتظر الإنجاز", num(I.length), "", "var(--pri)")}</div>
+    <div class="card">${I.length ? remRows(I) : `<div class="empty">لا توجد كتب واردة تنتظر الإنجاز.</div>`}</div>
+    <p class="hint">يظهر هنا كل كتاب وارد له مهلة ولم يُنجز، ويُعدّ قريباً قبل مهلته بيومين. لا يُرسل عنه إشعار لأحد.</p>` : ""}
+    ${canRem() ? `<h3 class="rm-sec">📅 المواعيد الدورية والتنسيب</h3><div class="lt-acts" style="grid-template-columns:1fr"><button class="btn" id="rmnew">+ موعد جديد</button></div>
     <div class="kpis">${kpi("فات موعدها", num(late), "", late ? "var(--bad)" : "var(--ok)")}${kpi("خلال 10 أيام", num(soon), "", soon ? "var(--warn)" : "var(--ok)")}${kpi("كل المواعيد", num(L.length), "", "var(--pri)")}</div>
     <div class="card">${L.length ? remRows(L) : `<div class="empty">لا توجد مواعيد بعد. اضغط «+ موعد جديد».</div>`}</div>
-    <p class="hint">يصل التذكير إلى موظف الذاتية ومدير الموارد البشرية في الجرس. تذكير التنسيب يصل قبل انتهائه بـ${dayN(SEC_WARN)}، ويصل الموظف نفسه أيضاً.</p>`;
+    <p class="hint">يصل التذكير إلى موظف الذاتية ومدير الموارد البشرية في الجرس. تذكير التنسيب يصل قبل انتهائه بـ${dayN(SEC_WARN)}، ويصل الموظف نفسه أيضاً.</p>` : ""}`;
   $("#rmnew") && ($("#rmnew").onclick = () => editRem());
   remBind(v);
 }
@@ -2291,6 +2307,117 @@ function editRem(rec = {}) {
   });
   if (!isNew) setTimeout(() => { const f = $(".modal-bg:last-child footer"); if (!f) return; const d = document.createElement("button"); d.className = "btn bad"; d.textContent = "حذف";
     d.onclick = () => confirmBox(`حذف الموعد «${esc(rec.title)}»؟`, async () => { await del("reminders", rec.id); $$(".modal-bg").forEach(x => x.remove()); toast("حُذف"); await load(); render(); }); f.prepend(d); }, 0);
+}
+/* ---------- سجل الكتب الواردة (موظف الوارد) — طلب سيف 2026-12-24 ----------
+   الوارد لموظف الوارد، ومهل الوارد تظهر في «التذكيرات والمواعيد» لموظف الذاتية وموظف الوارد ومدير الموارد البشرية،
+   بقسم مستقل عن المواعيد الدورية. لا يُرسل إشعار لأحد، والشارة على تبويب التذكيرات فقط. */
+const INC_NEED = ["إجابة", "رأي", "إجراء", "توصيات", "إعلام بإجراءاتنا", "للعلم فقط"];
+const INC_WARN = 2;   // تُعدّ المهلة قريبة قبل موعدها بيومين
+const canInc = () => S.me.role === "admin" || can("incoming");
+const seeInc = () => canInc() || can("employees");
+const incAll = () => S.d.incoming || [];
+const incOpen = r => r.need !== "للعلم فقط" && !r.done && !!r.due;
+function incTag(r) {
+  if (r.done) return pill("أُنجز", "ok");
+  if (r.need === "للعلم فقط") return pill("للعلم");
+  if (!r.due) return pill("بلا مهلة");
+  const n = remLeft(r.due);
+  return n < 0 ? pill(`تجاوز المهلة بـ${dayN(-n)}`, "bad") : n === 0 ? pill("آخر يوم اليوم", "bad") : n === 1 ? pill("غداً", "warn") : pill(`بعد ${dayN(n)}`, n <= INC_WARN ? "warn" : "");
+}
+function incItems() {
+  if (!seeInc()) return [];
+  return incAll().filter(incOpen).map(r => ({ k: "inc", r, title: r.subject, date: r.due, before: INC_WARN,
+    sub: `وارد ${r.no || "—"} · ${r.from || ""} · المطلوب: ${r.need}${r.to ? " · أُحيل إلى: " + r.to : ""}` })).sort((a, b) => a.date.localeCompare(b.date));
+}
+const remDue = L => L.filter(x => remLeft(x.date) <= Math.max(x.before, 0));
+const remBadge = () => remDue(incItems()).length + remDue(remItems()).length;
+function incRow(r) {
+  return `<div class="rm-row inc-row" ${canInc() ? `data-inced="${r.id}" style="cursor:pointer"` : ""}><div class="inc-no">${esc(r.no || "—")}</div><div class="grow"><b>${esc(r.subject)}</b>
+    <div class="small muted">${esc(r.from)}${r.refNo ? " · كتاب " + esc(r.refNo) + (r.refDate ? " في " + fmt(r.refDate) : "") : ""}</div>
+    <div class="small muted">ورد ${fmt(r.date)} · المطلوب: <b>${esc(r.need)}</b>${incOpen(r) || (r.done && r.due) ? " · المهلة " + fmt(r.due) : ""}${r.to ? " · أُحيل إلى: " + esc(r.to) : ""}</div>
+    ${r.done ? `<div class="small" style="color:var(--ok)">الجواب: ${esc(r.ansNo || "—")}${r.ansDate ? " في " + fmt(r.ansDate) : ""}</div>` : ""}</div><div class="rm-act">${incTag(r)}</div></div>`;
+}
+function pgIncoming(v) {
+  const f = S.sub.inf || (S.sub.inf = { q: "", y: today().slice(0, 4), st: "" });
+  const A = incAll(), years = [...new Set([today().slice(0, 4), ...A.map(r => String(r.date || "").slice(0, 4))])].filter(Boolean).sort().reverse();
+  const ST = [["open", "تنتظر الإنجاز"], ["late", "تجاوزت المهلة"], ["done", "أُنجزت"], ["info", "للعلم فقط"]];
+  const ok = r => !f.st || (f.st === "open" ? incOpen(r) : f.st === "late" ? incOpen(r) && remLeft(r.due) < 0 : f.st === "done" ? !!r.done : r.need === "للعلم فقط");
+  const open = A.filter(incOpen), late = open.filter(r => remLeft(r.due) < 0).length, yr = A.filter(r => String(r.date || "").startsWith(today().slice(0, 4))).length;
+  v.innerHTML = `${canInc() ? `<div class="lt-acts" style="grid-template-columns:1fr"><button class="btn" id="incnew">+ تسجيل كتاب وارد</button></div>` : ""}
+    <div class="kpis">${kpi("تنتظر الإنجاز", num(open.length), "", open.length ? "var(--warn)" : "var(--ok)")}${kpi("تجاوزت المهلة", num(late), "", late ? "var(--bad)" : "var(--ok)")}${kpi("وارد هذه السنة", num(yr), "", "var(--pri)")}</div>
+    <div class="toolbar"><input type="search" id="incq" placeholder="بحث بالموضوع أو الجهة أو الرقم" value="${esc(f.q)}" style="flex:1"><select id="incy">${opts(years, f.y, "كل السنوات")}</select><select id="incs">${opts(ST, f.st, "كل الحالات")}</select></div>
+    <div class="card" id="inclist"></div>`;
+  const draw = () => {
+    const q = f.q.trim();
+    const L = A.filter(r => (!f.y || String(r.date || "").startsWith(f.y)) && ok(r) && (!q || [r.no, r.subject, r.from, r.refNo, r.to, r.ansNo].join(" ").includes(q)))
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.no) || 0) - (Number(a.no) || 0));
+    $("#inclist").innerHTML = L.length ? L.map(incRow).join("") : `<div class="empty">${A.length ? "لا توجد نتائج" : "لا توجد كتب واردة بعد. اضغط «+ تسجيل كتاب وارد»."}</div>`;
+    $$("[data-inced]", $("#inclist")).forEach(b => b.onclick = () => editInc({ ...incAll().find(r => r.id === b.dataset.inced) }));
+  };
+  $("#incq").oninput = e => { f.q = e.target.value; draw(); };
+  $("#incy").onchange = e => { f.y = e.target.value; draw(); };
+  $("#incs").onchange = e => { f.st = e.target.value; draw(); };
+  $("#incnew") && ($("#incnew").onclick = () => editInc());
+  draw();
+}
+function editInc(rec = {}) {
+  const isNew = !rec.id, t = today();
+  rec = { date: t, need: "إجابة", ...rec };
+  const yr = String(rec.date || t).slice(0, 4);
+  const no = isNew ? Math.max(0, ...incAll().filter(r => String(r.date || "").startsWith(yr)).map(r => Number(r.no) || 0)) + 1 : rec.no;
+  const froms = [...new Set([...incAll().map(r => r.from), ...(S.d.parties || []).map(p => p.name)].filter(Boolean))];
+  const days = rec.due && rec.date ? daysBetween(rec.date, rec.due) : 7;
+  modal({
+    title: isNew ? "تسجيل كتاب وارد" : `الكتاب الوارد ${rec.no || ""}`,
+    body: `<div class="form">
+      <div><label>رقم الوارد (تلقائي)</label><input value="${esc(no)}" disabled></div>
+      <div><label>تاريخ الورود <span class="req">*</span></label><input type="date" name="date" value="${esc(rec.date)}"></div>
+      <div><label>رقم الكتاب</label><input name="refNo" value="${esc(rec.refNo || "")}"></div>
+      <div><label>تاريخه</label><input type="date" name="refDate" value="${esc(rec.refDate || "")}"></div>
+      <div class="full"><label>الجهة المرسلة <span class="req">*</span></label><input name="from" list="incfr" autocomplete="off" value="${esc(rec.from || "")}"><datalist id="incfr">${froms.map(x => `<option value="${esc(x)}">`).join("")}</datalist></div>
+      <div class="full"><label>الموضوع <span class="req">*</span></label><input name="subject" value="${esc(rec.subject || "")}"></div>
+      <div class="full"><label>المطلوب منّا</label><input type="hidden" name="need" value="${esc(rec.need)}"><div class="qchips">${INC_NEED.map(x => `<button type="button" class="btn ${x === rec.need ? "" : "sec"} sm" data-incn="${esc(x)}">${esc(x)}</button>`).join(" ")}</div></div>
+      <div class="incdue"><label>المهلة (أيام)</label><input type="number" name="days" min="0" max="365" value="${esc(days)}"></div>
+      <div class="incdue"><label>آخر موعد</label><input type="date" name="due" value="${esc(rec.due || addDays(rec.date, days))}"></div>
+      <div class="full"><label>أُحيل إلى (اختياري)</label><input name="to" value="${esc(rec.to || "")}" placeholder="الشعبة أو الموظف المعني"></div>
+      <div class="full"><label>ملاحظة (اختياري)</label><input name="note" value="${esc(rec.note || "")}"></div>
+      ${isNew ? "" : `<div><label>الحالة</label><select name="st">${opts([["open", "ينتظر الإنجاز"], ["done", "أُنجز"]], rec.done ? "done" : "open")}</select></div>
+      <div><label>رقم كتاب الجواب (الصادر)</label><input name="ansNo" value="${esc(rec.ansNo || "")}"></div>
+      <div><label>تاريخه</label><input type="date" name="ansDate" value="${esc(rec.ansDate || "")}"></div>`}</div>`,
+    onMount: el => {
+      const q = n => $(`[name="${n}"]`, el), dues = () => $$(".incdue", el).forEach(d => d.style.display = q("need").value === "للعلم فقط" ? "none" : "");
+      $$("[data-incn]", el).forEach(b => b.onclick = () => { q("need").value = b.dataset.incn; $$("[data-incn]", el).forEach(x => x.classList.toggle("sec", x !== b)); dues(); });
+      q("days").oninput = () => { if (q("date").value && q("days").value !== "") q("due").value = addDays(q("date").value, Number(q("days").value)); };
+      q("due").onchange = () => { if (q("date").value && q("due").value) q("days").value = Math.max(0, daysBetween(q("date").value, q("due").value)); };
+      q("date").onchange = () => q("days").oninput();
+      dues();
+    },
+    onOk: async el => {
+      const v = formVals(el);
+      if (!v.date) throw new Error("حدّد تاريخ الورود.");
+      if (!v.from) throw new Error("اكتب الجهة المرسلة.");
+      if (!v.subject) throw new Error("اكتب موضوع الكتاب.");
+      if (v.need === "للعلم فقط") v.due = "";
+      else { if (!v.due) throw new Error("حدّد مهلة الإجابة."); if (v.due < v.date) throw new Error("آخر موعد قبل تاريخ الورود."); }
+      const st = v.st; delete v.days; delete v.st;
+      const out = { ...rec, ...v };
+      if (st) { out.done = st === "done"; if (out.done && !out.ansDate) out.ansDate = t; }
+      await save("incoming", out);
+      toast(isNew ? "سُجّل الكتاب الوارد" : "حُفظ"); await load(); render();
+    },
+  });
+  if (!isNew) setTimeout(() => { const f = $(".modal-bg:last-child footer"); if (!f) return; const d = document.createElement("button"); d.className = "btn bad"; d.textContent = "حذف";
+    d.onclick = () => confirmBox(`حذف الكتاب الوارد «${esc(rec.subject)}»؟`, async () => { await del("incoming", rec.id); $$(".modal-bg").forEach(x => x.remove()); toast("حُذف"); await load(); render(); }); f.prepend(d); }, 0);
+}
+function doneInc(r) {
+  modal({
+    title: "إنجاز الكتاب الوارد",
+    body: `<p class="small muted" style="margin-top:0">${esc(r.subject)} — ${esc(r.from)}</p><div class="form">
+      <div><label>رقم كتاب الجواب (الصادر)</label><input name="ansNo" value="${esc(r.ansNo || "")}" placeholder="اختياري"></div>
+      <div><label>تاريخه</label><input type="date" name="ansDate" value="${esc(r.ansDate || today())}"></div></div>`,
+    ok: "✓ أُنجز",
+    onOk: async el => { const v = formVals(el); await save("incoming", { ...r, ...v, done: true, ansDate: v.ansDate || today() }); toast("أُنجز"); await load(); render(); },
+  });
 }
 function secCardE(e) {   // بطاقة التنسيب في ملف الموظف
   if (!SEC_DIR[e.secDir]) return "";

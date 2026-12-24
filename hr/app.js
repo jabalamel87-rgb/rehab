@@ -1588,13 +1588,15 @@ function adjustSalary(e) {
 const HIGH_DEG = e => ["phd", "master", "hdip"].includes(certAlwKey(e));
 const promoBase = e => e.lastPromotionDate || e.hireDate || "";
 const promoCourse = e => S.d.documents.filter(d => d.empId === e.id && d.kind === "دورة تدريبية" && /تخصصية/.test(d.subtype || "") && d.date >= promoBase(e)).sort((a, b) => b.date.localeCompare(a.date))[0];
-const promoCourseErr = e => HIGH_DEG(e) || promoCourse(e) ? null : `لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية${promoBase(e) ? " (" + fmt(promoBase(e)) + ")" : ""}. سجّلها من «+ كتاب / أمر» ← النوع «دورة تدريبية».`;
+// العناوين التي تكون الدورة لها اختيارية (سيف 2026-12-24): السائق بكل درجاته
+const COURSE_OPT = e => /سائق/.test(e.jobTitle || "");
+const promoCourseErr = e => HIGH_DEG(e) || COURSE_OPT(e) || promoCourse(e) ? null : `لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية${promoBase(e) ? " (" + fmt(promoBase(e)) + ")" : ""}. سجّلها من «+ كتاب / أمر» ← النوع «دورة تدريبية».`;
 function grantPromotion(e) {
   const d = dues(e); const g = Number(e.grade);
   modal({
     title: "ترقية — " + esc(e.name), size: "sm",
     body: `<div class="form" style="grid-template-columns:1fr"><p>من الدرجة <b>${g}</b> (المرحلة ${e.stage || "—"}) إلى الدرجة <b>${g - 1}</b></p>
-    ${HIGH_DEG(e) ? `<div class="lmsg info">حامل شهادة عليا: لا يحتاج دورة تدريبية.</div>` : promoCourse(e) ? `<div class="lmsg ok">الدورة التدريبية التخصصية: ${esc(promoCourse(e).subject || promoCourse(e).subtype)} (${fmt(promoCourse(e).date)})</div>` : `<div class="lmsg err">${promoCourseErr(e)}</div>`}
+    ${HIGH_DEG(e) ? `<div class="lmsg info">حامل شهادة عليا: لا يحتاج دورة تدريبية.</div>` : COURSE_OPT(e) && !promoCourse(e) ? `<div class="lmsg info">العنوان الوظيفي «${esc(e.jobTitle)}»: الدورة التدريبية اختيارية.</div>` : promoCourse(e) ? `<div class="lmsg ok">الدورة التدريبية التخصصية: ${esc(promoCourse(e).subject || promoCourse(e).subtype)} (${fmt(promoCourse(e).date)})</div>` : `<div class="lmsg err">${promoCourseErr(e)}</div>`}
     <div><label>المرحلة في الدرجة الجديدة</label><input type="number" min="1" max="${cfg().stagesPerGrade}" name="stage" value="${stageFor(g - 1, salaryOf(g, e.stage))}"><div class="hint">حسب سلّم رواتب 2008: الراتب الحالي ${money(salaryOf(g, e.stage))}، واقترح النظام أول مرحلة في الدرجة ${g - 1} يساوي راتبها ذلك أو يزيد عليه (${money(salaryOf(g - 1, stageFor(g - 1, salaryOf(g, e.stage))))}).</div></div>
     <div><label>تاريخ الترقية</label><input type="date" name="date" value="${d.promo && d.promo <= today() ? d.promo : today()}"></div>
     <div><label>العنوان الوظيفي الجديد</label><input name="jobTitle" value="${esc(titleFor(e, g - 1) || e.jobTitle)}">${titleFor(e, g - 1) ? `<div class="hint">مقترح تلقائياً من جدول العناوين الوظيفية للدرجة ${g - 1} (العنوان الحالي: ${esc(e.jobTitle)}).</div>` : `<div class="hint">العنوان الحالي غير موجود في جدول العناوين الوظيفية، فعدّله يدوياً إن لزم.</div>`}</div>

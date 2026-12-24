@@ -411,14 +411,14 @@ def promo_course_err(con, it):
         return None
     e = json.loads(er["data"])
     deg = e.get("degree") or {"phd": "phd", "master": "master"}.get(e.get("apptCert") or "", "")
-    if deg in HIGH_DEGS:
+    if deg in HIGH_DEGS or "سائق" in (e.get("jobTitle") or ""):   # السائق: الدورة اختيارية (سيف 2026-12-24)
         return None
     base = str(e.get("lastPromotionDate") or e.get("hireDate") or "")
     for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],)):
         d = json.loads(r["data"])
         if d.get("kind") == "دورة تدريبية" and "تخصصية" in (d.get("subtype") or "") and str(d.get("date") or "") >= base:
             return None
-    return f"{e.get('name') or ''}: لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية (حملة الشهادات العليا مستثنون)."
+    return f"{e.get('name') or ''}: لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية (يُستثنى حملة الشهادات العليا والسائق)."
 
 
 def att_rule_err(con, u, coll, od, it, batch):

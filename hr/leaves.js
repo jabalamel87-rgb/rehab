@@ -191,6 +191,8 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
   ev.sort((a, b) => sk(a).localeCompare(sk(b)));
   const sm = start.slice(0, 7), am = asOf.slice(0, 7), lastEv = ev.length ? ev[ev.length - 1].d.slice(0, 7) : sm, last = [am, lastEv, sm].sort().pop();
   let A = Number(e.openRegular ?? e.carryLeave ?? 0), M = 0, credit = 0, hAcc = 0, hDays = 0, hTot = 0, futA = 0, minA = A, out = null, i = 0;
+  // الساعات الزمنية المتمتع بها قبل العمل بالنظام دين على الموظف: كل 7 ساعات يوم يُطرح من الرصيد الافتتاحي، والكسر يُكمَل مع الزمنيات اللاحقة
+  const hDed = []; hAcc = Math.max(0, Number(e.openHours) || 0); while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; A -= 1; hDed.push({ d: start, id: "open", src: "a" }); } minA = A;
   const draws = {}, dr = (id, f, x) => { (draws[id] ||= { m: 0, a: 0, short: 0, mon: {} })[f] += x; };
   for (let m = sm; m <= last; m = ymAdd(m, 1)) {
     const sd = +start.slice(8, 10) || 1;
@@ -208,14 +210,14 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
       else if (x.k === "abroad") takeA(x.id, x.n);
       else { // الزمنية (ومنها ساعات التأخيرات الأربع الأولى) تُجمع، وكلما بلغت hoursPerDay ساعات يُستقطع يوم كامل من المتراكم، فإن لم يتوفر فمن الشهري
         hTot += x.n; hAcc += x.n;
-        while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; if (A >= 1 - 1e-9) takeA(x.id, 1); else if (M >= 1 - 1e-9) takeM(x.id, 1); else takeA(x.id, 1); } }
+        while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; const src = A >= 1 - 1e-9 || M < 1 - 1e-9 ? "a" : "m"; if (src === "a") takeA(x.id, 1); else takeM(x.id, 1); hDed.push({ d: x.d, id: x.id, src }); } }
     }
     if (m === am) out = { A, M, credit };
     if (m < last) A = Math.min(Number(P.regularMax) || 1e9, A + M); // ترحيل المتبقي من الشهري إلى المتراكم
   }
   if (!out) out = { A: Number(e.openRegular ?? e.carryLeave ?? 0), M: 0, credit: 0 };
   const accum = +(out.A - futA).toFixed(2), monthly = +out.M.toFixed(2);
-  return { accum, monthly, credit: out.credit, regular: +(accum + monthly).toFixed(2), minA, draws, xid, hourlyAcc: +hAcc.toFixed(2), hourlyDays: hDays, hourlyTotal: hTot };
+  return { accum, monthly, credit: out.credit, regular: +(accum + monthly).toFixed(2), minA, draws, xid, hourlyAcc: +hAcc.toFixed(2), hourlyDays: hDays, hourlyTotal: hTot, hDed };
 }
 function balances(e, asOf = today(), excludeId = null) {
   const P = LV(), start = balStart(e);
@@ -305,6 +307,7 @@ function validate(r) {
     if (hs.minA < -1e-4 && hs.minA < hb.minA - 1e-4) err.push(`لا يتوفر رصيد يغطي الإجازة الزمنية (المتراكم ${num(hb.accum)} يوم، والشهري المتبقي ${dayHrs(hb.monthly)}).`);
     info.push(open ? `تُسجَّل ساعة الخروج الآن وتبقى العودة مفتوحة، ويُقفلها موظف الإجازات بحضور الموظف عند عودته فتُثبَّت المدة. الساعات تُجمع، وكل ${P.hoursPerDay} ساعات يُستقطع يوم من المتراكم (وإن لم يتوفر فمن الشهري). المجمّع حالياً ${num(hb.hourlyAcc)} ساعة.`
       : `تُجمع الساعات، وكل ${P.hoursPerDay} ساعات يُستقطع يوم كامل من الرصيد المتراكم (${num(hb.accum)} يوم قبل الطلب)، وإن لم يتوفر فمن الشهري. المجمّع قبل هذا الطلب ${num(hb.hourlyAcc)} ساعة.`);
+    if (dd > 0 && !open) info.push(`بهذا الطلب تكتمل ${P.hoursPerDay} ساعات، فيُستقطع يوم واحد من الرصيد ويُشعَر الموظف وموظف الإجازات.`);
     warn.push(`الإجازة الزمنية لا تُسقط التأخير، وبصمة الانصراف تبقى إلزامية بين ${cfg().outFrom || "14:15"} و${cfg().outTo || "15:00"}.`);
   } else {
     if (!r.from || !r.to) return { err: ["حدّد تاريخ البداية والنهاية"], warn, info };
@@ -1021,12 +1024,35 @@ function lvGuide(b) {
 }
 
 /* ---------- واجهات الموظف ومسؤول الوحدة ---------- */
+// الأيام المستقطعة من الرصيد كلما اكتملت 7 ساعات زمنية (ومنها ساعات التأخير والزمنيات قبل النظام)
+function hrsDayMark(l) {
+  const e = emp(l.empId); if (!e || l.type !== "hourly" || !Number(l.hours) || DEAD.includes(l.status) || SICK_OPEN.includes(l.status)) return;
+  const n = regSim(e, today(), { ...l }, l.id).hourlyDays - regSim(e, today(), null, l.id).hourlyDays;
+  if (n > 0) l.hrsDay = n; else delete l.hrsDay;
+}
+// ساعات التأخير المحتسبة زمنية: إن أكملت 7 ساعات يُؤشَّر سجل البصمة ليُشعَر الموظف وموظف الإجازات
+function hrsDayMarkAtt(items) {
+  const by = {}; items.forEach(a => a && a.empId && a.date && (by[a.empId] ||= []).push(a));
+  Object.entries(by).forEach(([id, A]) => { const e = emp(id); if (!e) return;
+    const cnt = R => R.hDed.reduce((o, x) => (o[x.id] = (o[x.id] || 0) + 1, o), {});
+    const b0 = cnt(regSim(e)), keep = S.d.attendance, ids = new Set(A.map(a => a.id).filter(Boolean));
+    try { S.d.attendance = [...keep.filter(x => !(x.empId === id && (ids.has(x.id) || A.some(a => a.date === x.date)))), ...A]; const b1 = cnt(regSim(e));
+      A.forEach(a => { const k = "late:" + a.date, n = (b1[k] || 0) - (b0[k] || 0); if (n > 0) a.hrsDay = n; else if (!b1[k]) delete a.hrsDay; }); }
+    finally { S.d.attendance = keep; } });
+}
+function hourlyDedCard(e) {
+  const R = regSim(e); if (!R.hDed.length) return "";
+  const oN = R.hDed.filter(x => x.id === "open").length, rows = [...(oN ? [{ d: balStart(e), id: "open", src: "a" }] : []), ...R.hDed.filter(x => x.id !== "open")];
+  const why = x => x.id === "open" ? `زمنيات قبل العمل بالنظام: ${num(e.openHours)} ساعة = ${oN} يوم` : x.id.startsWith("late:") ? "ساعة تأخر" : (() => { const l = S.d.leaves.find(y => y.id === x.id); return `إجازة زمنية${l ? ` ${num(l.hours)} ساعة` : ""}`; })();
+  return `<details class="card"><summary><b>أيام استُقطعت عن الزمنيات (${R.hDed.length})</b> <span class="muted small">كل ${LV().hoursPerDay} ساعات = يوم</span></summary>
+  ${table(["التاريخ", "اكتملت الساعات بـ", "استُقطع من"], rows.reverse().map(x => `<tr><td>${fmt(x.d)}</td><td>${why(x)}</td><td>${x.src === "a" ? "المتراكم" : "الشهري"}</td></tr>`))}</details>`;
+}
 function leaveCards(e) {
   const P = LV(), b = balances(e), m = today().slice(0, 7);
   const u = monthUsage(e, m), lateM = autoLateHours(e.id, m + "-01", m + "-31");
   return kpi("الرصيد الشهري المتبقي", dayHrs(b.monthly), `من ${num(b.monthCredit)} أيام · ${MONTHS[+m.slice(5) - 1]} · تُستقطع منه الاعتيادية، والمتبقي آخر الشهر يُرحَّل إلى المتراكم`, b.monthly <= 0 ? "var(--bad)" : "var(--ok)") +
     kpi("الرصيد المتراكم", num(b.accum), `يوم · الحد الأعلى ${P.regularMax} · تُستقطع منه الزمنية، وللاعتيادية بطلب خطي`, "var(--ok)") +
-    kpi("الزمنية هذا الشهر", +P.hourlyMonthLimit ? `${num(u.hrs)}/${P.hourlyMonthLimit}` : num(u.hrs), `ساعة${lateM ? ` · منها ${lateM} تأخر` : ""} · من المتراكم`, +P.hourlyMonthLimit && u.hrs > P.hourlyMonthLimit ? "var(--bad)" : "var(--pri)") +
+    kpi("الزمنية المجمّعة", `${num(b.hourlyAcc)} ساعة`, `يُستقطع يوم عند ${P.hoursPerDay} ساعات · هذا الشهر: ${+P.hourlyMonthLimit ? `${num(u.hrs)}/${P.hourlyMonthLimit}` : num(u.hrs)} ساعة${lateM ? ` (منها ${lateM} تأخر)` : ""}`, +P.hourlyMonthLimit && u.hrs > P.hourlyMonthLimit ? "var(--bad)" : "var(--pri)") +
     (() => { const s = sickInfo(e); const aF = Math.max(0, Math.min(b.sickFull, s.r5F)), aH = Math.max(0, Math.min(b.sickHalf, s.r5H)); return kpi("المرضية المتاحة براتب تام", num(aF), `يوم خلال 5 سنوات (السقف ${P.sick5yFull}، استُخدم ${num(s.y5F)}) · دفعة واحدة حتى ${num(Math.min(aF, P.sickCaseFull))} (م 46)`, "var(--info)") + kpi("المرضية المتاحة بنصف راتب", num(aH), `يوم خلال 5 سنوات (السقف ${P.sick5yHalf}، استُخدم ${num(s.y5H)}) · دفعة واحدة حتى ${num(Math.min(aH, P.sickCaseHalf))} (م 46)`, "var(--info)"); })() +
     kpi(`الطارئة المتبقية (${today().slice(0, 4)})`, b.emergencyLeft, `من ${P.emergencyPerYear} أيام`, "var(--warn)") +
     (isF(e) ? kpi("رعاية الطفل المستخدمة", `${b.childcareUsed}/${P.childcareMaxTimes}`, "مرة خلال الخدمة", "var(--acc)") : "");
@@ -1066,7 +1092,7 @@ function pgMyLeaves(v) {
   const e = emp(S.me.empId); if (!e) { v.innerHTML = `<div class="empty">حسابك غير مرتبط بملف موظف.</div>`; return; }
   const cur = S.d.leaves.find(l => l.empId === e.id && l.status === "approved" && l.from <= today() && l.to >= today());
   v.innerHTML = `${cur ? `<div class="lmsg ok">أنت في إجازة ${esc(tn(cur))} حتى ${fmt(cur.to)}</div>` : ""}<div class="kpis">${leaveCards(e)}</div>
-  ${lateAbsCard(e)}${sickCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
+  ${lateAbsCard(e)}${hourlyDedCard(e)}${sickCard(e)}<div class="toolbar"><b>طلباتي</b><span class="grow"></span><button class="btn" id="nl">+ طلب إجازة</button></div><div class="card" style="padding:0">${leaveTable(S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from)), false)}</div>
   <p class="hint">الإجازة المرضية والطارئة يسجّلها موظف الإجازات في شعبة الموارد البشرية.</p>`;
   $("#nl").onclick = () => editLeave({ self: true }); bindLeaveRows(v);
   $$("[data-lateabs]", v).forEach(btn => btn.onclick = () => requestLateAbs(e, btn.dataset.lateabs));
@@ -1100,8 +1126,8 @@ function empLeavesTab(e) {
   const L = S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from));
   const sum = {}; L.filter(l => l.status === "approved").forEach(l => sum[l.type] = (sum[l.type] || 0) + (l.type === "hourly" ? Number(l.hours) : l.days));
   return `<div class="kpis">${leaveCards(e)}</div><div style="margin-bottom:10px">${Object.entries(sum).map(([k, x]) => pill(`${TYPES[k].n}: ${x}${k === "hourly" ? " ساعة" : " يوم"}`, "info")).join(" ")}</div>
-  <div class="toolbar no-print"><span class="muted small">تاريخ احتساب الرصيد: ${fmt(balStart(e))} · الرصيد الافتتاحي: ${num(e.openRegular ?? e.carryLeave ?? 0)} اعتيادية، ${num(e.openSickFull || 0)}/${num(e.openSickHalf || 0)} مرضية</span><span class="grow"></span>${can("leaves") ? `<button class="btn" id="nlE">+ تسجيل إجازة</button>` : ""}</div>
-  ${sickCard(e)}<div class="card" style="padding:0">${leaveTable(L, false)}</div>`;
+  <div class="toolbar no-print"><span class="muted small">تاريخ احتساب الرصيد: ${fmt(balStart(e))} · الرصيد الافتتاحي: ${num(e.openRegular ?? e.carryLeave ?? 0)} اعتيادية${+e.openHours ? ` · زمنيات قبل النظام ${num(e.openHours)} ساعة` : ""}، ${num(e.openSickFull || 0)}/${num(e.openSickHalf || 0)} مرضية</span><span class="grow"></span>${can("leaves") ? `<button class="btn" id="nlE">+ تسجيل إجازة</button>` : ""}</div>
+  ${hourlyDedCard(e)}${sickCard(e)}<div class="card" style="padding:0">${leaveTable(L, false)}</div>`;
 }
 // قسم الإجازات في لوحة موظف الإجازات
 function leaveClerkKpis() {

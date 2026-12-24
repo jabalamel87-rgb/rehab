@@ -54,7 +54,7 @@ COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions":
 # حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
                                      "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren", "allowCarry"},
-                      "leaves": {"balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
+                      "leaves": {"balDate", "openRegular", "openHours", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
                       "attendance": {"bioId", "centerJoinDate"},
                       "documents": {"notes"},
                       "salary": {"deductions", "alwMarital", "alwChildren", "degree", "marital", "children"}}
@@ -96,7 +96,7 @@ def _rec(con, coll, rid):
 LEAVE_CAPS = {"maternityBefore": 21, "maternityAfter": 51, "iddahDays": 130, "hajjDays": 30, "childcareFull": 180, "childcareHalf": 180,
               "childcareTwinsFull": 365, "longSickMax": 730, "regularPerInstance": 120, "emergencyPerYear": 7, "hourlyDayLimit": 0, "hourlyMonthLimit": 0,
               "monthLeaveCap": 3, "hoursPerDay": 7, "long5Years": 5, "carerYears": 2, "abroadMax": 15, "unpaidShortCenter": 60, "unpaidShortCareer": 730}
-LEAVE_N = {"long5": "الطويلة (خمس سنوات)", "carer": "المعيّن المتفرّغ", "regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
+LEAVE_N = {"hourly": "الزمنية", "long5": "الطويلة (خمس سنوات)", "carer": "المعيّن المتفرّغ", "regular": "الاعتيادية", "emergency": "الطارئة", "sick": "المرضية", "longsick": "المرضية الطويلة", "prenatal": "ما قبل الوضع",
            "postnatal": "ما بعد الوضع", "abroad": "الاعتيادية خارج العراق", "childcare": "رعاية الطفل", "iddah": "العدة", "hajj": "الحج", "unpaid": "بدون راتب"}
 LEAVE_DEAD = ("rejected", "cancelled", "closed_nogrant")
 
@@ -358,6 +358,8 @@ def save_notify(con, u, coll, od, it):
                 notify(con, to or managers(con), f"طلب إجازة جديد بانتظار موافقتك: {en}", "sup", lid, when, lt, skip=me)
             else:
                 notify(con, staff_with(con, "leaves"), f"طلب إجازة جديد: {en}", "hrleave", lid, when, lt, skip=me)
+        elif not od and u["role"] in ("admin", "hr") and it.get("status") in ("pending_paper", "open_hourly") and it.get("empId") != u["emp_id"]:
+            notify(con, users_of_emp(con, it.get("empId")), "سُجّلت لك إجازة بانتظار الاستمارة الموقّعة" if it["status"] == "pending_paper" else "سُجّل لك خروج زمني", "myleave", lid, when, lt, skip=me)
         elif od and it.get("status") != od.get("status"):
             if u["role"] in SELF_ROLES and it.get("status") == "cancelled":
                 notify(con, staff_with(con, "leaves"), f"سحب {en} طلب إجازته", "hrleave", lid, when, lt, skip=me)
@@ -368,7 +370,17 @@ def save_notify(con, u, coll, od, it):
                 notify(con, users_of_emp(con, it.get("empId")), LEAVE_ST[it["status"]], "myleave", lid, when, lt, skip=me)
         elif not od and u["role"] in ("admin", "hr") and it.get("status") in ("approved", "awaiting_report") and not it.get("fromInquiry"):
             notify(con, users_of_emp(con, it.get("empId")), "سُجّلت لك إجازة", "myleave", lid, when, lt, skip=me)
+        if it.get("type") == "hourly" and it.get("hrsDay") and not (od or {}).get("hrsDay") and it.get("status") not in ("rejected", "cancelled"):
+            h = it.get("hrsDay")
+            notify(con, users_of_emp(con, it.get("empId")), f"اكتملت لديك 7 ساعات زمنية، فاستُقطع {'يوم' if h == 1 else f'{h} أيام'} من رصيد إجازتك", "myleave", lid, when, lt, skip=me)
+            notify(con, staff_with(con, "leaves"), f"اكتملت 7 ساعات زمنية لـ {en}، فاستُقطع {'يوم' if h == 1 else f'{h} أيام'} من رصيده", "hrleave", lid, when, lt, skip=me)
     elif coll == "attendance":
+        if it.get("status") == "غائب" and (od or {}).get("status") != "غائب":
+            notify(con, users_of_emp(con, it.get("empId")), f"سُجّل عليك غياب يوم {'/'.join(reversed(str(it.get('date', '')).split('-')))}", "myinq", it["id"], "", skip=me)
+        if it.get("hrsDay") and not (od or {}).get("hrsDay"):
+            en, d = emp_name(con, it.get("empId")), '/'.join(reversed(str(it.get('date', '')).split('-')))
+            notify(con, users_of_emp(con, it.get("empId")), f"اكتملت لديك 7 ساعات زمنية بساعة تأخر يوم {d}، فاستُقطع يوم من رصيد إجازتك", "myleave", "", it.get("date", ""), skip=me)
+            notify(con, staff_with(con, "leaves"), f"اكتملت 7 ساعات زمنية لـ {en} بساعة تأخر يوم {d}، فاستُقطع يوم من رصيده", "hrleave", "", it.get("date", ""), skip=me)
         for f in ("inquiry", "inquiryIn"):
             a, b = (od or {}).get(f) or {}, it.get(f) or {}
             kind = "بصمة الانصراف" if f == "inquiry" else "التأخر صباحًا"
@@ -389,14 +401,14 @@ CHG_FIELDS = {"name": "الاسم", "empNo": "الرقم الوظيفي", "jobTi
               "lastAllowanceDate": "تاريخ آخر علاوة", "lastPromotionDate": "تاريخ آخر ترقية", "confirmDate": "التثبيت", "apptCert": "شهادة التعيين",
               "degree": "الشهادة", "marital": "الحالة الزوجية", "children": "عدد الأطفال", "alwMarital": "المخصصات الزوجية", "alwChildren": "مخصصات الأطفال",
               "deductions": "الاستقطاعات", "phone": "الهاتف", "address": "العنوان", "birthDate": "تاريخ الميلاد", "contractEnd": "انتهاء العقد",
-              "openRegular": "الرصيد الافتتاحي", "balDate": "تاريخ الرصيد", "openSickFull": "رصيد المرضية", "openSickHalf": "رصيد المرضية النصف"}
+              "openRegular": "الرصيد الافتتاحي", "openHours": "الساعات الزمنية السابقة", "balDate": "تاريخ الرصيد", "openSickFull": "رصيد المرضية", "openSickHalf": "رصيد المرضية النصف"}
 CHG_SKIP = {"updatedAt", "createdAt", "createdBy", "history", "id"}
 
 
 # الرقابة (لمدير الموارد البشرية): تُسجَّل العمليات التي تحتاج تدقيقاً في جدول audit بصيغة منظّمة
 # action = "رقابة: <النوع>"، detail = JSON {e: معرّف الموظف، n: اسمه، t: الوصف، lt: نوع الإجازة}
 OVS_EMP = ["grade", "stage", "hireDate", "lastAllowanceDate", "lastPromotionDate", "confirmDate", "employmentType", "status",
-           "deductions", "alwMarital", "alwChildren", "openRegular", "balDate", "openSickFull", "openSickHalf", "allowCarry"]
+           "deductions", "alwMarital", "alwChildren", "openRegular", "openHours", "balDate", "openSickFull", "openSickHalf", "allowCarry"]
 OVS_LBL = {"allowCarry": "المدة المدوّرة"}
 
 
@@ -495,7 +507,9 @@ def change_notify(con, u, coll, pairs):
         en = rec.get("name") if coll == "employees" else emp_name(con, eid)
         ref = eid if coll == "employees" else rec.get("id", "")
         if it is None:
-            title, mine = f"حذف {who} سجلاً من {CHG_COLL[coll]}: {en}", ""
+            title = f"حذف {who} سجلاً من {CHG_COLL[coll]}: {en}"
+            mine = {"documents": f"حُذف {rec.get('kind') or 'كتاب'} من سجلك", "promotions": f"حُذفت {rec.get('kind') or 'علاوة / ترقية'} من سجلك",
+                    "leaves": "حُذفت إجازة من سجلك", "exemptions": "أُلغي سماح خاص مسجّل لك", "duties": "أُلغي واجب رسمي مسجّل لك"}.get(coll, "")
         elif coll == "employees":
             if not od:
                 title, mine = f"أضاف {who} موظفاً جديداً: {en}", ""
@@ -505,15 +519,16 @@ def change_notify(con, u, coll, pairs):
                     continue
                 names = [CHG_FIELDS[k] for k in ch if k in CHG_FIELDS]
                 title = f"عدّل {who} بيانات {en}" + (": " + "، ".join(names[:6]) + ("…" if len(names) > 6 else "") if names else "")
-                mine = "حُدّثت بيانات ملفك الوظيفي" + (": " + "، ".join(names[:6]) if names else "")
+                sal = [k for k in ch if k in ("grade", "stage", "alwMarital", "alwChildren", "degree", "deductions", "allowCarry")]
+                mine = ("تغيّر راتبك" if sal else "حُدّثت بيانات ملفك الوظيفي") + (": " + "، ".join(names[:6]) if names else "")
         elif coll == "documents":
             k = it.get("kind") or "كتاب"
             title = f"{'أضاف' if not od else 'عدّل'} {who} {k} لـ {en}" + (f" ({it.get('subtype')})" if it.get("subtype") else "")
-            mine = f"صدر لك {k}" + (f": {it.get('subtype')}" if it.get("subtype") else "") + (f" بتاريخ {fmtd(it.get('date'))}" if it.get("date") else "") if not od else ""
+            mine = f"صدر لك {k}" + (f": {it.get('subtype')}" if it.get("subtype") else "") + (f" بتاريخ {fmtd(it.get('date'))}" if it.get("date") else "") if not od else f"عُدّل {k} في سجلك"
         elif coll == "promotions":
             k = it.get("kind") or "علاوة / ترقية"
             title = f"سجّل {who} {k} لـ {en}"
-            mine = f"سُجّلت لك {k}" + (f" إلى الدرجة {it.get('toGrade')} المرحلة {it.get('toStage')}" if it.get("toGrade") else "") if not od else ""
+            mine = f"سُجّلت لك {k}" + (f" إلى الدرجة {it.get('toGrade')} المرحلة {it.get('toStage')}" if it.get("toGrade") else "") if not od else f"عُدّلت {k} في سجلك"
         elif coll == "leaves":
             ln = LEAVE_N.get(it.get("type"), it.get("type") or ""); ln = ln[2:] if ln.startswith("ال") else ln
             if od and od.get("status") == it.get("status"):
@@ -522,12 +537,10 @@ def change_notify(con, u, coll, pairs):
                 title = f"{who}: {LEAVE_ST.get(it.get('status'), 'تغيّرت حالة')} — إجازة {en} ({ln})".replace("إجازتك", "الإجازة").replace("طلب إجازتك", "الطلب")
             else:
                 title = f"سجّل {who} إجازة {ln} لـ {en}"
-            mine = ""   # الموظف يُبلَّغ بحالة إجازته في save_notify
+            mine = f"عُدّلت إجازتك ({ln})" if od and od.get("status") == it.get("status") and any(od.get(k) != it.get(k) for k in ("type", "from", "to", "hours", "time")) else ""   # الحالة يُبلَّغ بها في save_notify
         else:
-            if len(pairs) > 1:
-                continue
             title = f"{'أضاف' if not od else 'عدّل'} {who} {CHG_COLL[coll]} لـ {en}"
-            mine = ""
+            mine = {"exemptions": f"{'سُجّل' if not od else 'عُدّل'} لك سماح خاص", "duties": f"{'سُجّل' if not od else 'عُدّل'} لك واجب رسمي"}.get(coll, "")
         if len(pairs) == 1:
             notify(con, staff, title, kind, ref, "", skip=me)
         if mine and eid:

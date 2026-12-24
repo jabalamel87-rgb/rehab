@@ -64,6 +64,8 @@ async function api(method, path, body) {
 }
 async function load() { const st = await api("GET", "/api/stamp").catch(() => null); S.d = await api("GET", "/api/data"); normLeaves(); if (st) LIVE.stamp = st.stamp; }
 async function save(coll, rec) {
+  if (coll === "leaves" && typeof hrsDayMark === "function") try { hrsDayMark(rec); } catch (x) {}
+  if (coll === "attendance" && typeof hrsDayMarkAtt === "function") try { hrsDayMarkAtt([rec]); } catch (x) {}
   const saved = await api("POST", `/api/c/${coll}`, rec);
   const arr = coll === "settings" ? null : S.d[coll];
   if (coll === "settings") S.d.settings = saved;
@@ -72,6 +74,7 @@ async function save(coll, rec) {
   return saved;
 }
 async function saveBulk(coll, items) {
+  if (coll === "attendance" && typeof hrsDayMarkAtt === "function") try { hrsDayMarkAtt(items); } catch (x) {}
   const saved = await api("POST", `/api/bulk/${coll}`, { items });
   saved.forEach(s => { const a = S.d[coll]; const i = a.findIndex(x => x.id === s.id); if (i >= 0) a[i] = s; else a.push(s); });
   liveRebase();
@@ -574,7 +577,7 @@ const EMP_FIELDS = () => {
     ["degree", "الشهادة الحالية (لمخصصات الشهادة والإجازة الدراسية)", "select", DEGREES],
     ["alwMarital", "يستحق المخصصات الزوجية (تُمنح لأحد الزوجين)", "select", [["", "لا"], ["1", "نعم"]]], ["alwChildren", "عدد الأطفال المشمولين بمخصصات الأطفال", "number"],
     ["sect", "أرصدة الإجازات الافتتاحية (من سجل الخدمة المدقّق)"],
-    ["balDate", "تاريخ احتساب الرصيد الافتتاحي", "date"], ["openRegular", "رصيد الاعتيادية الافتتاحي (يوم)", "number"], ["openSickFull", "رصيد المرضية التام الافتتاحي", "number"],
+    ["balDate", "تاريخ احتساب الرصيد الافتتاحي", "date"], ["openRegular", "رصيد الاعتيادية الافتتاحي (يوم)", "number"], ["openHours", "ساعات زمنية تمتّع بها قبل النظام ولم تُستقطع من رصيده (دين)", "number"], ["openSickFull", "رصيد المرضية التام الافتتاحي", "number"],
     ["openSickHalf", "رصيد المرضية النصف الافتتاحي", "number"], ["childcareCount", "مرات رعاية الطفل السابقة", "number"], ["hajjUsed", "تمتع بإجازة حج سابقاً", "select", [["", "لا"], ["1", "نعم"]]],
     ["bioId", "رقم البصمة في الجهاز (إن اختلف عن الرقم الوظيفي)", "text"],
     ["notes", "ملاحظات", "textarea", null, 0, 1],
@@ -582,7 +585,7 @@ const EMP_FIELDS = () => {
 };
 // حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_FIELDS_BY_PERM في server.py)
 const EMP_PERM_FIELDS = { promotions: ["grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate", "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren"],
-  leaves: ["balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"], attendance: ["bioId", "centerJoinDate"], documents: ["notes"], salary: ["alwMarital", "alwChildren", "degree", "marital", "children"] };
+  leaves: ["balDate", "openRegular", "openHours", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"], attendance: ["bioId", "centerJoinDate"], documents: ["notes"], salary: ["alwMarital", "alwChildren", "degree", "marital", "children"] };
 const empEditable = () => can("employees") ? null : new Set(Object.keys(EMP_PERM_FIELDS).filter(can).flatMap(p => EMP_PERM_FIELDS[p]));
 const canEditEmp = () => { const x = empEditable(); return !x || x.size > 0; };
 const EMP_FIELDS_FOR = () => { const x = empEditable(), F = EMP_FIELDS(); if (!x) return F; const out = []; let sect = null;
@@ -623,6 +626,7 @@ function editEmployee(rec = {}) {
       const v = formVals(el);
       const miss = EMP_FIELDS_FOR().filter(f => f[4] && !v[f[0]] && v[f[0]] !== 0).map(f => f[1]);
       if (miss.length) throw new Error("حقول مطلوبة: " + miss.join("، "));
+      if (v.openHours != null && v.openHours !== "" && Number(v.openHours) < 0) throw new Error("ساعات الزمنيات السابقة لا تكون سالبة.");
       if (v.empNo && S.d.employees.some(e => e.empNo === v.empNo && e.id !== rec.id)) throw new Error("الرقم الوظيفي مستخدم لموظف آخر");
       if (v.grade && (v.grade < 1 || v.grade > 10)) throw new Error("الدرجة يجب أن تكون بين 1 و10");
       if (v.stage && (v.stage < 1 || v.stage > maxStageOf({ ...rec, ...v }))) throw new Error("المرحلة خارج المدى");

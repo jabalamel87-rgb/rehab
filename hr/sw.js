@@ -1,6 +1,6 @@
 /* عامل الخدمة لنظام دوامي: يحفظ ملفات التطبيق ومحرّك بايثون على الجهاز ليفتح بسرعة.
    بيانات الموظفين لا تمر من هنا (تُحفظ في قاعدة البيانات المحلية للتطبيق وتتزامن مع Firestore). */
-const V = "hr-v92";
+const V = "hr-v93";
 const CORE = ["./", "index.html", "boot.js", "hr.js", "engine.js", "leader.js", "self.js", "app.js", "titles.js", "leaves.js", "letters.js", "archive.js", "assistant.js", "xl.js", "bulk.js", "tsearch.js", "autofill.js", "style.css",
   "py/server.py", "py/bridge.py", "assets/logo.png", "assets/moh-logo.png", "icon-192.png", "manifest.webmanifest",
   "../config.js", "../vendor/firebase.js", "../fonts/cairo.css",

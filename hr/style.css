@@ -422,3 +422,6 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 
 /* أزرار الكتب الرسمية في صف واحد */
 .lt-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.lt-acts .btn{padding-inline:6px;white-space:nowrap;font-size:14px}
+
+/* التذكيرات والمواعيد */
+.rm-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.rm-row:last-child{border-bottom:0}.rm-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}

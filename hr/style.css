@@ -419,3 +419,6 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .qchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.qchips button{border:1px solid #d9e2e0;border-radius:20px;padding:4px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;color:inherit}
 .qchips button.on{border-color:var(--pri);color:var(--pri);font-weight:700}
 .qbox{border:1px solid #d9e2e0;border-radius:12px;padding:12px;background:#fff;margin-bottom:10px}.qbox:last-child{margin-bottom:0}.qbox .q{font-size:13.5px;line-height:1.8}.qbox .m{font-size:12px;color:#7b8784;margin-bottom:4px}
+
+/* أزرار الكتب الرسمية في صف واحد */
+.lt-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.lt-acts .btn{padding-inline:6px;white-space:nowrap;font-size:14px}

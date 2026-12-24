@@ -316,6 +316,34 @@ def att_locked(s, rec):
         return ""
     ds = [rec.get("date")] if rec.get("date") else (_days(rec["from"], rec.get("to") or rec["from"]) if rec.get("from") and "kind" not in rec else [])
     return next((d[:7] for d in ds if d and d[:7] in L), "")
+TOP_THANKS_MAX, ALLOW_THANKS_MAX = 2, 3
+
+
+def _top_thanks(s):
+    return "رئيس الوزراء" in (s or "") or "رئيس الجمهورية" in (s or "")
+
+
+def doc_cap_err(con, it, batch_prev):
+    """منع صارم (سيف 2026-12-24): كتب شكر رئيس الوزراء ورئيس الجمهورية تُحتسب مرتين فقط خلال الخدمة،
+    والحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة 3 كتب. الكتاب الزائد يُرفض ما دام له قِدَم."""
+    if it.get("kind") != "كتاب شكر" or not (float(it.get("months") or 0) > 0) or not it.get("empId"):
+        return None
+    er = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (it["empId"],)).fetchone()
+    if not er:
+        return None
+    e = json.loads(er["data"])
+    mine = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],))]
+    mine = [x for x in mine if x.get("id") != it.get("id")] + [x for x in batch_prev if x.get("empId") == it["empId"]]
+    mine = [x for x in mine if x.get("kind") == "كتاب شكر" and float(x.get("months") or 0) > 0]
+    nm = e.get("name") or ""
+    if _top_thanks(it.get("subtype")) and sum(1 for x in mine if _top_thanks(x.get("subtype"))) >= TOP_THANKS_MAX:
+        return f"{nm}: استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة. يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+    base = max([x for x in (e.get("lastAllowanceDate") or e.get("hireDate"), e.get("lastAllowanceOrderDate")) if x] or [""])
+    if base and str(it.get("date") or "") >= base and sum(1 for x in mine if str(x.get("date") or "") >= base) >= ALLOW_THANKS_MAX:
+        return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+    return None
+
+
 def att_rule_err(con, u, coll, od, it, batch):
     role, s, t = u["role"], _rec(con, "settings", "main") or {}, now()[:10]
     if role not in ("admin", "hr"):
@@ -1754,6 +1782,14 @@ class H(BaseHTTPRequestHandler):
                             _e = att_rule_err(con, u, coll, _rec(con, coll, _id) if _id else None, _it, _batch)
                             if _e:
                                 return self.err(_e)
+                if coll == "documents" and role in ("admin", "hr"):
+                    _prev = []
+                    for _it in items:
+                        if isinstance(_it, dict):
+                            _e = doc_cap_err(con, _it, _prev)
+                            if _e:
+                                return self.err(_e)
+                            _prev.append(_it)
                 for it in items:
                     if not isinstance(it, dict):
                         continue

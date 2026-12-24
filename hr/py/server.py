@@ -41,6 +41,7 @@ WRITE = {
     "duties":     {"admin", "hr"},
     "settings":   {"admin"},
     "restcomps":  set(),   # تعويض يوم الاستراحة: عبر /api/restcomp فقط
+    "reminders":  {"admin", "hr"},   # التذكيرات والمواعيد (موظف الذاتية)
 }
 COLLECTIONS = list(WRITE.keys())
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
@@ -50,7 +51,7 @@ RULE_KEYS = {"leaves": {"leave"},
 ALL_PERMS = ["employees", "attendance", "leaves", "promotions", "documents", "reports", "salary"]
 COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions": "attendance", "duties": "attendance",
              "leaves": "leaves", "promotions": "promotions", "documents": "documents",
-             "letters": "documents", "parties": "documents"}
+             "letters": "employees", "parties": "employees", "reminders": "employees"}   # الصادر والأرشيف والتذكيرات: موظف الذاتية (طلب سيف)
 # الحقول التي يحق لغير موظف «الذاتية» تعديلها في ملف الموظف
 # حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
@@ -437,6 +438,64 @@ def leave_end_reminders(con):
             n = {"id": nid, "uid": uid, "title": title[:140], "text": text[:300], "kind": kind, "ref": lid, "lt": lt, "at": now(), "read": False}
             con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("notifs", nid, uid, json.dumps(n, ensure_ascii=False), now()))
             sent += 1
+    return sent
+
+
+SEC_WARN_DAYS = 10   # تذكير انتهاء التنسيب قبل عشرة أيام (طلب سيف 2026-12-24)
+
+
+def _notify_once(con, nid, uid, title, kind, ref, text):
+    nid = nid[:80]
+    if con.execute("SELECT 1 FROM records WHERE coll='notifs' AND id=?", (nid,)).fetchone():
+        return 0
+    n = {"id": nid, "uid": uid, "title": title[:140], "text": text[:300], "kind": kind, "ref": ref, "at": now(), "read": False}
+    con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("notifs", nid, uid, json.dumps(n, ensure_ascii=False), now()))
+    return 1
+
+
+def due_reminders(con):
+    """تذكيرات المواعيد (الهيكل التنظيمي الشهري، المواقف، الكتب الدورية) وانتهاء التنسيب.
+    تصل موظف الذاتية ومدير الموارد البشرية قبل الموعد بعدد الأيام المحدد، ومرة ثانية يوم الموعد. المعرّف ثابت فلا تكرار."""
+    td = date.today(); t0 = td.isoformat(); sent = 0
+    staff = staff_with(con, "employees")
+    dm = lambda x: "/".join(reversed(str(x)[:10].split("-")))
+    left = lambda d: (date.fromisoformat(d) - td).days
+    dn = lambda n: "يوم واحد" if n == 1 else "يومين" if n == 2 else f"{n} أيام" if 3 <= n <= 10 else f"{n} يوماً"
+    when = lambda n: "اليوم" if n == 0 else "غداً" if n == 1 else f"بعد {dn(n)}" if n > 0 else f"فات موعده بـ{dn(-n)}"
+    for r in con.execute("SELECT data FROM records WHERE coll='reminders'").fetchall():
+        m = json.loads(r["data"])
+        d = str(m.get("date") or "")[:10]
+        if m.get("done") or len(d) != 10:
+            continue
+        try:
+            n, b = left(d), int(m.get("before") or 0)
+        except Exception:
+            continue
+        if n > b or n < -30:
+            continue
+        stage = "0" if n <= 0 else "b"
+        for uid in staff:
+            sent += _notify_once(con, f"rmd{stage}-{m.get('id')}-{d}-{uid}", uid, f"تذكير: {m.get('title') or 'موعد'} ({when(n)})", "remind", m.get("id"),
+                                 f"الموعد {dm(d)}" + (f" · {m.get('note')}" if m.get("note") else ""))
+    for r in con.execute("SELECT data FROM records WHERE coll='employees'").fetchall():
+        e = json.loads(r["data"])
+        d = str(e.get("secTo") or "")[:10]
+        if e.get("secDir") not in ("out", "in") or len(d) != 10:
+            continue
+        try:
+            n = left(d)
+        except Exception:
+            continue
+        if n > SEC_WARN_DAYS or n < -30:
+            continue
+        stage = "0" if n <= 0 else "b"
+        kind_s = "منسّب منّا إلى" if e.get("secDir") == "out" else "منسّب إلينا من"
+        txt = f"{kind_s} {e.get('secEntity') or 'جهة أخرى'} · آخر يوم {dm(d)}"
+        for uid in staff:
+            sent += _notify_once(con, f"sec{stage}-{e.get('id')}-{d}-{uid}", uid, f"تذكير: ينتهي تنسيب {e.get('name') or ''} {when(n)}", "hr_employees", e.get("id"), txt)
+        for uid in users_of_emp(con, e.get("id")):
+            if uid not in staff:
+                sent += _notify_once(con, f"sec{stage}-{e.get('id')}-{d}-{uid}", uid, f"تذكير: ينتهي تنسيبك {when(n)}", "mysec", e.get("id"), txt)
     return sent
 
 
@@ -832,7 +891,7 @@ ARCH_KINDS = ("out", "in", "emp")
 
 
 def arch_ok(u):
-    return u["role"] == "admin" or (u["role"] == "hr" and "documents" in user_perms(u))
+    return u["role"] == "admin" or (u["role"] == "hr" and "employees" in user_perms(u))
 
 
 def arch_path(rel):
@@ -897,6 +956,10 @@ def backup_loop():
             today = date.today().isoformat()
             with db() as con:
                 leave_end_reminders(con)
+                try:
+                    due_reminders(con)
+                except Exception as ex:
+                    print("reminders:", ex)
                 try:
                     weekly_digest(con)
                 except Exception as ex:
@@ -1009,7 +1072,7 @@ class H(BaseHTTPRequestHandler):
                     dept_ids = {json.loads(r["data"])["id"] for r in con.execute("SELECT data FROM records WHERE coll='employees'")
                                 if json.loads(r["data"]).get("deptId") == dept} | supervised(con, u["emp_id"]) | {u["emp_id"]}
                 for c in COLLECTIONS:
-                    if c in ("letters", "parties") and (u["role"] not in ("admin", "hr") or (u["role"] == "hr" and "documents" not in user_perms(u))):
+                    if c in ("letters", "parties", "reminders") and (u["role"] not in ("admin", "hr") or (u["role"] == "hr" and "employees" not in user_perms(u))):
                         out[c] = []   # الكتب الرسمية لا تُعرض إلا لمن يملك صلاحيتها
                         continue
                     if u["role"] == "head" and c in ("employees", "leaves"):
@@ -1822,7 +1885,7 @@ class H(BaseHTTPRequestHandler):
                 label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
                          "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
                          "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",
-                         "letters": "الكتب الرسمية", "parties": "جهات المخاطبة"}[coll]
+                         "letters": "الكتب الرسمية", "parties": "جهات المخاطبة", "reminders": "التذكيرات والمواعيد"}[coll]
                 audit(con, uname, ("حفظ جماعي في " if parts[1] == "bulk" else "حفظ في ") + label,
                       ", ".join(str(s.get("name") or s.get("type") or s.get("date") or "") for s in saved[:5]))
             return self.send_json(saved if parts[1] == "bulk" else saved[0])

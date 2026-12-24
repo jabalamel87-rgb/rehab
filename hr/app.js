@@ -348,7 +348,7 @@ function navFor() {
   if (S.me.role === "manager") { const p = PAGES.manager.filter(x => x[0] !== "myleaves"); return own ? [...p.slice(0, 3), ...mine, ...p.slice(3)] : PAGES.manager; }
   if (S.me.role !== "hr") { const p = PAGES[S.me.role]; return mine.length ? [...p.slice(0, 4), ...mine, ...p.slice(4)] : p; }
   const all = PAGES.hr; const out = [["home", "لوحتي", "home"], all[1]];
-  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
+  [["attendance", "attendance"], ["leaves", "leaves"], ["promotions", "promotions"], ["documents", "documents"], ["reports", "reports"]].forEach(([pg, pm]) => { if (pg === "documents" ? (can("employees") || (can("documents") && !can("promotions"))) : can(pm)) out.push(all.find(x => x[0] === pg)); if (pg === "leaves") out.push(...mine); });
   return out;
 }
 
@@ -424,7 +424,7 @@ function changePassword(forced) {
 
 /* ================== الإشعارات والصورة الشخصية ================== */
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
-const NGO = { oversight: () => "#/oversight", attfix: () => "#/attendance", restcomp: () => "#/home", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
+const NGO = { remind: () => (S.sub.dc = "rem", "#/documents"), mysec: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", oversight: () => "#/oversight", attfix: () => "#/attendance", restcomp: () => "#/home", sinq: () => "#/home", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
   myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
   hr_promotions: () => "#/promotions", hr_documents: () => canSeePromo() ? (S.sub.pr = "docs", "#/promotions") : "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
@@ -570,8 +570,9 @@ function pgAdminHome(v) {
     <div class="grid g2"><div><h3 class="small">حسب الفئة الوظيفية</h3>${donut(countBy(act, e => e.category))}</div><div><h3 class="small">حسب الوحدة</h3>${hbars(countBy(act, e => e.deptId ? deptName(e.deptId) : "بلا وحدة"))}</div></div></details>`;
   v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">نظرة على عمل الموارد البشرية كله، واضغط أي بطاقة لتفاصيلها.</span></div>
   ${!wd ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
-  ${supCard()}${sqAdminCard()}${today1}${ov}${lv}${pr}${at}${st}`;
+  ${supCard()}${sqAdminCard()}${remCard()}${today1}${ov}${lv}${pr}${at}${st}`;
   $$("[data-ovk]", v).forEach(x => x.addEventListener("click", () => { S.sub.ovl = x.dataset.ovk; }, true));
+  remBind(v); $$("[data-rmgo]", v).forEach(a => a.addEventListener("click", () => { S.sub.dc = "rem"; }, true));
 }
 
 /* ---------- الرئيسية ---------- */
@@ -619,6 +620,9 @@ const EMP_FIELDS = () => {
     ["qualification", "التحصيل الدراسي", "text"], ["specialty", "الاختصاص الدقيق", "text"], ["employmentType", "نوع التعيين", "select", c.employmentTypes, 1],
     ["hireDate", "تاريخ التعيين", "date", null, 1], ["centerJoinDate", "تاريخ المباشرة في المركز", "date"], ["contractEnd", "تاريخ انتهاء العقد (لغير الملاك)", "date"],
     ["status", "الحالة الوظيفية", "select", ["مستمر", "مجاز طويلة", "منقول", "متقاعد", "مستقيل", "متوفى"]],
+    ["sect", "التنسيب (إن وُجد)"],
+    ["secDir", "التنسيب", "select", [["", "لا يوجد"], ["out", "منسّب منّا إلى جهة أخرى"], ["in", "منسّب إلينا من جهة أخرى"]]], ["secEntity", "الجهة", "text"],
+    ["secFrom", "بداية التنسيب", "date"], ["secTo", "نهاية التنسيب", "date"], ["secOrderNo", "رقم أمر التنسيب", "text"], ["secOrderDate", "تاريخ أمر التنسيب", "date"],
     ["sect", "الدرجة والعلاوات والإجازات"],
     ["grade", "الدرجة الوظيفية (1–10)", "number"], ["stage", "المرحلة (1–11)", "number"], ["lastAllowanceDate", "تاريخ آخر علاوة", "date"],
     ["lastPromotionDate", "تاريخ آخر ترقية", "date"], ["lastAllowanceOrderDate", "تاريخ صدور أمر آخر علاوة", "date"], ["lastPromotionOrderDate", "تاريخ صدور أمر آخر ترقية", "date"],
@@ -677,6 +681,8 @@ function editEmployee(rec = {}) {
       if (miss.length) throw new Error("حقول مطلوبة: " + miss.join("، "));
       if (v.openHours != null && v.openHours !== "" && Number(v.openHours) < 0) throw new Error("ساعات الزمنيات السابقة لا تكون سالبة.");
       if (v.empNo && S.d.employees.some(e => e.empNo === v.empNo && e.id !== rec.id)) throw new Error("الرقم الوظيفي مستخدم لموظف آخر");
+      if (v.secDir && (!v.secEntity || !v.secTo)) throw new Error("التنسيب: اكتب الجهة ونهاية التنسيب ليصل التذكير قبل انتهائه.");
+      if (v.secDir && v.secFrom && v.secTo && v.secFrom > v.secTo) throw new Error("التنسيب: نهاية التنسيب قبل بدايته.");
       if (v.grade && (v.grade < 1 || v.grade > 10)) throw new Error("الدرجة يجب أن تكون بين 1 و10");
       if (v.stage && (v.stage < 1 || v.stage > maxStageOf({ ...rec, ...v }))) throw new Error("المرحلة خارج المدى");
       { const x = v.jobTitle && v.grade ? ladderOf({ ...rec, ...v }) : null; if (x && x.g !== Number(v.grade)) throw new Error(`العنوان الوظيفي «${v.jobTitle}» مقرر للدرجة ${x.g} لا للدرجة ${v.grade}.`); }
@@ -723,7 +729,7 @@ function pgEmp(v, id) {
   let body = "";
   if (tab === "info") {
     const kv = (l, x) => `<div><span>${l}</span><b>${x || "—"}</b></div>`;
-    body = `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>
+    body = secCardE(e) + `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>
     <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle) + (titleHint(e) ? `<div class="small" style="color:var(--warn)">${esc(titleHint(e))}</div>` : ""))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType) + (isTrainee(e) ? " " + pill("متدرب", "warn") : ""))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${e.confirmDate ? kv("تاريخ التثبيت", fmt(e.confirmDate)) : ""}${e.grade && e.stage ? kv("الراتب الاسمي", money(salaryOf(e.grade, e.stage))) : ""}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
     ${e.notes ? `<p class="muted"><b>ملاحظات:</b> ${esc(e.notes)}</p>` : ""}</div>`;
   } else if (tab === "leaves") {
@@ -733,7 +739,7 @@ function pgEmp(v, id) {
   } else if (tab === "docs") {
     const D = S.d.documents.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date));
     body = `<div class="toolbar no-print"><span class="grow"></span>${canDocs() ? `<button class="btn" id="nd">+ كتاب / أمر</button>` : ""}</div>${docTable(D, false)}`;
-  } else if (tab === "arch" && can("documents") && typeof empArchiveTab === "function") {
+  } else if (tab === "arch" && can("employees") && typeof empArchiveTab === "function") {
     body = empArchiveTab(e);
   } else if (tab === "promo") {
     const P = S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date));
@@ -750,7 +756,7 @@ function pgEmp(v, id) {
    <a class="btn sec no-print" href="#/employees">رجوع</a><button class="btn sec no-print" onclick="window.print()">طباعة</button>
    ${S.me.role === "admin" ? `<button class="btn sec no-print" id="acct">حساب الدخول</button>` : ""}
    ${canEditEmp() ? `<button class="btn no-print" id="ed">تعديل البيانات</button>` : ""}${S.me.role === "admin" ? `<button class="btn bad no-print" id="dl">حذف</button>` : ""}</div></div>
-  ${tabs("emp", [["info", "البيانات"], ["leaves", "الإجازات"], ["att", "الدوام"], ["docs", "الكتب والعقوبات"], ["promo", "العلاوات والترقيات"]].concat(can("documents") && typeof empArchiveTab === "function" ? [["arch", "🗄️ الأرشيف"]] : []))}${body}`;
+  ${tabs("emp", [["info", "البيانات"], ["leaves", "الإجازات"], ["att", "الدوام"], ["docs", "الكتب والعقوبات"], ["promo", "العلاوات والترقيات"]].concat(can("employees") && typeof empArchiveTab === "function" ? [["arch", "🗄️ الأرشيف"]] : []))}${body}`;
   if (tab === "arch" && typeof bindEmpArchive === "function") bindEmpArchive(v);
   $("#ed") && ($("#ed").onclick = () => editEmployee({ ...e }));
   $("#dl") && ($("#dl").onclick = () => confirmBox(`حذف الموظف <b>${esc(e.name)}</b> نهائياً؟ يُفضّل تغيير حالته إلى (منقول/متقاعد) بدلاً من الحذف للحفاظ على السجل.`, async () => { await del("employees", e.id); toast("تم الحذف"); location.hash = "#/employees"; }, "حذف نهائي"));
@@ -1309,10 +1315,12 @@ function pgClerkHome(v) {
       kpi("الموظفون المستمرون", num(act.length), "", "var(--pri)") + kpi("ملفات ناقصة البيانات", num(inc.length), "", inc.length ? "var(--warn)" : "var(--ok)") + kpi("بلا قسم أو عنوان وظيفي", num(act.filter(e => !e.deptId || !e.jobTitle).length), "", "var(--mut)"),
       inc.length ? `<h3 class="small">ملفات تحتاج استكمال</h3>${table(["الموظف", "الحقول الناقصة"], inc.slice(0, 8).map(x => `<tr data-go="#/emp/${x.e.id}" style="cursor:pointer"><td>${person(x.e)}</td><td class="wrap">${x.m.map(m => pill(m, "warn")).join(" ")}</td></tr>`))}` : "",
       `<button class="btn sm" id="qemp">+ موظف جديد</button>`));
+    parts.unshift(remCard());
   }
   v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">هذه لوحتك تعرض ما يخص عملك فقط.</span></div>` +
     sqClerkCard() + (parts.length ? parts.join("") : `<div class="empty">لم تُمنح أي صلاحية بعد. راجع مدير الموارد البشرية.</div>`);
   $$("[data-tabgo]", v).forEach(a => a.onclick = () => { S.sub.at = a.dataset.tabgo.split(":")[1]; });
+  remBind(v); $$("[data-rmgo]", v).forEach(a => a.addEventListener("click", () => { S.sub.dc = "rem"; }, true));
   $$("[data-qduty]", v).forEach(b => b.onclick = () => { const [id, d] = b.dataset.qduty.split("|"); editDuty({ empId: id, from: d, to: d }); });
   $("#qleave") && ($("#qleave").onclick = () => editLeave());
   $("#qsick") && ($("#qsick").onclick = () => editLeave({ type: "sick" }));
@@ -1682,12 +1690,13 @@ function editDoc(rec = {}) {
 }
 function pgDocuments(v) {
   // طلب سيف 2026-12-24: سجل الكتب والعقوبات انتقل إلى صفحة العلاوات والترقيات، وبقي هنا الصادر والأرشيف
-  const L = [...(canSeePromo() ? [] : [["rec", "📑 الكتب والعقوبات"]]), ...(can("documents") && typeof pgLetters === "function" ? [["let", "✉️ الكتب الرسمية"]] : []), ...(typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : [])];
+  const L = [...(canSeePromo() ? [] : [["rec", "📑 الكتب والعقوبات"]]), ...(can("employees") && typeof pgLetters === "function" ? [["let", "✉️ الكتب الرسمية"]] : []), ...(can("employees") && typeof pgArchive === "function" ? [["arc", "🗄️ الأرشيف الإلكتروني"]] : []), ...(canRem() ? [["rem", "⏰ التذكيرات والمواعيد"]] : [])];
   if (!L.length) return docRecords(v);
   let cur = curTab("dc", L[0][0]); if (!L.some(x => x[0] === cur)) cur = S.sub.dc = L[0][0];
   const dtabs = L.length > 1 ? tabs("dc", L) : "";
   if (cur === "let") { v.innerHTML = dtabs + `<div id="ltbox"></div>`; return pgLetters($("#ltbox", v)); }
   if (cur === "arc") { v.innerHTML = dtabs + `<div id="arcbox"></div>`; return pgArchive($("#arcbox", v)); }
+  if (cur === "rem") { v.innerHTML = dtabs + `<div id="rmbox"></div>`; return pgReminders($("#rmbox", v)); }
   v.innerHTML = dtabs + `<div id="docbox"></div>`; docRecords($("#docbox", v));
 }
 const canSeePromo = () => S.me.role !== "hr" || can("promotions");
@@ -2130,4 +2139,88 @@ function ovLogTab(b) {
   <div class="card" style="padding:0">${OV.A.length ? OV.A.map(a => { const d = ovJ(a.detail), txt = d ? `${d.n ? d.n + " — " : ""}${d.lt ? (TYPES[d.lt]?.n || d.lt) + " " : ""}${d.t || ""}` : a.detail || "";
     return `<div class="tk-row" data-tq="${esc((ovWho(a.user) + " " + a.user + " " + a.action + " " + txt + " " + a.at).toLowerCase())}"><div class="grow"><b>${esc(ac(a))}</b> <span class="small muted">· ${esc(ovWho(a.user))}</span><div class="small muted">${esc(txt)}</div></div><span class="small muted" dir="ltr">${esc(String(a.at).slice(0, 16).replace("T", " "))}</span></div>`; }).join("") : `<div class="empty">لا توجد عمليات</div>`}</div>
   <p class="hint">آخر 3000 عملية: الدخول، والحفظ، والحذف، والأرشيف، والموافقات، وعمليات الرقابة.</p>`;
+}
+
+/* ---------- التذكيرات والمواعيد والتنسيب (مهام موظف الذاتية) — طلب سيف 2026-12-24 ---------- */
+const REM_REP = [["once", "مرة واحدة"], ["weekly", "أسبوعي"], ["monthly", "شهري"], ["quarterly", "كل 3 أشهر"], ["yearly", "سنوي"]];
+const REM_PRESETS = ["الهيكل التنظيمي الشهري", "موقف الاعتداءات على الملاكات الصحية"];
+const SEC_DIR = { out: "منسّب منّا إلى جهة أخرى", in: "منسّب إلينا من جهة أخرى" };
+const SEC_WARN = 10;   // التذكير قبل انتهاء التنسيب بعشرة أيام
+const canRem = () => S.me.role === "admin" || can("employees");
+function remNext(r) {   // الموعد التالي بعد الإنجاز
+  const m = { monthly: 1, quarterly: 3, yearly: 12 }[r.rep];
+  if (r.rep === "weekly") return addDays(r.date, 7);
+  if (!m) return null;
+  const day = Number(r.day || r.date.slice(8)); let y = Number(r.date.slice(0, 4)), mo = Number(r.date.slice(5, 7)) + m;
+  while (mo > 12) { mo -= 12; y++; }
+  const last = new Date(y, mo, 0).getDate();
+  return `${y}-${String(mo).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+const remLeft = d => daysBetween(today(), d);
+const dayN = n => n === 1 ? "يوم واحد" : n === 2 ? "يومين" : n >= 3 && n <= 10 ? n + " أيام" : n + " يوماً";
+const remTag = n => n < 0 ? pill(`فات موعده بـ${dayN(-n)}`, "bad") : n === 0 ? pill("اليوم", "bad") : n === 1 ? pill("غداً", "warn") : pill(`بعد ${dayN(n)}`, n <= 10 ? "warn" : "");
+function remItems() {
+  const L = (S.d.reminders || []).filter(r => !r.done && r.date).map(r => ({ k: "rem", r, title: r.title, date: r.date, before: Number(r.before ?? 2),
+    sub: `${(REM_REP.find(x => x[0] === r.rep) || REM_REP[0])[1]} · الموعد ${fmt(r.date)} · التذكير قبل ${dayN(Number(r.before ?? 2))}` }));
+  S.d.employees.filter(e => SEC_DIR[e.secDir] && e.secTo).forEach(e => L.push({ k: "sec", e, title: `انتهاء تنسيب: ${e.name}`, date: e.secTo, before: SEC_WARN,
+    sub: `${SEC_DIR[e.secDir]}${e.secEntity ? " · " + e.secEntity : ""} · ينتهي ${fmt(e.secTo)}` }));
+  return L.sort((a, b) => a.date.localeCompare(b.date));
+}
+function remRows(L) {
+  return L.map(x => `<div class="rm-row"><div class="grow"><b>${esc(x.title)}</b><div class="small muted">${esc(x.sub)}</div></div><div class="rm-act">${remTag(remLeft(x.date))}
+    ${x.k === "rem" ? (canRem() ? `<button class="btn sm" data-rmdone="${x.r.id}">✓ أُنجز</button><button class="btn sec sm" data-rmed="${x.r.id}">تعديل</button>` : "") : `<a class="btn sec sm" href="#/emp/${x.e.id}">الملف</a>`}</div></div>`).join("");
+}
+function remBind(v) {
+  $$("[data-rmed]", v).forEach(b => b.onclick = () => editRem({ ...(S.d.reminders || []).find(r => r.id === b.dataset.rmed) }));
+  $$("[data-rmdone]", v).forEach(b => b.onclick = guard(async () => {
+    const r = (S.d.reminders || []).find(x => x.id === b.dataset.rmdone); const nx = remNext(r);
+    await save("reminders", nx ? { ...r, date: nx, lastDone: today() } : { ...r, done: true, lastDone: today() });
+    toast(nx ? "أُنجز. الموعد القادم " + fmt(nx) : "أُنجز"); await load(); render();
+  }));
+}
+function remCard() {   // بطاقة الرئيسية: ما فات موعده وما اقترب
+  if (!canRem()) return "";
+  const L = remItems().filter(x => remLeft(x.date) <= Math.max(x.before, 0));
+  if (!L.length) return "";
+  return `<div class="card" style="border-top:4px solid var(--warn)"><h3>⏰ تذكيرات ومواعيد <span class="sp"></span><a class="btn sm sec" href="#/documents" data-rmgo="1">كل المواعيد</a></h3>${remRows(L)}</div>`;
+}
+function pgReminders(v) {
+  const L = remItems(), late = L.filter(x => remLeft(x.date) < 0).length, soon = L.filter(x => { const n = remLeft(x.date); return n >= 0 && n <= 10; }).length;
+  v.innerHTML = `${canRem() ? `<div class="lt-acts" style="grid-template-columns:1fr"><button class="btn" id="rmnew">+ موعد جديد</button></div>` : ""}
+    <div class="kpis">${kpi("فات موعدها", num(late), "", late ? "var(--bad)" : "var(--ok)")}${kpi("خلال 10 أيام", num(soon), "", soon ? "var(--warn)" : "var(--ok)")}${kpi("كل المواعيد", num(L.length), "", "var(--pri)")}</div>
+    <div class="card">${L.length ? remRows(L) : `<div class="empty">لا توجد مواعيد بعد. اضغط «+ موعد جديد».</div>`}</div>
+    <p class="hint">يصل التذكير إلى موظف الذاتية ومدير الموارد البشرية في الجرس. تذكير التنسيب يصل قبل انتهائه بـ${dayN(SEC_WARN)}، ويصل الموظف نفسه أيضاً.</p>`;
+  $("#rmnew") && ($("#rmnew").onclick = () => editRem());
+  remBind(v);
+}
+function editRem(rec = {}) {
+  const isNew = !rec.id; rec = { rep: "monthly", before: 2, date: "", ...rec };
+  modal({
+    title: isNew ? "موعد جديد" : "تعديل الموعد",
+    body: `<div class="form">
+      <div class="full"><label>العنوان <span class="req">*</span></label><input name="title" list="rmpre" value="${esc(rec.title || "")}" placeholder="مثال: الهيكل التنظيمي الشهري"><datalist id="rmpre">${REM_PRESETS.map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+        <div class="qchips" style="margin-top:6px">${REM_PRESETS.map(x => `<button type="button" class="btn sec sm" data-rmp="${esc(x)}">${esc(x)}</button>`).join(" ")}</div></div>
+      <div><label>يتكرر</label><select name="rep">${opts(REM_REP, rec.rep)}</select></div>
+      <div><label>الموعد القادم <span class="req">*</span></label><input type="date" name="date" value="${esc(rec.date)}"></div>
+      <div><label>التذكير قبل (يوم)</label><input type="number" name="before" min="0" max="60" value="${esc(rec.before)}"></div>
+      <div class="full"><label>ملاحظة (اختياري)</label><input name="note" value="${esc(rec.note || "")}" placeholder="الجهة المرسل إليها أو أي تفصيل"></div></div>`,
+    onMount: el => { $$("[data-rmp]", el).forEach(b => b.onclick = () => { $('[name="title"]', el).value = b.dataset.rmp; }); },
+    onOk: async el => {
+      const v = formVals(el);
+      if (!v.title) throw new Error("اكتب عنوان الموعد.");
+      if (!v.date) throw new Error("حدّد الموعد القادم.");
+      const before = Math.max(0, Math.min(60, Number(v.before ?? 2)));
+      await save("reminders", { ...rec, ...v, before, day: Number(v.date.slice(8)), done: false });
+      toast("حُفظ الموعد"); await load(); render();
+    },
+  });
+  if (!isNew) setTimeout(() => { const f = $(".modal-bg:last-child footer"); if (!f) return; const d = document.createElement("button"); d.className = "btn bad"; d.textContent = "حذف";
+    d.onclick = () => confirmBox(`حذف الموعد «${esc(rec.title)}»؟`, async () => { await del("reminders", rec.id); $$(".modal-bg").forEach(x => x.remove()); toast("حُذف"); await load(); render(); }); f.prepend(d); }, 0);
+}
+function secCardE(e) {   // بطاقة التنسيب في ملف الموظف
+  if (!SEC_DIR[e.secDir]) return "";
+  const n = e.secTo ? remLeft(e.secTo) : null;
+  return `<div class="card" style="border-inline-start:4px solid var(--info)"><h3>التنسيب ${n != null && n <= SEC_WARN ? remTag(n) : ""}</h3><div class="kv">
+    <div><span>النوع</span><b>${SEC_DIR[e.secDir]}</b></div><div><span>الجهة</span><b>${esc(e.secEntity) || "—"}</b></div>
+    <div><span>المدة</span><b>${fmt(e.secFrom) || "—"} — ${fmt(e.secTo) || "—"}</b></div><div><span>الأمر</span><b>${esc(e.secOrderNo) || "—"}${e.secOrderDate ? " في " + fmt(e.secOrderDate) : ""}</b></div></div></div>`;
 }

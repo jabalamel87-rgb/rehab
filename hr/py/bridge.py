@@ -331,6 +331,10 @@ def leave_reminders():
     with S.db() as con:
         n = S.leave_end_reminders(con)
         try:
+            n += S.due_reminders(con)
+        except Exception as ex:
+            print("reminders:", ex)
+        try:
             n += S.weekly_digest(con)
         except Exception as ex:
             print("digest:", ex)

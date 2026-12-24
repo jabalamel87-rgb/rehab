@@ -393,6 +393,93 @@ CHG_FIELDS = {"name": "الاسم", "empNo": "الرقم الوظيفي", "jobTi
 CHG_SKIP = {"updatedAt", "createdAt", "createdBy", "history", "id"}
 
 
+# الرقابة (لمدير الموارد البشرية): تُسجَّل العمليات التي تحتاج تدقيقاً في جدول audit بصيغة منظّمة
+# action = "رقابة: <النوع>"، detail = JSON {e: معرّف الموظف، n: اسمه، t: الوصف، lt: نوع الإجازة}
+OVS_EMP = ["grade", "stage", "hireDate", "lastAllowanceDate", "lastPromotionDate", "confirmDate", "employmentType", "status",
+           "deductions", "alwMarital", "alwChildren", "openRegular", "balDate", "openSickFull", "openSickHalf", "allowCarry"]
+OVS_LBL = {"allowCarry": "المدة المدوّرة"}
+
+
+def _ovs_v(x):
+    if x in (None, ""):
+        return "—"
+    if isinstance(x, bool):
+        return "نعم" if x else "لا"
+    if isinstance(x, (dict, list)):
+        return json.dumps(x, ensure_ascii=False)[:40]
+    return str(x)[:40]
+
+
+def ovs_audit(con, u, coll, od, it):
+    uname = u["username"]
+    rec = it or od or {}
+    eid = rec.get("id") if coll == "employees" else rec.get("empId")
+    en = (rec.get("name") if coll == "employees" else emp_name(con, eid)) or ""
+    out = []
+    if it is None:
+        what = {"leaves": "إجازة", "attendance": "سجل دوام", "promotions": "علاوة / ترقية", "documents": "كتاب / أمر", "employees": "ملف موظف",
+                "duties": "واجب رسمي", "exemptions": "سماح خاص"}.get(coll)
+        if what:
+            out.append(("حذف", f"{what}" + (f" {rec.get('kind') or rec.get('subtype') or ''}" if coll in ("promotions", "documents") else "")
+                        + (f" بتاريخ {rec.get('date') or rec.get('from') or ''}" if (rec.get('date') or rec.get('from')) else "")))
+    elif coll == "employees" and od:
+        ch = [f"{OVS_LBL.get(k) or CHG_FIELDS.get(k, k)}: {_ovs_v(od.get(k))} ← {_ovs_v(it.get(k))}" for k in OVS_EMP if od.get(k) != it.get(k)]
+        if ch:
+            out.append(("تعديل حساس", "؛ ".join(ch)))
+    elif coll == "leaves":
+        span = f"{it.get('from') or ''}" + (f" إلى {it.get('to')}" if it.get("to") and it.get("to") != it.get("from") else "")
+        if it.get("archived") and not (od or {}).get("archived"):
+            out.append(("أرشفة إجازة", f"{span} ({it.get('days') or it.get('hours') or ''})"))
+        if it.get("capOk") and not (od or {}).get("capOk"):
+            out.append(("تجاوز الرصيد الشهري", f"{span} بطلب خطي"))
+    elif coll == "attendance" and od and str(od.get("source") or "").startswith("بصمة"):
+        ch = [f"{lb}: {_ovs_v(od.get(k))} ← {_ovs_v(it.get(k))}" for k, lb in (("in", "الحضور"), ("out", "الانصراف"), ("status", "الحالة")) if od.get(k) != it.get(k)]
+        if ch:
+            out.append(("تعديل بصمة", f"يوم {it.get('date') or ''}: " + "؛ ".join(ch)))
+    for kind, txt in out:
+        d = {"e": eid or "", "n": en, "t": txt}
+        if coll == "leaves":
+            d["lt"] = rec.get("type") or ""
+        audit(con, uname, "رقابة: " + kind, json.dumps(d, ensure_ascii=False))
+
+
+def weekly_digest(con):
+    """خلاصة أسبوعية لمدير الموارد البشرية بالمتأخرات (مرة لكل أسبوع يبدأ بالأحد؛ المعرّف ثابت فلا تكرار)."""
+    from datetime import timedelta
+    td = date.today(); sun = td - timedelta(days=(td.weekday() + 1) % 7)
+    admins = [r["id"] for r in con.execute("SELECT id FROM users WHERE role='admin' AND active=1")]
+    if not admins:
+        return 0
+    t0, t3 = td.isoformat(), (td - timedelta(days=3)).isoformat()
+    SL = dict(((_rec(con, "settings", "main") or {}).get("leave")) or {})
+    sod = (td - timedelta(days=int(SL.get("sickFormOverdueDays") or 1))).isoformat()
+    paper = op = sick = inq = 0
+    for r in con.execute("SELECT data FROM records WHERE coll IN ('leaves')").fetchall():
+        l = json.loads(r["data"]); st = l.get("status")
+        if st == "pending_paper" and str(l.get("createdAt") or l.get("from") or "")[:10] <= t3:
+            paper += 1
+        elif st == "open_hourly" and (l.get("from") or "") < t0:
+            op += 1
+        elif st == "referred" and (l.get("from") or "") <= sod:
+            sick += 1
+    for r in con.execute("SELECT data FROM records WHERE coll='attendance'").fetchall():
+        a = json.loads(r["data"])
+        inq += sum(1 for k in ("inquiryIn", "inquiry") if (a.get(k) or {}).get("status") == "answered")
+    parts = [x for x in (paper and f"{paper} استمارة معلّقة أكثر من 3 أيام", op and f"{op} خروج زمني لم يُقفل",
+                         sick and f"{sick} حالة مرضية متأخرة", inq and f"{inq} استفسار بصمة بانتظار القرار") if x]
+    text = ("، ".join(parts) + ". ") if parts else "لا متأخرات في الإجازات والبصمة. "
+    text += "التفاصيل والعلاوات المتأخرة وأداء الموظفين في صفحة «الرقابة»."
+    sent = 0
+    for uid in admins:
+        nid = f"wk-{sun.isoformat()}-{uid}"[:80]
+        if con.execute("SELECT 1 FROM records WHERE coll='notifs' AND id=?", (nid,)).fetchone():
+            continue
+        n = {"id": nid, "uid": uid, "title": "الخلاصة الأسبوعية للرقابة", "text": text[:300], "kind": "oversight", "ref": "", "lt": "", "at": now(), "read": False}
+        con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("notifs", nid, uid, json.dumps(n, ensure_ascii=False), now()))
+        sent += 1
+    return sent
+
+
 def change_notify(con, u, coll, pairs):
     if u["role"] not in ("admin", "hr") or coll not in CHG_COLL or not pairs:
         return
@@ -699,6 +786,10 @@ def backup_loop():
             today = date.today().isoformat()
             with db() as con:
                 leave_end_reminders(con)
+                try:
+                    weekly_digest(con)
+                except Exception as ex:
+                    print("digest:", ex)
             if done_day != today and datetime.now().strftime("%H:%M") >= bt:
                 do_backup("auto")
                 done_day = today
@@ -888,7 +979,7 @@ class H(BaseHTTPRequestHandler):
             if u["role"] != "admin":
                 return self.err("غير مسموح", 403)
             with db() as con:
-                rows = con.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300").fetchall()
+                rows = con.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 3000").fetchall()
             return self.send_json([dict(r) for r in rows])
         if p == "/api/backups":
             if u["role"] != "admin":
@@ -1263,6 +1354,10 @@ class H(BaseHTTPRequestHandler):
                     except Exception as ex:
                         print("notify:", ex)
                     audit(con, uname, f"حذف من {coll}", od.get("name") or od.get("type") or rid)
+                    try:
+                        ovs_audit(con, u, coll, od, None)
+                    except Exception as ex:
+                        print("ovs:", ex)
                     return self.send_json({"ok": True})
                 saved, chg = [], []
                 for it in items:
@@ -1376,6 +1471,10 @@ class H(BaseHTTPRequestHandler):
                                 (coll, it["id"], it.get("empId") if coll != "employees" else it["id"],
                                  json.dumps(it, ensure_ascii=False), now()))
                     saved.append(it); chg.append((od, it))
+                    try:
+                        ovs_audit(con, u, coll, od, it)
+                    except Exception as ex:
+                        print("ovs:", ex)
                     try:
                         save_notify(con, u, coll, od, it)
                     except Exception as ex:   # الإشعار لا يُفشل الحفظ

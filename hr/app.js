@@ -35,6 +35,7 @@ const I = { // أيقونات بسيطة
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
 };
 const icon = (k, sz = 19) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
 
@@ -352,7 +353,7 @@ function navFor() {
 const MINE = [["me", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]];
 const ownAcc = () => ["admin", "hr", "manager"].includes(S.me?.role) && !!S.me?.empId;
 const PAGES = {
-  admin: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
+  admin: [["home", "الرئيسية", "home"], ["oversight", "الرقابة", "eye"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"], ["settings", "الإعدادات", "gear"]],
   hr: [["home", "الرئيسية", "home"], ["employees", "الموظفون", "users"], ["attendance", "الدوام والحضور", "clock"], ["leaves", "الإجازات", "leave"], ["promotions", "العلاوات والترقيات", "up"], ["documents", "الكتب والأوامر", "doc"], ["reports", "التقارير", "chart"]],
   employee: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["myatt", "دوامي", "clock"]],
   head: [["home", "ملفي", "me"], ["myleaves", "إجازاتي", "leave"], ["unit", "إجازات الشعبة", "users"], ["myatt", "دوامي", "clock"]],
@@ -386,7 +387,7 @@ function render() { setTimeout(() => keepTabs(), 0);
   bellSync();
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");
-  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
+  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, oversight: pgOversight, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
   v.onclick = e => {
     const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"), sl = t.parentElement.scrollLeft; S.sub[k] = val; render(); keepTabs(k, sl); return; }
     const g = e.target.closest("[data-go]"); if (g && !e.target.closest("button,a,input,select")) location.hash = g.dataset.go;
@@ -420,7 +421,7 @@ function changePassword(forced) {
 
 /* ================== الإشعارات والصورة الشخصية ================== */
 // كل إشعار يحمل kind يحدد الصفحة التي يفتحها حسب دور المستخدم
-const NGO = { sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
+const NGO = { oversight: () => "#/oversight", sup: () => S.me.role === "head" ? "#/unit" : "#/home", myleave: () => "#/myleaves", hrleave: () => "#/leaves", myinq: () => "#/myatt", hrinq: () => "#/attendance",
   myfile: () => ["employee", "head"].includes(S.me.role) ? "#/home" : "#/me", hr_employees: n => n.ref && emp(n.ref) ? "#/emp/" + n.ref : "#/employees", hr_leaves: () => "#/leaves", hr_attendance: () => "#/attendance",
   hr_promotions: () => "#/promotions", hr_documents: () => "#/documents", hr_exemptions: () => "#/attendance", hr_duties: () => "#/attendance" };
 const notifs = () => S.d?.notifs || [];
@@ -1788,4 +1789,88 @@ function quickEmp(id, ctx) {
   el.addEventListener("click", ev => { if (ev.target === el || ev.target.closest("[data-close]")) close(); });
   $$("[data-sq]", el).forEach(b => b.onclick = () => { close(); S.qBack = [e.id, ctx]; setTimeout(() => { if (!document.querySelector(".modal-bg")) S.qBack = null; }, 300); ({ allow: () => grantAllowance(e), promo: () => grantPromotion(e), confirm: () => confirmTrainee(e), adj: () => adjustSalary(e), doc: () => editDoc({ empId: e.id }), edit: () => editEmployee({ ...e }), lvnew: () => editLeave({ empId: e.id }), lvsick: () => editLeave({ empId: e.id, type: "sick" }) })[b.dataset.sq](); });
   document.body.appendChild(el);
+}
+
+/* ---------- الرقابة (مدير الموارد البشرية) ---------- */
+const OV = { at: 0, A: [], U: [] };
+async function ovLoad(force) {
+  if (!force && Date.now() - OV.at < 60000) return;
+  const [A, U] = await Promise.all([api("GET", "/api/audit"), api("GET", "/api/users").catch(() => [])]);
+  OV.A = A || []; OV.U = U || []; OV.at = Date.now();
+}
+const ovJ = d => { try { return d && d[0] === "{" ? JSON.parse(d) : null; } catch { return null; } };
+const ovUser = un => OV.U.find(u => u.username === un);
+const ovWho = un => { const u = ovUser(un); return u ? (u.name || u.username) : un; };
+const ovAge = d => { const n = daysBetween(String(d).slice(0, 10), today()); return n <= 0 ? "اليوم" : n === 1 ? "أمس" : `منذ ${n} يوم`; };
+// المتأخرات: ما تجاوز وقته المعقول في كل قسم
+function ovLate() {
+  const t = today(), t3 = addDays(t, -3), t30 = addDays(t, -30), out = [];
+  S.d.leaves.forEach(l => { const e = emp(l.empId); if (!e) return; const c = String(l.createdAt || l.history?.[0]?.at || l.from).slice(0, 10);
+    if (l.status === "pending_paper" && c <= t3) out.push({ k: "paper", e, dt: c, t: `${tn(l)} · ${fmt(l.from)}`, s: `استمارة معلّقة ${ovAge(c)}`, b: ["فتح", `data-lv="${l.id}"`] });
+    else if (l.status === "open_hourly" && l.from < t) out.push({ k: "open", e, dt: l.from, t: `خرج ${l.time || ""} يوم ${fmt(l.from)}`, s: "لم يُقفل في يومه", b: ["فتح", `data-lv="${l.id}"`] });
+    else if (sickOverdue(l)) out.push({ k: "sick", e, dt: l.from, t: `حالة مرضية ${fmt(l.from)}`, s: `لم تُعد الاستمارة ${ovAge(l.from)}`, b: ["النتيجة", `data-lvk="sick" data-id="${l.id}"`] }); });
+  promoTasks("0").filter(x => ["allow", "promo", "trn"].includes(x.k) && x.dt <= t30).forEach(x => out.push({ k: "promo", e: x.e, dt: x.dt, t: `${PK[x.k][3]} · ${x.sub}`, s: `مستحقة منذ ${daysBetween(x.dt, t)} يوم ولم تُمنح`, b: ["فتح", `data-oq="${x.e.id}"`] }));
+  inqItems("answered").concat(inqItems("open").filter(({ a, k }) => inqOverdue(a, k))).forEach(({ a, k }) => { const e = emp(a.empId); if (e) out.push({ k: "att", e, dt: a.date, t: `استفسار ${INQ_KIND[k]} · ${fmt(a.date)}`, s: a[INQ_F[k]].status === "answered" ? "أجاب الموظف وينتظر القرار" : "تجاوز موعد الجواب", b: ["الاستفسارات", `data-gohash="#/attendance" data-tabgo="at:inq"`] }); });
+  return out.sort((a, b) => a.dt.localeCompare(b.dt));
+}
+const OVK = { paper: "الاستمارات", open: "الخروج المفتوح", sick: "المرضية", promo: "العلاوات والترقيات", att: "البصمة" };
+const ovRow = (e, main, sub, btn, tq) => `<div class="tk-row" data-tq="${esc(((e?.name || "") + " " + (e?.empNo || "") + " " + (tq || "")).toLowerCase())}"><div class="grow"${e ? ` data-q="${e.id}"` : ""}>${e ? person(e, e.jobTitle || "") : ""}<div class="small muted tk-sub">${main}</div>${sub ? `<div class="small muted" style="margin-top:3px">${sub}</div>` : ""}</div>${btn || ""}</div>`;
+function ovCards(key, list, cur) { return `<div class="fcards">${list.map(([k, l, n, c]) => `<button data-ovf="${key}:${k}" class="${cur === k ? "on" : ""}" style="--fc:${c || "var(--pri)"}"><b>${n}</b><span>${l}</span></button>`).join("")}</div>`; }
+const ovSearch = ph => `<input type="search" id="ovq" placeholder="${ph}" style="margin-bottom:8px">`;
+async function pgOversight(v) {
+  const tab = curTab("ov", "late");
+  v.innerHTML = `<div class="tabbar">${tabs("ov", [["late", "المتأخرات"], ["chk", "التدقيق"], ["perf", "الأداء"], ["log", "سجل العمليات"]])}</div><div id="ovb"><div class="empty">جارٍ التحميل…</div></div>`;
+  const b = $("#ovb", v);
+  if (tab !== "late") { try { await ovLoad(); } catch (ex) { b.innerHTML = `<div class="lmsg err">تعذّر تحميل سجل العمليات: ${esc(ex.message || ex)}</div>`; return; } }
+  if (!$("#ovb") || curTab("ov", "late") !== tab) return;
+  ({ late: ovLateTab, chk: ovChkTab, perf: ovPerfTab, log: ovLogTab })[tab](b);
+  const q = $("#ovq", b); if (q) q.oninput = () => { const s = q.value.trim().toLowerCase(); $$(".tk-row", b).forEach(r => r.style.display = !s || (r.dataset.tq || "").includes(s) ? "" : "none"); };
+  $$("[data-ovf]", b).forEach(x => x.onclick = () => { const [k, val] = x.dataset.ovf.split(":"); S.sub[k] = val; render(); });
+  $$("[data-oq]", b).forEach(x => x.onclick = () => quickEmp(x.dataset.oq));
+  $$("[data-gohash]", b).forEach(x => x.onclick = () => { S.sub.at = "inq"; location.hash = x.dataset.gohash; });
+  bindLeaveRows(b);
+}
+function ovLateTab(b) {
+  const L = ovLate(), K = S.sub.ovl || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K);
+  const bio = S.d.attendance.filter(a => a.source?.startsWith("بصمة")).map(a => a.date).sort().at(-1), lw = lastWorkdays(2)[1];
+  b.innerHTML = `${!bio || bio < lw ? `<div class="lmsg err" style="margin-bottom:10px">⚠ آخر يوم مستورد من البصمة: ${bio ? fmt(bio) : "لا يوجد"}. أيام الدوام بعده بلا بصمة مستوردة.</div>` : ""}
+  ${ovCards("ovl", [["all", "الكل", c("all")], ["paper", "الاستمارات", c("paper"), "var(--warn)"], ["open", "الخروج المفتوح", c("open"), "var(--acc)"], ["sick", "المرضية", c("sick"), "var(--info)"], ["promo", "العلاوات والترقيات", c("promo"), "#7b5aa6"], ["att", "البصمة", c("att"), "var(--bad)"]], K)}
+  ${ovSearch("ابحث باسم الموظف أو رقمه الوظيفي")}
+  <div class="card" style="padding:0">${R.length ? R.map(x => ovRow(x.e, `${pill(OVK[x.k], "info")} ${esc(x.t)}`, `<span style="color:var(--bad)">${esc(x.s)}</span>`, `<button class="btn sm sec" ${x.b[1]}>${x.b[0]}</button>`)).join("") : `<div class="empty">لا متأخرات 👍</div>`}</div>
+  <p class="hint">المتأخر: استمارة معلّقة أكثر من 3 أيام، وخروج زمني لم يُقفل في يومه، وحالة مرضية تجاوزت موعد إعادة الاستمارة، وعلاوة أو ترقية أو تثبيت مستحق منذ أكثر من 30 يوماً، واستفسار بصمة ينتظر القرار أو تجاوز موعد الجواب.</p>`;
+}
+const OVC = { "تعديل حساس": ["الملفات", "var(--bad)"], "أرشفة إجازة": ["الأرشفة", "var(--warn)"], "تجاوز الرصيد الشهري": ["تجاوز الرصيد", "var(--acc)"], "تعديل بصمة": ["البصمة", "var(--info)"], "حذف": ["الحذف", "#7b5aa6"] };
+function ovChkTab(b) {
+  const since = addDays(today(), -90), L = OV.A.filter(a => a.action?.startsWith("رقابة: ") && String(a.at).slice(0, 10) >= since).map(a => ({ a, k: a.action.slice(7), d: ovJ(a.detail) || { t: a.detail } }));
+  const K = S.sub.ovc || "all", c = k => L.filter(x => k === "all" || x.k === k).length, R = L.filter(x => K === "all" || x.k === K);
+  b.innerHTML = `${ovCards("ovc", [["all", "الكل", c("all")], ...Object.entries(OVC).map(([k, [l, col]]) => [k, l, c(k), col])], K)}
+  ${ovSearch("ابحث بالموظف أو بمن أجرى العملية")}
+  <div class="card" style="padding:0">${R.length ? R.map(({ a, k, d }) => { const e = emp(d.e);
+    return ovRow(e || null, `${pill(k, k === "تعديل حساس" || k === "حذف" ? "bad" : "warn")} ${!e && d.n ? `<b>${esc(d.n)}</b> ` : ""}${d.lt ? esc(TYPES[d.lt]?.n || d.lt) + " " : ""}${esc(d.t || "")}`, `أجراها <b>${esc(ovWho(a.user))}</b> · ${esc(String(a.at).slice(0, 16).replace("T", " "))}`, "", ovWho(a.user) + " " + (d.n || "")); }).join("") : `<div class="empty">لا عمليات تحتاج تدقيقاً خلال 90 يوماً</div>`}</div>
+  <p class="hint">تُسجَّل تلقائياً: تعديل الدرجة أو المرحلة أو التواريخ أو الأرصدة الافتتاحية أو الاستقطاعات أو المخصصات في ملف الموظف، والإجازة المُدخلة «معتمدة مسبقاً (أرشفة)»، وتجاوز الرصيد الشهري بطلب خطي، وتعديل سجل دوام مستورد من البصمة، وحذف أي سجل. يظهر آخر 90 يوماً، وما قبله في «سجل العمليات».</p>`;
+}
+function ovPerfTab(b) {
+  const P = S.sub.ovp || "this", t = today(), ym = P === "this" ? t.slice(0, 7) : addDays(t.slice(0, 8) + "01", -1).slice(0, 7), inM = x => String(x || "").slice(0, 7) === ym;
+  const L = ovLate(), staff = OV.U.filter(u => u.active !== false && u.active !== 0 && ["hr", "admin"].includes(u.role));
+  const DONE = /اعتماد|رفض|إقفال|منح إجازة|عادت الاستمارة|إلغاء|سحب استمارة|تسجيل/;
+  const rows = staff.map(u => { const nm = [u.name, u.username].filter(Boolean), me = x => nm.includes(x);
+    let done = 0, sum = 0, n = 0;
+    S.d.leaves.forEach(l => (l.history || []).forEach((h, i) => { if (!me(h.by) || !inM(h.at) || !DONE.test(h.act || "")) return; done++;
+      if (/اعتماد|منح إجازة|إقفال/.test(h.act) && l.history[0]?.at) { sum += Math.max(0, (new Date(h.at) - new Date(l.history[0].at)) / 864e5); n++; } }));
+    const pr = S.d.promotions.filter(x => me(x.createdBy) && inM(x.createdAt)).length, dc = S.d.documents.filter(x => me(x.createdBy) && inM(x.createdAt)).length;
+    const at = OV.A.filter(a => a.user === u.username && inM(a.at) && /الدوام|الواجبات|السماح/.test(a.action || "")).length;
+    const pm = u.role === "admin" || !Array.isArray(u.perms) ? ["leaves", "promotions", "attendance", "documents"] : u.perms;
+    const late = L.filter(x => (["paper", "open", "sick"].includes(x.k) && pm.includes("leaves")) || (x.k === "promo" && pm.includes("promotions")) || (x.k === "att" && pm.includes("attendance"))).length;
+    return { u, total: done + pr + dc + at, parts: [done && `إجازات ${done}`, pr && `علاوات وترقيات ${pr}`, dc && `كتب ${dc}`, at && `دوام ${at}`].filter(Boolean), avg: n ? sum / n : null, late }; }).sort((a, c) => c.total - a.total);
+  b.innerHTML = `<div class="seg" style="grid-template-columns:1fr 1fr">${[["this", "هذا الشهر"], ["last", "الشهر الماضي"]].map(([k, l]) => `<button data-ovf="ovp:${k}" class="${P === k ? "on" : ""}">${l}</button>`).join("")}</div>
+  <div class="card" style="padding:0">${rows.length ? rows.map(r => `<div class="tk-row" style="display:block"><div style="display:flex;align-items:center;gap:10px"><div class="av" style="background:var(--pri)">${esc((r.u.name || r.u.username || "؟")[0])}</div><div class="grow"><b>${esc(r.u.name || r.u.username)}</b><div class="small muted">${esc(roleLabel(r.u))}</div></div></div>
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:10px 0 0">${kpi("أنجز", num(r.total), esc(r.parts.join(" · ")) || "لا شيء", r.total ? "var(--ok)" : "var(--mut)")}${kpi("متوسط إنجاز الإجازة", r.avg == null ? "—" : num(Math.round(r.avg * 10) / 10) + " يوم", "من التقديم إلى الاعتماد", "var(--info)")}${kpi("متأخر في قسمه", num(r.late), "الآن", r.late ? "var(--bad)" : "var(--ok)")}</div></div>`).join("") : `<div class="empty">لا يوجد موظفو موارد بشرية بحسابات</div>`}</div>
+  <p class="hint">«أنجز» يحسب: إجراءات الإجازات (تسجيل، اعتماد، رفض، إقفال، نتيجة المرضية…)، والعلاوات والترقيات والكتب التي سجّلها، وعمليات حفظ الدوام والواجبات. «متأخر في قسمه» هو عدد المتأخرات الآن في الأقسام التي يملك صلاحيتها، فيتكرر بين من يشتركون في قسم واحد.</p>`;
+}
+function ovLogTab(b) {
+  const ac = a => a.action?.startsWith("رقابة: ") ? a.action.slice(7) : a.action;
+  b.innerHTML = `<div class="toolbar"><input type="search" id="ovq" placeholder="ابحث بالمستخدم أو العملية أو الموظف أو التاريخ" style="flex:1"><span class="muted small">${OV.A.length} عملية</span></div>
+  <div class="card" style="padding:0">${OV.A.length ? OV.A.map(a => { const d = ovJ(a.detail), txt = d ? `${d.n ? d.n + " — " : ""}${d.lt ? (TYPES[d.lt]?.n || d.lt) + " " : ""}${d.t || ""}` : a.detail || "";
+    return `<div class="tk-row" data-tq="${esc((ovWho(a.user) + " " + a.user + " " + a.action + " " + txt + " " + a.at).toLowerCase())}"><div class="grow"><b>${esc(ac(a))}</b> <span class="small muted">· ${esc(ovWho(a.user))}</span><div class="small muted">${esc(txt)}</div></div><span class="small muted" dir="ltr">${esc(String(a.at).slice(0, 16).replace("T", " "))}</span></div>`; }).join("") : `<div class="empty">لا توجد عمليات</div>`}</div>
+  <p class="hint">آخر 3000 عملية: الدخول، والحفظ، والحذف، والأرشيف، والموافقات، وعمليات الرقابة.</p>`;
 }

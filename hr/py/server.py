@@ -316,7 +316,13 @@ def att_locked(s, rec):
         return ""
     ds = [rec.get("date")] if rec.get("date") else (_days(rec["from"], rec.get("to") or rec["from"]) if rec.get("from") and "kind" not in rec else [])
     return next((d[:7] for d in ds if d and d[:7] in L), "")
-TOP_THANKS_MAX, ALLOW_THANKS_MAX = 2, 3
+TOP_THANKS_MAX, ALLOW_THANKS_MAX, PROMO_THANKS_MAX = 2, 3, 12
+
+
+def _yr_idx(base, d):
+    y1, m1, d1 = [int(x) for x in base[:10].split("-")]
+    y2, m2, d2 = [int(x) for x in d[:10].split("-")]
+    return ((y2 - y1) * 12 + (m2 - m1) - (1 if d2 < d1 else 0)) // 12
 
 
 def _top_thanks(s):
@@ -341,6 +347,15 @@ def doc_cap_err(con, it, batch_prev):
     base = max([x for x in (e.get("lastAllowanceDate") or e.get("hireDate"), e.get("lastAllowanceOrderDate")) if x] or [""])
     if base and str(it.get("date") or "") >= base and sum(1 for x in mine if str(x.get("date") or "") >= base) >= ALLOW_THANKS_MAX:
         return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+    # الترقية الواحدة: 3 كتب في كل سنة من مدتها و12 كتاباً حداً أعلى، والمحتسب ما صدر بعد أمر آخر ترقية (سيف 2026-12-24)
+    bp = max([x for x in (e.get("lastPromotionDate") or e.get("hireDate"), e.get("lastPromotionOrderDate")) if x] or [""])
+    dt = str(it.get("date") or "")
+    if bp and len(dt) >= 10 and dt >= bp:
+        P = [x for x in mine if len(str(x.get("date") or "")) >= 10 and str(x["date"]) >= bp]
+        if len(P) >= PROMO_THANKS_MAX:
+            return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+        if sum(1 for x in P if _yr_idx(bp, str(x["date"])) == _yr_idx(bp, dt)) >= ALLOW_THANKS_MAX:
+            return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في سنة واحدة من مدة الترقية (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
     return None
 
 

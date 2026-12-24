@@ -165,13 +165,19 @@ function trainEnd(e) {
 const cancelledIds = () => new Set(S.d.documents.filter(d => d.kind === "إلغاء عقوبة" && d.refId).map(d => d.refId));
 // أثر كتاب الشكر بعد قاعدة تاريخ صدور الأمر
 // منع صارم (سيف 2026-12-24): شكر رئيس الوزراء أو رئيس الجمهورية يُحتسب مرتين فقط خلال الخدمة، ولا يُحتسب أكثر من 3 كتب شكر في العلاوة الواحدة
-const TOP_THANKS = s => /رئيس (الوزراء|الجمهورية)/.test(s || ""), TOP_MAX = 2, ALLOW_THANKS_MAX = 3;
+// وفي الترقية الواحدة: 3 كتب في كل سنة من مدتها، و12 كتاباً حداً أعلى، والمحتسب ما صدر بعد أمر آخر ترقية
+const TOP_THANKS = s => /رئيس (الوزراء|الجمهورية)/.test(s || ""), TOP_MAX = 2, ALLOW_THANKS_MAX = 3, PROMO_THANKS_MAX = 12;
+const yrIdx = (base, d) => { const [y1, m1, d1] = base.split("-").map(Number), [y2, m2, d2] = d.split("-").map(Number); return Math.floor(((y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0)) / 12); };
 function thanksCapErr(e, d) {
   if (!e || (d.kind && d.kind !== "كتاب شكر") || !(Number(d.months) > 0)) return null;
   const mine = S.d.documents.filter(x => x.empId === e.id && x.kind === "كتاب شكر" && Number(x.months) > 0 && x.id !== d.id);
   if (TOP_THANKS(d.subtype) && mine.filter(x => TOP_THANKS(x.subtype)).length >= TOP_MAX) return `استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة`;
   const base = [e.lastAllowanceDate || e.hireDate, e.lastAllowanceOrderDate].filter(Boolean).sort().at(-1);
   if (base && d.date >= base && mine.filter(x => x.date >= base).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`;
+  const bp = [e.lastPromotionDate || e.hireDate, e.lastPromotionOrderDate].filter(Boolean).sort().at(-1);
+  if (bp && d.date >= bp) { const P = mine.filter(x => x.date >= bp);
+    if (P.length >= PROMO_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً)`;
+    if (P.filter(x => yrIdx(bp, x.date) === yrIdx(bp, d.date)).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في سنة واحدة من مدة الترقية (3 كتب)`; }
   return null;
 }
 function thanksEffect(d) {

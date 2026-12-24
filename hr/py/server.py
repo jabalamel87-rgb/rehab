@@ -316,6 +316,42 @@ def att_locked(s, rec):
         return ""
     ds = [rec.get("date")] if rec.get("date") else (_days(rec["from"], rec.get("to") or rec["from"]) if rec.get("from") and "kind" not in rec else [])
     return next((d[:7] for d in ds if d and d[:7] in L), "")
+
+def _add_months(s, n):
+    y, m, d = [int(x) for x in str(s)[:10].split("-")]
+    m0 = m - 1 + int(n); y += m0 // 12; m = m0 % 12 + 1
+    import calendar
+    return f"{y:04d}-{m:02d}-{min(d, calendar.monthrange(y, m)[1]):02d}"
+
+
+def allow_points(con, e, docs, upto):
+    """مطابقة لـ allowPoints في app.js: استحقاق العلاوات المتتالية دون توقف."""
+    st = con.execute("SELECT data FROM records WHERE coll='settings' AND id='main'").fetchone()
+    nom = int((json.loads(st["data"]) if st else {}).get("allowMonths") or 12)
+    b = str(e.get("lastAllowanceDate") or e.get("hireDate") or "")[:10]
+    if len(b) != 10:
+        return []
+    TH = sorted([d for d in docs if d.get("kind") == "كتاب شكر" and float(d.get("months") or 0) > 0], key=lambda d: str(d.get("date") or ""))
+    out = []
+    for i in range(15):
+        od = str(e.get("lastAllowanceOrderDate") or "")
+        frm = od if i == 0 and od > b else b
+        end = _add_months(b, nom)
+        dl = sum(int(float(d.get("months") or 0)) for d in docs if d.get("kind") == "عقوبة" and b <= str(d.get("date") or "") < end)
+        cr, th = 0, []
+        for d in TH:
+            if len(th) >= 3:
+                break
+            dd = str(d.get("date") or "")
+            if dd >= frm and dd < _add_months(b, nom - cr + dl):
+                cr += int(float(d.get("months") or 0)); th.append(d)
+        due = _add_months(b, nom - cr + dl)
+        out.append({"b": b, "due": due})
+        if due > upto:
+            break
+        b = due
+    return out
+
 TOP_THANKS_MAX, ALLOW_THANKS_MAX, PROMO_THANKS_MAX = 2, 3, 12
 
 
@@ -345,7 +381,12 @@ def doc_cap_err(con, it, batch_prev):
     if _top_thanks(it.get("subtype")) and sum(1 for x in mine if _top_thanks(x.get("subtype"))) >= TOP_THANKS_MAX:
         return f"{nm}: استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة. يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
     base = max([x for x in (e.get("lastAllowanceDate") or e.get("hireDate"), e.get("lastAllowanceOrderDate")) if x] or [""])
-    if base and str(it.get("date") or "") >= base and sum(1 for x in mine if str(x.get("date") or "") >= base) >= ALLOW_THANKS_MAX:
+    _d0 = str(it.get("date") or "")[:10]
+    _all = [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],))]
+    _canc = {x.get("refId") for x in _all if x.get("kind") == "إلغاء عقوبة"}
+    _P = allow_points(con, e, [x for x in _all if x.get("id") != it.get("id") and x.get("id") not in _canc], _d0) if base and len(_d0) == 10 and _d0 >= base else []
+    _cy = next((p for p in _P if p["b"] <= _d0 < p["due"]), None)
+    if _cy and sum(1 for x in mine if _cy["b"] <= str(x.get("date") or "") < _cy["due"] and (_cy is not _P[0] or str(x.get("date") or "") >= base)) >= ALLOW_THANKS_MAX:
         return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
     # الترقية الواحدة: 3 كتب في كل سنة من مدتها و12 كتاباً حداً أعلى، والمحتسب ما صدر بعد أمر آخر ترقية (سيف 2026-12-24)
     bp = max([x for x in (e.get("lastPromotionDate") or e.get("hireDate"), e.get("lastPromotionOrderDate")) if x] or [""])
@@ -354,8 +395,7 @@ def doc_cap_err(con, it, batch_prev):
         P = [x for x in mine if len(str(x.get("date") or "")) >= 10 and str(x["date"]) >= bp]
         if len(P) >= PROMO_THANKS_MAX:
             return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
-        if sum(1 for x in P if _yr_idx(bp, str(x["date"])) == _yr_idx(bp, dt)) >= ALLOW_THANKS_MAX:
-            return f"{nm}: بلغ الحد الأعلى لكتب الشكر المحتسبة في سنة واحدة من مدة الترقية (3 كتب). يمكن حفظه للسجل فقط بجعل أشهر القِدَم 0."
+        # «3 كتب في السنة» يتحقق بحد العلاوة الواحدة أعلاه: سنوات الترقية هي دورات العلاوات المتتالية
     return None
 
 

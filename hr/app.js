@@ -173,11 +173,11 @@ function thanksCapErr(e, d) {
   const mine = S.d.documents.filter(x => x.empId === e.id && x.kind === "كتاب شكر" && Number(x.months) > 0 && x.id !== d.id);
   if (TOP_THANKS(d.subtype) && mine.filter(x => TOP_THANKS(x.subtype)).length >= TOP_MAX) return `استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة`;
   const base = [e.lastAllowanceDate || e.hireDate, e.lastAllowanceOrderDate].filter(Boolean).sort().at(-1);
-  if (base && d.date >= base && mine.filter(x => x.date >= base).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`;
+  if (base && d.date >= base) { const P = allowPoints(e, d.date, 15), cy = P.find(p => d.date >= p.b && d.date < p.due);
+    if (cy && mine.filter(x => x.date >= cy.b && x.date < cy.due && (cy !== P[0] || x.date >= base)).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`; }
   const bp = [e.lastPromotionDate || e.hireDate, e.lastPromotionOrderDate].filter(Boolean).sort().at(-1);
   if (bp && d.date >= bp) { const P = mine.filter(x => x.date >= bp);
-    if (P.length >= PROMO_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً)`;
-    if (P.filter(x => yrIdx(bp, x.date) === yrIdx(bp, d.date)).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في سنة واحدة من مدة الترقية (3 كتب)`; }
+    if (P.length >= PROMO_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في الترقية الواحدة (12 كتاباً)`; }   // «3 كتب في السنة» = حد العلاوة الواحدة أعلاه، فسنوات الترقية هي دورات العلاوات المتتالية
   return null;
 }
 function thanksEffect(d) {
@@ -233,6 +233,23 @@ function payCard(e) {
     ${p.ded.map(r => ln("استقطاع: " + esc(r[0]), "− " + money(r[1]), "color:var(--bad)")).join("")}${p.ded.length ? ln("<b>صافي الراتب</b>", `<b>${money(p.net)}</b>`, "font-size:1.1em;color:var(--ok);border-bottom:0") : ""}
   ${p.noCert ? `<p class="hint">لم تُحدَّد شهادة الموظف في ملفه، فلم تُحسب مخصصات الشهادة.</p>` : ""}${p.famNote ? `<p class="hint">${p.famNote}</p>` : ""}<p class="hint">حسب سلّم رواتب 2008 ونسب المخصصات في ضوابط العلاوات والترقيات، والزوجية والأطفال حسب ما أُشّر استحقاقه في ملف الموظف. ${p.ded.length ? "الاستقطاعات يُدخلها موظف التخطيط المالي." : "لم تُدخل استقطاعات بعد (يُدخلها موظف التخطيط المالي)."}</p></div>`;
 }
+// نقاط استحقاق العلاوات دون توقف (سيف 2026-12-24): كل علاوة تبدأ من استحقاق سابقتها، ويُحتسب لها من كتب الشكر
+// ما صدر قبل موعدها (3 كتب حداً أعلى)، وما صدر بعد موعدها يُحتسب للعلاوة التالية. ترجع [{b, due, cr, dl, th}]
+function allowPoints(e, upto, maxN = 12) {
+  const c = cfg(), nom = Number(c.allowMonths || 12), canc = cancelledIds(), base0 = e.lastAllowanceDate || e.hireDate; if (!base0) return [];
+  const docs = S.d.documents.filter(d => d.empId === e.id && !canc.has(d.id));
+  const TH = docs.filter(d => d.kind === "كتاب شكر" && Number(d.months) > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const out = []; let b = base0;
+  for (let i = 0; i < maxN; i++) {
+    const from = i === 0 && e.lastAllowanceOrderDate > b ? e.lastAllowanceOrderDate : b;
+    const dl = docs.filter(d => d.kind === "عقوبة" && d.date >= b && d.date < addMonths(b, nom)).reduce((s, d) => s + Number(d.months || 0), 0);
+    let cr = 0; const th = [];
+    for (const d of TH) { if (th.length >= 3) break; if (d.date >= from && d.date < addMonths(b, nom - cr + dl)) { cr += Number(d.months || 0); th.push(d); } }
+    const due = addMonths(b, nom - cr + dl); out.push({ b, due, cr, dl, th });
+    if (!upto || due > upto) break; b = due;
+  }
+  return out;
+}
 function dues(e) {
   const c = cfg(); const out = {};
   const docs = S.d.documents.filter(d => d.empId === e.id);
@@ -244,12 +261,16 @@ function dues(e) {
   if (e.employmentType === "ملاك دائم" && e.grade) {
     const baseA = e.lastAllowanceDate || e.hireDate;
     if (baseA) {
-      const cr = sumAfter("كتاب شكر", mx(baseA, e.lastAllowanceOrderDate)), dl = sumAfter("عقوبة", baseA), ms = maxStageOf(e);
+      // العلاوات المتراكمة (سيف 2026-12-24): كتب الدورة الأولى ما صدر قبل نهاية سنتها، وما بعدها لدورات العلاوات التالية
+      const nom = Number(c.allowMonths || 12), AP = allowPoints(e, today()), cr = AP[0]?.cr || 0, dl = AP[0]?.dl || 0, ms = maxStageOf(e);
       // المدوّر من «تعديل راتب» قِدَم للعلاوة، على ألا يتجاوز مع كتب الشكر حدّ القِدَم في العلاوة الواحدة؛ وإلا يُرحَّل كله إلى العلاوة التالية (قرار سيف)
       const cy = Number(e.allowCarry?.days) || 0, capD = Number(c.carryCapMonths ?? 12) * 30;
       const used = !cy ? 0 : !cr ? Math.min(cy, capD) : cr * 30 + cy <= capD ? cy : 0;
       out.allow = Number(e.stage) >= ms ? null : addDays(addMonths(baseA, Number(c.allowMonths || 12) - cr + dl), -used);
       out.allowCredit = cr; out.allowDelay = dl; out.maxStage = Number(e.stage) >= ms; out.carry = cy; out.carryUsed = used;
+      // سلسلة الاستحقاق دون توقف: كل علاوة تبدأ من استحقاق سابقتها، بكتب شكرها وعقوباتها في سنتها
+      if (out.allow) { const t0 = today(), left = ms - Number(e.stage), ch = [out.allow, ...AP.slice(1).map(x => x.due)].slice(0, Math.max(1, left));
+        out.allowChain = ch; out.allowDueN = ch.filter(x => x <= t0).length; }
     }
     const baseP = e.lastPromotionDate || e.hireDate; const yrs = Number(c.promoYears?.[e.grade] || 4);
     out.ceil = ceilOf(e) && Number(e.grade) <= ceilOf(e) ? ceilOf(e) : 0;
@@ -1507,20 +1528,27 @@ function attInquiries(v) {
 function promoTable(P, showEmp = true) {
   return table([...(showEmp ? ["الموظف"] : []), "النوع", "التاريخ", "من (درجة/مرحلة)", "إلى (درجة/مرحلة)", "رقم الأمر الإداري", "ملاحظات", ""], P.map(p => `<tr>${showEmp ? `<td>${person(emp(p.empId))}</td>` : ""}<td>${pill(p.kind, p.kind === "ترقية" ? "info" : "acc")}</td><td>${fmt(p.date)}</td><td>${p.fromGrade ?? "—"} / ${p.fromStage ?? "—"}</td><td><b>${p.toGrade ?? "—"} / ${p.toStage ?? "—"}</b></td><td>${esc(p.orderNo)}</td><td class="wrap">${esc(p.note)}</td><td>${S.me.role === "admin" ? `<button class="btn sm sec" data-act="delpromo" data-id="${p.id}">حذف</button>` : ""}</td></tr>`), "لا يوجد سجل");
 }
+const allowN = n => n === 1 ? "علاوة واحدة" : n === 2 ? "علاوتان" : n + " علاوات";
 function grantAllowance(e) {
-  const d = dues(e); const st = Number(e.stage || 1);
+  const d = dues(e); const st = Number(e.stage || 1), N = Math.max(1, d.allowDueN || 0), CH = d.allowChain || [d.allow];
   modal({
     title: "منح علاوة سنوية — " + esc(e.name), size: "sm",
-    body: `<div class="form" style="grid-template-columns:1fr"><p>الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${st + 1}</b> (${money(salaryOf(e.grade, st + 1))})</p>
-    <div><label>تاريخ الاستحقاق</label><input type="date" name="date" value="${d.allow && d.allow <= today() ? d.allow : today()}"></div>
+    body: `<div class="form" style="grid-template-columns:1fr">${N > 1 ? `<div class="lmsg warn">متراكم له <b>${allowN(N)}</b>: ${CH.slice(0, N).map(x => fmt(x)).join("، ")}</div>
+      <div><label>عدد العلاوات المشمولة بهذا الأمر</label><select name="cnt">${opts(Array.from({ length: N }, (_, i) => [i + 1, allowN(i + 1)]), N)}</select></div>` : ""}
+    <p id="gap">الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${st + 1}</b> (${money(salaryOf(e.grade, st + 1))})</p>
+    <div><label id="gdl">تاريخ الاستحقاق</label><input type="date" name="date" value="${d.allow && d.allow <= today() ? d.allow : today()}"></div>
     <div><label>رقم الأمر الإداري</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر الإداري</label><input type="date" name="orderDate" value="${today()}"><div class="hint">كتب الشكر الصادرة قبل هذا التاريخ لا يترتب عليها قِدَم للعلاوة القادمة.</div></div><div><label>ملاحظات</label><input name="note"></div></div>`,
     ok: "تنفيذ العلاوة", okClass: "acc",
+    onMount: el => { const c = $('[name="cnt"]', el); if (!c) return; const up = () => { const n = Number(c.value), to = st + n;
+      $("#gap", el).innerHTML = `الدرجة ${e.grade} — من المرحلة <b>${st}</b> (${money(salaryOf(e.grade, st))}) إلى المرحلة <b>${to}</b> (${money(salaryOf(e.grade, to))})`;
+      $("#gdl", el).textContent = n > 1 ? "تاريخ استحقاق آخر علاوة مشمولة" : "تاريخ الاستحقاق"; $('[name="date"]', el).value = CH[n - 1]; }; c.onchange = up; up(); },
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ");
       if (!v.orderDate) throw new Error("حدد تاريخ صدور الأمر الإداري");
-      await save("promotions", { empId: e.id, kind: "علاوة سنوية", date: v.date, fromGrade: e.grade, fromStage: st, toGrade: e.grade, toStage: st + 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(e.grade, st + 1), note: v.note });
+      const n = Math.max(1, Math.min(N, Number(v.cnt) || 1)); const dates = n > 1 ? [...CH.slice(0, n - 1), v.date] : [v.date];
+      await saveBulk("promotions", dates.map((dt, i) => ({ empId: e.id, kind: "علاوة سنوية", date: dt, fromGrade: e.grade, fromStage: st + i, toGrade: e.grade, toStage: st + i + 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(e.grade, st + i + 1), note: v.note + (n > 1 ? ` (علاوة ${i + 1} من ${n} متراكمة)` : "") })));
       const left = (d.carry || 0) - (d.carryUsed || 0);
-      await save("employees", { ...e, stage: st + 1, lastAllowanceDate: v.date, lastAllowanceOrderDate: v.orderDate, allowCarry: left > 0 ? { ...e.allowCarry, days: left } : null });
-      toast("تم تسجيل العلاوة وتحديث المرحلة" + (left > 0 ? ` (يبقى مدوّر ${carryTxt(left)} للعلاوة التالية)` : "")); render(); }
+      await save("employees", { ...e, stage: st + n, lastAllowanceDate: v.date, lastAllowanceOrderDate: v.orderDate, allowCarry: left > 0 ? { ...e.allowCarry, days: left } : null });
+      toast((n > 1 ? `تم تسجيل ${allowN(n)} وتحديث المرحلة` : "تم تسجيل العلاوة وتحديث المرحلة") + (left > 0 ? ` (يبقى مدوّر ${carryTxt(left)} للعلاوة التالية)` : "")); render(); }
   });
 }
 const carryTxt = n => { n = Number(n) || 0; const m = Math.floor(n / 30), d = n % 30; return [m ? m + " شهر" : "", d ? d + " يوم" : ""].filter(Boolean).join(" و") || "0 يوم"; };
@@ -1601,7 +1629,8 @@ function promoTasks(win) {
   const t = today(), inW = (x, w = win) => !!x && (w === "all" || daysBetween(t, x) <= +w), out = [];
   activeEmps().forEach(e => { const d = dues(e);
     if (e.employmentType === "ملاك دائم" && e.grade) {
-      if (!d.maxStage && inW(d.allow)) out.push({ e, k: "allow", dt: d.allow, sub: `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") });
+      if (!d.maxStage && inW(d.allow)) { const n = d.allowDueN || 0; out.push({ e, k: "allow", dt: n > 1 ? d.allowChain[n - 1] : d.allow, n,
+        sub: n > 1 ? `${allowN(n)} متراكمة (${d.allowChain.slice(0, n).map(x => fmt(x)).join("، ")}) · ${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + n}` : `${e.grade}/${e.stage || "—"} ← ${e.grade}/${Number(e.stage || 0) + 1}` + (d.allowCredit ? ` · قِدَم ${d.allowCredit} شهر` : "") }); }
       if (d.promo && !d.trainee && Number(e.grade) > 1 && !d.ceil && inW(d.promo)) { const nt = titleFor(e, Number(e.grade) - 1); out.push({ e, k: "promo", dt: d.promo, sub: `إلى الدرجة ${e.grade - 1}` + (nt ? ` «${nt}»` : "") + (promoCourseErr(e) ? " · ينقصه دورة تخصصية" : "") }); }
     }
     if (isTrainee(e) && inW(trainEnd(e))) out.push({ e, k: "trn", dt: trainEnd(e), sub: "اكتمال السنة التدريبية" });

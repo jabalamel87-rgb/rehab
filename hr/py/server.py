@@ -579,6 +579,24 @@ def managers(con):
     return [r["id"] for r in con.execute("SELECT id FROM users WHERE active=1 AND role='manager'")]
 
 
+def reroute_sup(con, u):
+    """عند تغيير مسؤول شعبة أو نقل وحدة أو موظف: تُعاد الطلبات المعلّقة إلى المسؤول المباشر الجديد ويُشعَر (طلب سيف 2026-12-25)."""
+    n = 0
+    for r in con.execute("SELECT id,data FROM records WHERE coll='leaves'").fetchall():
+        l = json.loads(r["data"]); sp = l.get("sup") or {}
+        if sp.get("status") != "pending" or l.get("status") not in ("pending_paper", "open_hourly"):
+            continue
+        new = supervisor_of(con, l.get("empId"))
+        if new == (sp.get("empId") or ""):
+            continue
+        l["sup"] = {**sp, "empId": new}
+        con.execute("UPDATE records SET data=?, updated=? WHERE coll='leaves' AND id=?", (json.dumps(l, ensure_ascii=False), now(), r["id"]))
+        en = emp_name(con, l.get("empId"))
+        notify(con, users_of_emp(con, new) or managers(con), f"طلب إجازة بانتظار موافقتك: {en}", "sup", l["id"], l.get("from") or "", l.get("type"), skip=u["id"])
+        n += 1
+    return n
+
+
 def emp_name(con, emp_id):
     return (_rec(con, "employees", emp_id) or {}).get("name") or "موظف"
 
@@ -2113,6 +2131,11 @@ class H(BaseHTTPRequestHandler):
                     change_notify(con, u, coll, chg)
                 except Exception as ex:
                     print("notify:", ex)
+                if coll in ("settings", "departments", "employees"):
+                    try:
+                        reroute_sup(con, u)
+                    except Exception as ex:
+                        print("reroute:", ex)
                 label = {"employees": "الموظفين", "attendance": "الدوام", "leaves": "الإجازات",
                          "documents": "الكتب والأوامر", "promotions": "العلاوات والترقيات",
                          "departments": "الأقسام", "closures": "العطل", "settings": "الإعدادات", "exemptions": "السماح الخاص", "duties": "الواجبات الرسمية",

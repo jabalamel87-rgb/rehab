@@ -432,3 +432,10 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .ex-tile:hover{border-color:var(--pri)}.ex-ic{font-size:1.2rem}.ex-dl{margin-top:auto;color:var(--pri);font-weight:700;font-size:.82rem}
 .ex-m{grid-column:1/-1;cursor:default}.ex-m input{width:100%;margin:2px 0 6px}.ex-m .btn{align-self:stretch}
 .ex-one{grid-template-columns:1fr}.ex-one .ex-tile{min-height:0}
+
+/* سجل الكتب الواردة وشارة التذكيرات */
+.tabs .tbd{font-style:normal;background:var(--bad);color:#fff;border-radius:999px;padding:0 7px;font-size:12px;margin-inline-start:4px}
+.inc-no{width:32px;height:32px;border-radius:8px;background:var(--pri-soft);color:var(--pri);display:grid;place-items:center;font-weight:800;flex:none;font-size:13px}
+.rm-act .pill{white-space:nowrap}
+.inc-row{align-items:flex-start}.inc-row:hover{background:#fafcfc}
+.rm-h{font-weight:800;color:var(--mut);font-size:13px;margin:10px 0 2px}.rm-sec{margin:14px 0 8px}

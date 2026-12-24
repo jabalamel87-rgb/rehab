@@ -414,3 +414,8 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .hm-more>summary{cursor:pointer;font-weight:700;color:#4d5a57;padding:4px 2px;list-style:none;display:flex;align-items:center;gap:6px}
 .hm-more>summary::-webkit-details-marker{display:none}.hm-more>summary::after{content:"▾";margin-inline-start:auto;color:#9aa5a2}
 .hm-more[open]>summary{margin-bottom:10px}.hm-more[open]>summary::after{content:"▴"}
+
+/* استفسار المدير عن التأخر */
+.qchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.qchips button{border:1px solid #d9e2e0;border-radius:20px;padding:4px 10px;font:inherit;font-size:12.5px;background:#fff;cursor:pointer;color:inherit}
+.qchips button.on{border-color:var(--pri);color:var(--pri);font-weight:700}
+.qbox{border:1px solid #d9e2e0;border-radius:12px;padding:12px;background:#fff;margin-bottom:10px}.qbox:last-child{margin-bottom:0}.qbox .q{font-size:13.5px;line-height:1.8}.qbox .m{font-size:12px;color:#7b8784;margin-bottom:4px}

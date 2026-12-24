@@ -501,7 +501,7 @@ function editLeave(pre = {}) {
   const isEmp = !!pre.self || !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
   const typeList = Object.entries(TYPES).filter(([k, t]) => !t.old && (byHR || !HR_ONLY.includes(k)));
   modal({
-    title: byHR ? "تسجيل إجازة / حالة مرضية" : "طلب إجازة جديد",
+    title: byHR ? (pre.type === "sick" ? "تسجيل حالة مرضية (سحب استمارة أو حالة مفاجئة)" : "تسجيل إجازة") : "طلب إجازة جديد",
     body: `<div class="form">
       ${byHR ? `<div class="full"><label>الموظف <span class="req">*</span></label><select name="empId">${empOptions(pre.empId)}</select></div>` : ""}
       <div><label>نوع الإجازة</label><select name="type">${opts(typeList.map(([k, t]) => [k, t.n]), pre.type || "regular")}</select></div>

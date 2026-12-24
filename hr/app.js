@@ -1395,7 +1395,7 @@ function taskRow(x) {
   const btn = act && can("promotions") ? `<button class="btn sm ${P[1]}" data-act="${act}" data-id="${x.e.id}">${P[0]}</button>` : `<a class="btn sm sec" href="#/emp/${x.e.id}">${P[0]}</a>`;
   return `<div class="tk-row" data-tq="${esc((x.e.name + " " + (x.e.empNo || "")).toLowerCase())}"><div class="grow" data-q="${x.e.id}">${person(x.e, x.e.jobTitle || "")}<div class="small muted tk-sub">${pill(P[3], P[1] === "acc" ? "acc" : P[1] === "" ? "info" : "")} ${pill(s, c)} ${esc(x.sub)}</div></div>${btn}</div>`;
 }
-const docBtns = () => canDocs() ? `<button class="btn sec" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn" data-do="newdoc">+ كتاب / أمر</button>` : "";
+const docBtns = () => canDocs() ? `<button class="btn sec ab-th" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn" data-do="newdoc">+ كتاب / أمر</button>` : "";
 function pgPromotions(v) {
   if (["trn", "contract", "retire"].includes(S.sub.pr)) { S.sub.prK = S.sub.pr; S.sub.pr = "due"; }   // التبويبات القديمة صارت أزرار تصفية
   const tab = curTab("pr", "due"); const t = today();
@@ -1403,8 +1403,8 @@ function pgPromotions(v) {
   if (tab === "due") {
     const win = S.sub.prWin || "30", K = S.sub.prK || "all", all = promoTasks(win);
     const cnt = k => all.filter(x => k === "all" ? x.k !== "retire" : x.k === k).length, L = all.filter(x => K === "all" ? x.k !== "retire" : x.k === K);
-    body = `<div class="actrow">${docBtns()}<button class="btn sec" id="ex">تصدير</button></div>
-    <div class="fcards">${[["all", "الكل"], ["allow", "العلاوات"], ["promo", "الترقيات"], ["trn", "المتدربون"], ["contract", "العقود"], ["retire", "التقاعد"]].map(([k, l]) => `<button data-prk="${k}" class="${K === k ? "on" : ""}"><b>${cnt(k)}</b><span>${l}</span></button>`).join("")}</div>
+    body = `<div class="actrow">${docBtns()}<button class="btn sec ab-ex" id="ex">تصدير</button></div>
+    <div class="fcards">${[["all", "الكل"], ["allow", "العلاوات"], ["promo", "الترقيات"], ["trn", "المتدربون"], ["contract", "العقود"], ["retire", "التقاعد"]].map(([k, l]) => `<button data-prk="${k}" class="fc-${k} ${K === k ? "on" : ""}"><b>${cnt(k)}</b><span>${l}</span></button>`).join("")}</div>
     <div class="seg">${[["0", "الآن"], ["30", "30 يوماً"], ["60", "60 يوماً"], ["180", "6 أشهر"], ["all", "الكل"]].map(([k, l]) => `<button data-prw="${k}" class="${win === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <input type="search" id="prq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="margin-bottom:8px">
     <div class="card" style="padding:0" id="tkl">${L.length ? L.map(taskRow).join("") : `<div class="empty">لا يوجد في هذه الفترة</div>`}</div>

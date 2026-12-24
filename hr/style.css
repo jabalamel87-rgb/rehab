@@ -391,3 +391,11 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .tpick{border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff}.tpick input{margin:6px 0}
 .tp-sel{display:flex;flex-wrap:wrap;gap:6px}.tp-sel button{border:0;background:var(--pri);color:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}.tp-sel button b{opacity:.75;font-weight:400}
 .tp-list{max-height:220px;overflow:auto;border-top:1px solid var(--line)}.tp-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 6px;font:inherit;text-align:start;cursor:pointer}.tp-list button:active,.tp-list button:hover{background:#eef4f2}
+
+.fcards button{--fc:var(--pri);--fs:var(--pri-soft);background:var(--fs);border-color:transparent;border-top:3px solid var(--fc)}
+.fcards button b{color:var(--fc)}.fcards button span{color:#4a5a57}
+.fcards .fc-allow{--fc:var(--acc);--fs:var(--acc-soft)}.fcards .fc-promo{--fc:var(--info);--fs:var(--info-soft)}
+.fcards .fc-trn{--fc:#7b4fb0;--fs:#f0e9f8}.fcards .fc-contract{--fc:#c46a1b;--fs:#fcebdc}.fcards .fc-retire{--fc:#6b7a78;--fs:#eef1f0}
+.fcards button.on{background:var(--fc);border-color:var(--fc);color:#fff}.fcards button.on b,.fcards button.on span{color:#fff}
+.actrow .ab-th{background:var(--acc-soft);color:#8a5f14;border-color:#ecd9b0}.actrow .ab-ex{background:var(--info-soft);color:var(--info);border-color:#c9dbf2}
+.seg{background:var(--pri-soft)}.seg button.on{background:var(--pri);color:#fff}

@@ -1772,7 +1772,7 @@ function quickEmp(id, ctx) {
   if (P && Number(e.grade) > 1 && !d.ceil && !d.trainee) bt.push(`<button class="btn" data-sq="promo">ترقية</button>`);
   if (P && d.trainee) bt.push(`<button class="btn" data-sq="confirm">تثبيت</button>`);
   if (P) bt.push(`<button class="btn sec" data-sq="adj">تعديل راتب</button>`);
-  if (canDocs()) bt.push(`<button class="btn sec" data-sq="doc">+ كتاب / أمر</button>`);
+  if (canDocs() && !LVc) bt.push(`<button class="btn sec" data-sq="doc">+ كتاب / أمر</button>`);
   if (canEditEmp()) bt.push(`<button class="btn sec" data-sq="edit">تعديل البيانات</button>`);
   const el = document.createElement("div"); el.className = "sheet-bg";
   el.innerHTML = `<div class="sheet"><div class="grip"></div>${person(e, e.jobTitle || "")}

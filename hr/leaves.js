@@ -100,7 +100,7 @@ const stPill = s => pill(...(ST[s] || [s, ""]));
 /* موافقة المسؤول المباشر */
 const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
 const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
-  return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة: " + supName(sp), "warn"); };
+  return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
 const supMine = l => ["pending_paper", "open_hourly"].includes(l.status) && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || l.sup.empId === S.me.empId);
 const supProxy = l => S.me.role === "manager" && !!l.sup?.empId && l.sup.empId !== S.me.empId;   // موافقة المدير بدلًا عن مسؤول الشعبة
 function supCard() {

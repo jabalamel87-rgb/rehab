@@ -40,6 +40,7 @@ WRITE = {
     "exemptions": {"admin", "hr"},
     "duties":     {"admin", "hr"},
     "settings":   {"admin"},
+    "restcomps":  set(),   # تعويض يوم الاستراحة: عبر /api/restcomp فقط
 }
 COLLECTIONS = list(WRITE.keys())
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
@@ -282,6 +283,102 @@ def sup_online(con, sup):
     if sup.get("empId"):
         return bool(con.execute("SELECT 1 FROM users WHERE emp_id=? AND active=1 AND role IN ('head','manager','admin')", (sup["empId"],)).fetchone())
     return bool(con.execute("SELECT 1 FROM users WHERE active=1 AND role='manager'").fetchone())
+
+
+# ---------------- قواعد المنع الصارمة للدوام والبصمة (طلب سيف 2026-12-24) ----------------
+SN_KIND = "ذوو الاحتياجات الخاصة"
+def _tmin(t):
+    try:
+        h, m = str(t).split(":")[:2]; return int(h) * 60 + int(m)
+    except (ValueError, TypeError):
+        return None
+def _jsday(d):
+    return (date.fromisoformat(str(d)[:10]).weekday() + 1) % 7   # 0 = الأحد كما في JavaScript
+def _days(a, b):
+    out, d, e = [], date.fromisoformat(str(a)[:10]), date.fromisoformat(str(b or a)[:10])
+    while d <= e and len(out) < 4000:
+        out.append(d.isoformat()); d += timedelta(days=1)
+    return out
+def _all(con, coll):
+    return [json.loads(r["data"]) for r in con.execute("SELECT data FROM records WHERE coll=?", (coll,))]
+def _is_off(con, s, d):
+    return _jsday(d) in (s.get("weekend") or [5, 6]) or any(c.get("date") == d for c in _all(con, "closures"))
+def _leave_on(con, emp, d):
+    for l in con.execute("SELECT data FROM records WHERE coll='leaves' AND emp_id=?", (emp,)):
+        l = json.loads(l["data"])
+        if l.get("status") == "approved" and l.get("type") != "hourly" and str(l.get("from")) <= d <= str(l.get("to") or l.get("from")):
+            return l
+    return None
+def att_locked(s, rec):
+    L = s.get("attLocks") or {}
+    if not rec:
+        return ""
+    ds = [rec.get("date")] if rec.get("date") else (_days(rec["from"], rec.get("to") or rec["from"]) if rec.get("from") and "kind" not in rec else [])
+    return next((d[:7] for d in ds if d and d[:7] in L), "")
+def att_rule_err(con, u, coll, od, it, batch):
+    role, s, t = u["role"], _rec(con, "settings", "main") or {}, now()[:10]
+    if role not in ("admin", "hr"):
+        return ""
+    emp = str(it.get("empId") or (od or {}).get("empId") or "")
+    if role == "hr" and u["emp_id"] and emp == u["emp_id"]:
+        return "مرفوض: لا يسجّل موظف الموارد البشرية دوامه أو واجبه أو سماحه بنفسه؛ يسجّله زميله أو مدير الموارد البشرية."
+    m = att_locked(s, it) or att_locked(s, od)
+    if m:
+        return f"مرفوض: شهر {m} مُقفل. لا يتغيّر فيه شيء إلا بعد أن يفتح مدير الموارد البشرية الإقفال."
+    old_days = int(s.get("attManualDays") or 3); edge = (date.fromisoformat(t) - timedelta(days=old_days)).isoformat()
+    if coll == "attendance":
+        d = str(it.get("date") or "")
+        bio_old = od and str(od.get("source") or "").startswith("بصمة")
+        if bio_old and ((od.get("in") or "") != (it.get("in") or "") or (od.get("out") or "") != (it.get("out") or "")) and not it.get("_imp"):
+            return "مرفوض: وقت جهاز البصمة مقفل ولا يُعدَّل. استعمل «تصحيح بصمة»، ويسري بعد اعتماد مدير الموارد البشرية."
+        if str(it.get("source") or "").startswith("بصمة"):
+            return ""   # سجلات الجهاز (الاستيراد وقرارات الاستفسار) تُقبل كما هي
+        changed = not od or any((od.get(k) or "") != (it.get(k) or "") for k in ("in", "out", "status"))
+        if not changed:
+            return ""
+        st = it.get("status") or ""
+        if d > t:
+            return "مرفوض: لا يُسجَّل دوام لتاريخ مستقبلي."
+        if _is_off(con, s, d) and (it.get("in") or it.get("out") or st in ("حاضر", "متأخر")):
+            return f"مرفوض: يوم {d} عطلة؛ لا يُسجَّل فيه دوام."
+        if st in ("حاضر", "متأخر") and _leave_on(con, emp, d):
+            return f"مرفوض: الموظف مجاز يوم {d}؛ لا يُسجَّل حاضراً."
+        if st == "حاضر" and it.get("in") and (it.get("inquiryIn") or {}).get("decision") not in ("none", "hourly"):
+            ex = max([int(x.get("startMins") or 0) for x in _all(con, "exemptions") if x.get("empId") == emp and str(x.get("from")) <= d and (not x.get("to") or d <= x["to"])] or [0])
+            duty_in = any(x.get("empId") == emp and str(x.get("from")) <= d <= str(x.get("to") or x.get("from")) and x.get("mode") in ("in", "full") for x in _all(con, "duties"))
+            lim = (_tmin(s.get("autoHourlyFrom") or "08:36") or 516) + ex
+            if not duty_in and (_tmin(it["in"]) or 0) >= lim:
+                return f"مرفوض: الحضور الساعة {it['in']} بعد بدء التأخير؛ الحالة «متأخر» لا «حاضر»."
+        inq_chg = bool(od) and any(json.dumps(od.get(f), sort_keys=True) != json.dumps(it.get(f), sort_keys=True) for f in ("inquiry", "inquiryIn"))
+        if role == "hr" and d < edge and not inq_chg:
+            return f"مرفوض: دوام يوم أقدم من {old_days} أيام يسجّله مدير الموارد البشرية فقط."
+        return ""
+    req = bool(s.get("attOrderReq"))
+    if coll == "duties":
+        if req and not str(it.get("orderNo") or "").strip():
+            return "مرفوض: رقم الأمر الإداري / الكتاب إلزامي للواجب الرسمي."
+        changed = not od or any(od.get(k) != it.get(k) for k in ("from", "to", "mode", "empId"))
+        if changed and role == "hr" and str(it.get("from") or "") < edge:
+            return f"مرفوض: الواجب بأثر رجعي أكثر من {old_days} أيام يسجّله مدير الموارد البشرية فقط."
+        if it.get("from"):
+            for d in _days(it["from"], it.get("to") or it["from"]):
+                if _leave_on(con, emp, d):
+                    return f"مرفوض: الموظف مجاز يوم {d}؛ لا يتداخل الواجب مع الإجازة."
+        return ""
+    if coll == "exemptions":
+        if req and not str(it.get("orderNo") or "").strip():
+            return "مرفوض: رقم الأمر الإداري / الموافقة إلزامي للسماح الخاص."
+        if it.get("kind") == SN_KIND:
+            if it.get("sn") not in ("rest", "early"):
+                return "اختر نوع الامتياز: يوم استراحة أسبوعي أو انصراف يومي."
+            if it.get("sn") == "rest" and (it.get("restDay") is None or int(it.get("restDay")) in (s.get("weekend") or [5, 6])):
+                return "اختر يوم الاستراحة من أيام الدوام."
+            frm, to = str(it.get("from") or ""), str(it.get("to") or "9999-12-31")
+            others = {x["id"]: x for x in _all(con, "exemptions")}; others.update({k: v for k, v in batch.items()})
+            for x in others.values():
+                if x.get("id") != it.get("id") and x.get("kind") == SN_KIND and x.get("empId") == emp and str(x.get("from")) <= to and (not x.get("to") or x["to"] >= frm):
+                    return "مرفوض: للموظف امتياز سارٍ لذوي الاحتياجات الخاصة. لا يُجمع الخياران؛ يُنهى القديم بأمر قبل تسجيل الجديد."
+    return ""
 
 
 # ---------------- الإشعارات داخل النظام ----------------
@@ -609,7 +706,7 @@ def jt_bind(od, it):
     return None
 
 
-PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties"}  # تُصفّى للموظف
+PERSONAL = {"employees", "attendance", "leaves", "documents", "promotions", "exemptions", "duties", "restcomps"}  # تُصفّى للموظف
 
 lock = threading.RLock()
 sessions = {}  # token -> {user, exp}
@@ -1261,6 +1358,152 @@ class H(BaseHTTPRequestHandler):
                     con.execute("DELETE FROM records WHERE coll='avatars' AND id=?", (u["id"],))
             return self.send_json({"ok": True})
 
+        if p == "/api/attfix" and method == "POST":
+            # تصحيح بصمة: لا يُغيَّر وقت الجهاز، ويُحفظ التصحيح بجانبه ولا يسري إلا باعتماد مدير الموارد البشرية
+            act = str(data.get("act") or "")
+            with lock, db() as con:
+                s = _rec(con, "settings", "main") or {}
+                if act == "req":
+                    if role not in ("admin", "hr") or (role == "hr" and "attendance" not in user_perms(u)):
+                        return self.err("طلب التصحيح من صلاحية موظف الدوام", 403)
+                    emp, d = str(data.get("empId") or ""), str(data.get("date") or "")[:10]
+                    if role == "hr" and emp == u["emp_id"]:
+                        return self.err("مرفوض: لا تطلب تصحيح بصمتك بنفسك.", 403)
+                    if not emp or not d or d > now()[:10]:
+                        return self.err("حدّد الموظف ويوماً مضى")
+                    if (s.get("attLocks") or {}).get(d[:7]):
+                        return self.err(f"مرفوض: شهر {d[:7]} مُقفل.", 403)
+                    reason = str(data.get("reason") or "").strip()[:200]; doc = str(data.get("doc") or "").strip()[:200]
+                    if not reason:
+                        return self.err("اختر سبب التصحيح")
+                    if s.get("attOrderReq") and not doc:
+                        return self.err("رقم الكتاب / الأمر المؤيد إلزامي")
+                    rid2 = f"a-{emp}-{d}"; a = _rec(con, "attendance", rid2)
+                    if a and (a.get("fix") or {}).get("status") == "pending":
+                        return self.err("يوجد طلب تصحيح لهذا اليوم بانتظار الاعتماد", 409)
+                    if not a:
+                        a = {"id": rid2, "empId": emp, "date": d, "in": "", "out": "", "status": "غائب", "source": "بصمة", "flag": "لا توجد بصمة", "createdAt": now()}
+                    a["fix"] = {"in": str(data.get("in") or "")[:5], "out": str(data.get("out") or "")[:5], "reason": reason, "doc": doc,
+                                "by": u["name"] or uname, "byId": u["id"], "at": now(), "status": "pending"}
+                    con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("attendance", rid2, emp, json.dumps(a, ensure_ascii=False), now()))
+                    audit(con, uname, "طلب تصحيح بصمة", f"{emp_name(con, emp)} يوم {d}")
+                    admins = [r["id"] for r in con.execute("SELECT id FROM users WHERE active=1 AND role='admin'")]
+                    notify(con, admins, f"تصحيح بصمة بانتظار اعتمادك: {emp_name(con, emp)}", "attfix", rid2, f"يوم {d} · {reason}", skip=u["id"])
+                    return self.send_json(a)
+                if act == "dec":
+                    if role != "admin":
+                        return self.err("اعتماد التصحيح من صلاحية مدير الموارد البشرية", 403)
+                    a = _rec(con, "attendance", str(data.get("id") or ""))
+                    fx = (a or {}).get("fix") or {}
+                    if fx.get("status") != "pending":
+                        return self.err("لا يوجد تصحيح بانتظار الاعتماد", 409)
+                    if (s.get("attLocks") or {}).get(str(a.get("date"))[:7]):
+                        return self.err("مرفوض: الشهر مُقفل.", 403)
+                    ok = bool(data.get("ok")); fx.update({"status": "approved" if ok else "rejected", "decBy": u["name"] or uname, "decAt": now(), "note": str(data.get("note") or "")[:300]})
+                    if ok:
+                        a.setdefault("dev", {"in": a.get("in") or "", "out": a.get("out") or ""})
+                        if fx.get("in"):
+                            a["in"] = fx["in"]
+                        if fx.get("out"):
+                            a["out"] = fx["out"]
+                        ex = max([int(x.get("startMins") or 0) for x in _all(con, "exemptions") if x.get("empId") == a["empId"] and str(x.get("from")) <= a["date"] and (not x.get("to") or a["date"] <= x["to"])] or [0])
+                        if a.get("in"):
+                            a["status"] = "متأخر" if (_tmin(a["in"]) or 0) >= (_tmin(s.get("autoHourlyFrom") or "08:36") or 516) + ex else "حاضر"
+                        a["flag"] = "" if a.get("in") and a.get("out") else ("لم يبصم حضوراً" if not a.get("in") else "لم يبصم انصرافاً")
+                        a["source"] = "بصمة (مصحَّحة باعتماد المدير)"
+                    a["fix"] = fx; a["updatedAt"] = now()
+                    con.execute("UPDATE records SET data=?, updated=? WHERE coll='attendance' AND id=?", (json.dumps(a, ensure_ascii=False), now(), a["id"]))
+                    en = emp_name(con, a.get("empId"))
+                    audit(con, uname, "رقابة: تعديل بصمة" if ok else "رفض تصحيح بصمة",
+                          json.dumps({"e": a.get("empId"), "n": en, "t": f"يوم {a.get('date')}: تصحيح ({fx.get('reason')}) {a['dev'].get('in') or '—'}/{a['dev'].get('out') or '—'} ← {a.get('in') or '—'}/{a.get('out') or '—'}" if ok else f"يوم {a.get('date')}"}, ensure_ascii=False) if ok else en)
+                    notify(con, [fx.get("byId")], f"{'اعتُمد' if ok else 'رُفض'} تصحيح بصمة {en}", "hrinq", a["id"], f"يوم {a.get('date')}")
+                    if ok:
+                        notify(con, users_of_emp(con, a.get("empId")), "صُحّحت بصمتك باعتماد مدير الموارد البشرية", "myinq", a["id"], f"يوم {a.get('date')}")
+                    return self.send_json(a)
+                return self.err("عملية غير معروفة")
+        if p == "/api/attlock" and method == "POST":
+            # إقفال شهر الدوام بعد مراجعة الخلاصة، وفتحه بسبب مكتوب
+            if role != "admin":
+                return self.err("إقفال الشهر من صلاحية مدير الموارد البشرية", 403)
+            ym = str(data.get("ym") or "")[:7]; act = str(data.get("act") or "")
+            with lock, db() as con:
+                s = _rec(con, "settings", "main") or {"id": "main"}; L = dict(s.get("attLocks") or {})
+                if act == "lock":
+                    if not ym or ym >= now()[:7]:
+                        return self.err("يُقفل الشهر بعد انتهائه فقط")
+                    y, mo = map(int, ym.split("-")); last = (date(y + (mo == 12), mo % 12 + 1, 1) - timedelta(days=1)).isoformat()
+                    att = [a for a in _all(con, "attendance") if str(a.get("date", "")).startswith(ym)]
+                    bio = {a["date"] for a in att if str(a.get("source") or "").startswith("بصمة")}
+                    nob = [d for d in _days(ym + "-01", last) if not _is_off(con, s, d) and d not in bio]
+                    inq = [a for a in att if any((a.get(f) or {}).get("status") in ("open", "answered") for f in ("inquiry", "inquiryIn"))]
+                    fx = [a for a in att if (a.get("fix") or {}).get("status") == "pending"]
+                    why = [x for x in [nob and f"{len(nob)} يوم دوام بلا بصمة مستوردة", inq and f"{len(inq)} استفسار بصمة بلا قرار", fx and f"{len(fx)} تصحيح بلا اعتماد"] if x]
+                    if why:
+                        return self.err("لا يُقفل الشهر وفيه: " + "، ".join(why))
+                    L[ym] = {"by": u["name"] or uname, "at": now()}
+                    audit(con, uname, "إقفال شهر الدوام", ym)
+                elif act == "unlock":
+                    reason = str(data.get("reason") or "").strip()[:300]
+                    if ym not in L:
+                        return self.err("الشهر غير مُقفل")
+                    if not reason:
+                        return self.err("اكتب سبب فتح الإقفال")
+                    L.pop(ym)
+                    audit(con, uname, "رقابة: فتح إقفال الشهر", json.dumps({"t": f"شهر {ym}: {reason}"}, ensure_ascii=False))
+                else:
+                    return self.err("عملية غير معروفة")
+                s["attLocks"] = L
+                con.execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)", ("settings", "main", None, json.dumps(s, ensure_ascii=False), now()))
+            return self.send_json({"attLocks": L})
+        if p == "/api/restcomp" and method == "POST":
+            # تعويض يوم استراحة ذوي الاحتياجات الخاصة إذا صادف عطلة رسمية: طلب خطي وموافقة المدير
+            act = str(data.get("act") or "")
+            with lock, db() as con:
+                s = _rec(con, "settings", "main") or {}
+                mgrs = [r["id"] for r in con.execute("SELECT id FROM users WHERE active=1 AND role='manager'")]
+                if act == "req":
+                    if role not in ("admin", "hr") or (role == "hr" and "attendance" not in user_perms(u)):
+                        return self.err("يسجّله موظف الدوام", 403)
+                    emp, fd, d = str(data.get("empId") or ""), str(data.get("forDate") or "")[:10], str(data.get("date") or "")[:10]
+                    if role == "hr" and emp == u["emp_id"]:
+                        return self.err("مرفوض: لا تسجّل تعويضك بنفسك.", 403)
+                    if not data.get("paper"):
+                        return self.err("التعويض يكون بطلب خطي من الموظف؛ أشّر استلامه")
+                    if not fd or not d:
+                        return self.err("حدّد العطلة ويوم التعويض")
+                    sn = [x for x in _all(con, "exemptions") if x.get("empId") == emp and x.get("kind") == SN_KIND and x.get("sn") == "rest" and str(x.get("from")) <= fd and (not x.get("to") or fd <= x["to"])]
+                    if not sn or int(sn[0].get("restDay", -1)) != _jsday(fd):
+                        return self.err("مرفوض: هذا اليوم ليس يوم استراحة الموظف.")
+                    if not any(c.get("date") == fd for c in _all(con, "closures")):
+                        return self.err("مرفوض: لا تعويض إلا عن عطلة رسمية صادفت يوم الاستراحة.")
+                    if _is_off(con, s, d) or _jsday(d) == int(sn[0].get("restDay")):
+                        return self.err("مرفوض: يوم التعويض يجب أن يكون يوم دوام اعتيادياً.")
+                    if _leave_on(con, emp, d):
+                        return self.err("مرفوض: الموظف مجاز في يوم التعويض.")
+                    if (s.get("attLocks") or {}).get(d[:7]):
+                        return self.err("مرفوض: شهر يوم التعويض مُقفل.")
+                    for x in _all(con, "restcomps"):
+                        if x.get("empId") == emp and x.get("status") != "rejected" and (x.get("forDate") == fd or x.get("date") == d):
+                            return self.err("مرفوض: سُجّل تعويض عن هذه العطلة أو في هذا اليوم سابقاً.", 409)
+                    it = {"id": uuid.uuid4().hex[:12], "empId": emp, "forDate": fd, "date": d, "doc": str(data.get("doc") or "")[:200], "paper": True,
+                          "by": u["name"] or uname, "byId": u["id"], "at": now(), "status": "pending"}
+                    con.execute("INSERT INTO records VALUES(?,?,?,?,?)", ("restcomps", it["id"], emp, json.dumps(it, ensure_ascii=False), now()))
+                    audit(con, uname, "طلب تعويض يوم استراحة", f"{emp_name(con, emp)}: {fd} ← {d}")
+                    notify(con, mgrs or [r["id"] for r in con.execute("SELECT id FROM users WHERE active=1 AND role='admin'")],
+                           f"تعويض يوم استراحة بانتظار موافقتك: {emp_name(con, emp)}", "restcomp", it["id"], f"عطلة {fd} ← يوم {d}")
+                    return self.send_json(it)
+                if act == "dec":
+                    if not (role == "manager" or (role == "admin" and not mgrs)):
+                        return self.err("الموافقة على التعويض من صلاحية مدير المركز", 403)
+                    it = _rec(con, "restcomps", str(data.get("id") or ""))
+                    if not it or it.get("status") != "pending":
+                        return self.err("لا يوجد طلب بانتظار الموافقة", 409)
+                    ok = bool(data.get("ok")); it.update({"status": "approved" if ok else "rejected", "decBy": u["name"] or uname, "decAt": now(), "note": str(data.get("note") or "")[:300]})
+                    con.execute("UPDATE records SET data=?, updated=? WHERE coll='restcomps' AND id=?", (json.dumps(it, ensure_ascii=False), now(), it["id"]))
+                    audit(con, uname, "موافقة على تعويض يوم استراحة" if ok else "رفض تعويض يوم استراحة", f"{emp_name(con, it['empId'])}: {it['date']}")
+                    notify(con, [it.get("byId")] + users_of_emp(con, it["empId"]), f"{'وافق' if ok else 'رفض'} المدير على تعويض يوم الاستراحة", "myinq", it["id"], f"يوم {it['date']}")
+                    return self.send_json(it)
+                return self.err("عملية غير معروفة")
         if p == "/api/staffinq" and method == "POST":
             # استفسار مدير الموارد البشرية من موظفيه عن سبب تأخر مهمة (طلب سيف 2026-12-24)
             act = str(data.get("act") or "")
@@ -1416,6 +1659,14 @@ class H(BaseHTTPRequestHandler):
                     if not old:
                         return self.err("السجل غير موجود", 404)
                     od = json.loads(old["data"])
+                    if coll in ("attendance", "duties", "exemptions"):
+                        if coll == "attendance" and str(od.get("source") or "").startswith("بصمة"):
+                            return self.err("مرفوض: سجل جهاز البصمة لا يُحذف. استعمل «تصحيح بصمة».", 403)
+                        _m = att_locked(_rec(con, "settings", "main") or {}, od)
+                        if _m:
+                            return self.err(f"مرفوض: شهر {_m} مُقفل.", 403)
+                        if role == "hr" and u["emp_id"] and od.get("empId") == u["emp_id"]:
+                            return self.err("مرفوض: لا تحذف سجلاتك بنفسك.", 403)
                     if role in SELF_ROLES:
                         return self.err("لسحب الطلب استخدم «سحب الطلب»", 403)
                     if coll == "leaves" and role != "admin":
@@ -1432,6 +1683,14 @@ class H(BaseHTTPRequestHandler):
                         print("ovs:", ex)
                     return self.send_json({"ok": True})
                 saved, chg = [], []
+                if coll in ("attendance", "duties", "exemptions") and role in ("admin", "hr"):   # قواعد المنع تُفحص قبل حفظ أي سجل
+                    _batch = {str(x.get("id")): x for x in items if isinstance(x, dict) and x.get("id")}
+                    for _it in items:
+                        if isinstance(_it, dict):
+                            _id = str(_it.get("id") or (rid if parts[1] == "c" else "") or "")
+                            _e = att_rule_err(con, u, coll, _rec(con, coll, _id) if _id else None, _it, _batch)
+                            if _e:
+                                return self.err(_e)
                 for it in items:
                     if not isinstance(it, dict):
                         continue
@@ -1447,6 +1706,11 @@ class H(BaseHTTPRequestHandler):
                     it["id"] = str(it.get("id") or (rid if parts[1] == "c" else None) or uuid.uuid4().hex[:12])
                     old = con.execute("SELECT data FROM records WHERE coll=? AND id=?", (coll, it["id"])).fetchone()
                     od = json.loads(old["data"]) if old else None
+                    if coll == "attendance":
+                        if it.pop("_imp", False) and od and od.get("dev"):   # الاستيراد لا يُلغي تصحيحاً اعتمده المدير
+                            it.update({k: od.get(k) for k in ("in", "out", "dev", "fix", "source", "status", "flag")})
+                    if coll == "settings":
+                        it["attLocks"] = (_rec(con, "settings", "main") or {}).get("attLocks") or {}   # الإقفال يتغيّر من /api/attlock فقط
                     if emp_limited is not None:
                         if not od:
                             return self.err("إضافة موظف جديد من صلاحية موظف الذاتية", 403)

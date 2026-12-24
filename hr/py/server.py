@@ -54,7 +54,7 @@ COLL_PERM = {"employees": "employees", "attendance": "attendance", "exemptions":
 # حقول ملف الموظف التي يعدّلها كل موظف في الموارد البشرية بحسب واجبه (مطابقة لـ EMP_PERM_FIELDS في app.js)
 EMP_FIELDS_BY_PERM = {"promotions": {"grade", "stage", "lastAllowanceDate", "lastPromotionDate", "jobTitle", "lastAllowanceOrderDate", "lastPromotionOrderDate",
                                      "confirmDate", "apptCert", "degree", "qualification", "specialty", "hireDate", "alwMarital", "alwChildren", "allowCarry"},
-                      "leaves": {"balDate", "openRegular", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
+                      "leaves": {"balDate", "openRegular", "openHours", "openSickFull", "openSickHalf", "childcareCount", "hajjUsed", "status", "marital", "children"},
                       "attendance": {"bioId", "centerJoinDate"},
                       "documents": {"notes"},
                       "salary": {"deductions", "alwMarital", "alwChildren", "degree", "marital", "children"}}
@@ -389,14 +389,14 @@ CHG_FIELDS = {"name": "الاسم", "empNo": "الرقم الوظيفي", "jobTi
               "lastAllowanceDate": "تاريخ آخر علاوة", "lastPromotionDate": "تاريخ آخر ترقية", "confirmDate": "التثبيت", "apptCert": "شهادة التعيين",
               "degree": "الشهادة", "marital": "الحالة الزوجية", "children": "عدد الأطفال", "alwMarital": "المخصصات الزوجية", "alwChildren": "مخصصات الأطفال",
               "deductions": "الاستقطاعات", "phone": "الهاتف", "address": "العنوان", "birthDate": "تاريخ الميلاد", "contractEnd": "انتهاء العقد",
-              "openRegular": "الرصيد الافتتاحي", "balDate": "تاريخ الرصيد", "openSickFull": "رصيد المرضية", "openSickHalf": "رصيد المرضية النصف"}
+              "openRegular": "الرصيد الافتتاحي", "openHours": "الساعات الزمنية السابقة", "balDate": "تاريخ الرصيد", "openSickFull": "رصيد المرضية", "openSickHalf": "رصيد المرضية النصف"}
 CHG_SKIP = {"updatedAt", "createdAt", "createdBy", "history", "id"}
 
 
 # الرقابة (لمدير الموارد البشرية): تُسجَّل العمليات التي تحتاج تدقيقاً في جدول audit بصيغة منظّمة
 # action = "رقابة: <النوع>"، detail = JSON {e: معرّف الموظف، n: اسمه، t: الوصف، lt: نوع الإجازة}
 OVS_EMP = ["grade", "stage", "hireDate", "lastAllowanceDate", "lastPromotionDate", "confirmDate", "employmentType", "status",
-           "deductions", "alwMarital", "alwChildren", "openRegular", "balDate", "openSickFull", "openSickHalf", "allowCarry"]
+           "deductions", "alwMarital", "alwChildren", "openRegular", "openHours", "balDate", "openSickFull", "openSickHalf", "allowCarry"]
 OVS_LBL = {"allowCarry": "المدة المدوّرة"}
 
 

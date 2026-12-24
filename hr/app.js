@@ -164,6 +164,16 @@ function trainEnd(e) {
 }
 const cancelledIds = () => new Set(S.d.documents.filter(d => d.kind === "إلغاء عقوبة" && d.refId).map(d => d.refId));
 // أثر كتاب الشكر بعد قاعدة تاريخ صدور الأمر
+// منع صارم (سيف 2026-12-24): شكر رئيس الوزراء أو رئيس الجمهورية يُحتسب مرتين فقط خلال الخدمة، ولا يُحتسب أكثر من 3 كتب شكر في العلاوة الواحدة
+const TOP_THANKS = s => /رئيس (الوزراء|الجمهورية)/.test(s || ""), TOP_MAX = 2, ALLOW_THANKS_MAX = 3;
+function thanksCapErr(e, d) {
+  if (!e || (d.kind && d.kind !== "كتاب شكر") || !(Number(d.months) > 0)) return null;
+  const mine = S.d.documents.filter(x => x.empId === e.id && x.kind === "كتاب شكر" && Number(x.months) > 0 && x.id !== d.id);
+  if (TOP_THANKS(d.subtype) && mine.filter(x => TOP_THANKS(x.subtype)).length >= TOP_MAX) return `استنفد كتابَي الشكر من رئيس الوزراء أو رئيس الجمهورية المسموح باحتسابهما خلال الخدمة`;
+  const base = [e.lastAllowanceDate || e.hireDate, e.lastAllowanceOrderDate].filter(Boolean).sort().at(-1);
+  if (base && d.date >= base && mine.filter(x => x.date >= base).length >= ALLOW_THANKS_MAX) return `بلغ الحد الأعلى لكتب الشكر المحتسبة في العلاوة الواحدة (3 كتب)`;
+  return null;
+}
 function thanksEffect(d) {
   const e = emp(d.empId) || {}, a = e.lastAllowanceOrderDate && d.date < e.lastAllowanceOrderDate, p = e.lastPromotionOrderDate && d.date < e.lastPromotionOrderDate;
   return a && p ? ["بلا أثر: سابق لأمري العلاوة والترقية", "bad"] : a ? ["أثره على الترقية فقط (سابق لأمر العلاوة)", "warn"] : p ? ["أثره على العلاوة فقط (سابق لأمر الترقية)", "warn"] : null;
@@ -1684,6 +1694,7 @@ function editDoc(rec = {}) {
     onOk: async el => { const v = formVals(el); if (!v.empId) throw new Error("اختر الموظف"); if (v.kind === "أمر إداري" || v.kind === "إلغاء عقوبة") v.months = 0;
       if (v.kind === "إلغاء عقوبة") { if (!v.refId) throw new Error("اختر العقوبة المراد إلغاؤها"); } else v.refId = "";
       if (v.kind === "إلغاء عقوبة" && v.date && v.refId && v.date < (S.d.documents.find(x => x.id === v.refId)?.date || "")) throw new Error("تاريخ الإلغاء يسبق تاريخ العقوبة");
+      const ce = thanksCapErr(emp(v.empId), { ...rec, ...v }); if (ce) throw new Error(ce + ". يمكنك حفظه للسجل فقط بجعل أشهر القِدَم 0.");
       const sv = await save("documents", { ...rec, ...v }); const x = v.kind === "كتاب شكر" && +v.months ? thanksEffect(sv) : null;
       toast(x ? "تم الحفظ — " + x[0] : "تم الحفظ", x && x[1] === "bad"); render(); }
   });
@@ -1742,11 +1753,12 @@ function bulkThanks() {
         $("#btl", el).innerHTML = R.map(t => `<button type="button" data-bta="${esc(t)}"><span>${esc(t)}</span><span class="muted small">${tc(t)} موظف</span></button>`).join("") || `<div class="muted small" style="padding:10px">${titles.length ? "لا يوجد عنوان مطابق" : "لا توجد عناوين وظيفية مسجلة"}</div>`;
         $$("[data-bta]", el).forEach(b => b.onclick = () => { T.add(b.dataset.bta); const q = $("#btq", el); q.value = ""; drawT(); draw(); q.focus(); });
         $$("[data-btx]", el).forEach(b => b.onclick = () => { T.delete(b.dataset.btx); drawT(); draw(); }); };
-      const list = () => { return pool.filter(e => sc.value === "all" || T.has(e.jobTitle)).map(e => ({ e, x: thanksExclusion(e, dt.value || today()) })); };
+      const list = () => { const d0 = { kind: "كتاب شكر", subtype: $('[name="subtype"]', el).value, months: $('[name="months"]', el).value, date: dt.value || today() };
+        return pool.filter(e => sc.value === "all" || T.has(e.jobTitle)).map(e => ({ e, x: thanksExclusion(e, d0.date) || thanksCapErr(e, d0) })); };
       const draw = () => { $("#btw", el).classList.toggle("hide", sc.value !== "titles"); const L = list(), inc = L.filter(r => !r.x && !off.has(r.e.id));
         $("#bpv", el).innerHTML = `<p><b>المشمولون: ${inc.length}</b> · المستثنون: ${L.length - inc.length}</p><div style="max-height:260px;overflow:auto">${table(["", "الموظف", "العنوان الوظيفي", "الحالة"], L.map(({ e, x }) => `<tr><td><input type="checkbox" data-be="${e.id}" ${x ? "disabled" : off.has(e.id) ? "" : "checked"}></td><td>${esc(e.name)}</td><td>${esc(e.jobTitle)}</td><td>${x ? pill(x, "bad") : leaveOn(e.id, dt.value)?.type === TYPES.carer?.n ? pill("معيّن متفرّغ — مشمول", "ok") : pill("مشمول", "ok")}</td></tr>`), "لا يوجد موظفون")}</div>`;
         $$("[data-be]", el).forEach(c => c.onchange = () => { c.checked ? off.delete(c.dataset.be) : off.add(c.dataset.be); draw(); }); };
-      sc.onchange = draw; dt.onchange = draw; $("#btq", el).oninput = drawT; el._bt = list; drawT(); draw();
+      sc.onchange = draw; dt.onchange = draw; $('[name="subtype"]', el).onchange = draw; $('[name="months"]', el).oninput = draw; $("#btq", el).oninput = drawT; el._bt = list; drawT(); draw();
     },
     onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد تاريخ الكتاب"); if (!v.number) throw new Error("أدخل رقم الكتاب");
       const inc = el._bt().filter(r => !r.x && !off.has(r.e.id)); if (!inc.length) throw new Error("لا يوجد موظف مشمول");
@@ -1781,9 +1793,12 @@ function pgReports(v) {
     body = reportLeaves();
   } else {
     const ym = S.sub.exM || t.slice(0, 7);
-    body = `<div class="card"><h3>تصدير البيانات إلى Excel</h3><p class="hint">تُصدَّر الملفات بصيغة CSV تفتح مباشرة في Excel مع دعم العربية.</p>
-    <div class="toolbar"><button class="btn sec" data-x="emp">سجل الموظفين الكامل</button><button class="btn sec" data-x="lv">سجل الإجازات</button><button class="btn sec" data-x="bal">أرصدة الإجازات</button><button class="btn sec" data-x="doc">الكتب والعقوبات</button><button class="btn sec" data-x="pr">سجل العلاوات والترقيات</button></div>
-    <div class="toolbar"><input type="month" id="exm" value="${ym}"><button class="btn sec" data-x="att">سجل الدوام التفصيلي للشهر</button></div></div>`;
+    const tile = (k, ic, t, h) => `<button class="ex-tile" data-x="${k}"><span class="ex-ic">${ic}</span><b>${t}</b><span class="small muted">${h}</span><span class="ex-dl">⬇ تنزيل</span></button>`;
+    body = `<div class="card"><h3>تصدير البيانات إلى Excel</h3><p class="hint" style="margin-top:0">اختر الملف المطلوب، فيُنزَّل ويفتح مباشرة في Excel.</p>
+    <div class="ex-sec">الموظفون</div><div class="ex-grid ex-one">${tile("emp", "👥", "سجل الموظفين", "كل بيانات الملفات")}</div>
+    <div class="ex-sec">الإجازات</div><div class="ex-grid">${tile("lv", "🗓️", "سجل الإجازات", "كل الإجازات المسجّلة")}${tile("bal", "📊", "أرصدة الإجازات", "رصيد كل موظف الآن")}</div>
+    <div class="ex-sec">العلاوات والكتب</div><div class="ex-grid">${tile("pr", "📈", "العلاوات والترقيات", "السجل الكامل")}${tile("doc", "📑", "الكتب والعقوبات", "الشكر والعقوبات والأوامر")}</div>
+    <div class="ex-sec">الدوام</div><div class="ex-grid"><div class="ex-tile ex-m"><span class="ex-ic">🕘</span><b>سجل الدوام التفصيلي</b><label class="small muted">الشهر</label><input type="month" id="exm" value="${ym}"><button class="btn sm" data-x="att">⬇ تنزيل</button></div></div></div>`;
   }
   v.innerHTML = tabs("rp", [["ov", "نظرة عامة"], ["att", "الدوام"], ["lv", "الإجازات"], ["ex", "التصدير"]]) + body;
   if (tab === "ex") {

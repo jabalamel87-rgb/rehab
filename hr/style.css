@@ -425,3 +425,10 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 
 /* التذكيرات والمواعيد */
 .rm-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}.rm-row:last-child{border-bottom:0}.rm-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+
+/* التصدير: مجموعات وبطاقات */
+.ex-sec{font-weight:800;color:var(--pri);margin:14px 0 6px;font-size:.92rem}.ex-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.ex-tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start;font:inherit;color:var(--ink);cursor:pointer;min-height:96px}
+.ex-tile:hover{border-color:var(--pri)}.ex-ic{font-size:1.2rem}.ex-dl{margin-top:auto;color:var(--pri);font-weight:700;font-size:.82rem}
+.ex-m{grid-column:1/-1;cursor:default}.ex-m input{width:100%;margin:2px 0 6px}.ex-m .btn{align-self:stretch}
+.ex-one{grid-template-columns:1fr}.ex-one .ex-tile{min-height:0}

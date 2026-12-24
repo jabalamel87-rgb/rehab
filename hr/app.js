@@ -158,9 +158,20 @@ function maxStageOf(e) {
 }
 // المتدرب: موظف ملاك عُيّن خلال آخر سنتين ولم يُثبَّت بعد. السنة التدريبية 365 يوماً فعلية (تُضاف أيام الإجازات بلا راتب والطويلة)
 const isTrainee = e => e?.employmentType === "ملاك دائم" && !!e.hireDate && !e.confirmDate && daysBetween(e.hireDate, today()) < 730;
-function trainEnd(e) {
-  const lim = addDays(e.hireDate, 730), lost = S.d.leaves.filter(l => l.empId === e.id && l.status === "approved" && ["unpaid", "long5", "study"].includes(l.type) && l.from >= e.hireDate && l.from < lim).reduce((n, l) => n + (Number(l.days) || 0), 0);
-  return addDays(e.hireDate, 365 + lost);
+// السنة التدريبية: 365 يوماً خدمة فعلية، فتُضاف إليها كل الإجازات بأنواعها (والزمنيات كل 7 ساعات يوم) والغيابات (سيف 2026-12-24)
+function trainLost(e, end) {
+  const H = e.hireDate, inP = d => d >= H && d < end;
+  const L = S.d.leaves.filter(l => l.empId === e.id && ["approved", "awaiting_report"].includes(l.status) && l.from && inP(l.from));
+  const lv = L.filter(l => l.type !== "hourly").reduce((n, l) => n + (Number(l.days) || 0), 0), hrs = L.filter(l => l.type === "hourly").reduce((n, l) => n + (Number(l.hours) || 0), 0);
+  const ab = S.d.attendance.filter(a => a.empId === e.id && a.status === "غائب" && inP(a.date)).length;
+  return { lv, hd: Math.floor(hrs / 7), ab, n: lv + Math.floor(hrs / 7) + ab };
+}
+function trainEnd(e, info) {
+  if (!e.hireDate) return "";
+  let end = addDays(e.hireDate, 365), x = { lv: 0, hd: 0, ab: 0, n: 0 };
+  for (let i = 0; i < 8; i++) { x = trainLost(e, end); const nx = addDays(e.hireDate, 365 + x.n); if (nx === end) break; end = nx; }
+  if (info) Object.assign(info, x);
+  return end;
 }
 const cancelledIds = () => new Set(S.d.documents.filter(d => d.kind === "إلغاء عقوبة" && d.refId).map(d => d.refId));
 // أثر كتاب الشكر بعد قاعدة تاريخ صدور الأمر
@@ -1611,15 +1622,16 @@ function grantPromotion(e) {
   });
 }
 function confirmTrainee(e) {
-  const end = trainEnd(e), dip = certOf(e) === "dipl" && Number(e.grade) === 8, ns = dip ? stageFor(7, salaryOf(8, e.stage)) : 0;
+  const TI = {}, end = trainEnd(e, TI), dip = certOf(e) === "dipl" && Number(e.grade) === 8, ns = dip ? stageFor(7, salaryOf(8, e.stage)) : 0;
   modal({
     title: "تثبيت موظف متدرب — " + esc(e.name), size: "sm",
-    body: `<div class="form" style="grid-template-columns:1fr"><p>عُيّن في ${fmt(e.hireDate)}، وتكتمل السنة التدريبية الأولى (365 يوماً فعلية) في <b>${fmt(end)}</b>.</p>
+    body: `<div class="form" style="grid-template-columns:1fr"><p>عُيّن في ${fmt(e.hireDate)}، وتكتمل السنة التدريبية الأولى (365 يوماً خدمة فعلية) في <b>${fmt(end)}</b>.</p>
+    ${TI.n ? `<div class="lmsg info">أُضيف إلى السنة ${TI.n} يوماً: إجازات ${TI.lv}${TI.hd ? `، وزمنيات ${TI.hd}` : ""}${TI.ab ? `، وغياب ${TI.ab}` : ""}.</div>` : ""}
     ${dip ? `<div class="lmsg">حامل دبلوم المعاهد: يُرقّى مع التثبيت من الدرجة 8 إلى الدرجة <b>7</b> المرحلة <b>${ns}</b> (${money(salaryOf(7, ns))}).</div>` : ""}
     <div><label>تاريخ التثبيت</label><input type="date" name="date" value="${end <= today() ? end : today()}"></div>
     <div><label>رقم الأمر الإداري</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر</label><input type="date" name="orderDate" value="${today()}"></div><div><label>ملاحظات</label><input name="note"></div></div>`,
     ok: "تثبيت",
-    onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ"); if (v.date < end) throw new Error("لم تكتمل السنة التدريبية بعد (" + fmt(end) + ")");
+    onOk: async el => { const v = formVals(el); if (!v.date) throw new Error("حدد التاريخ"); if (v.date < end) throw new Error("لم يكمل سنة خدمة فعلية بعد، فتكتمل في " + fmt(end) + " بعد إضافة الإجازات والغيابات");
       await save("promotions", { empId: e.id, kind: "تثبيت", date: v.date, fromGrade: e.grade, fromStage: e.stage, toGrade: dip ? 7 : e.grade, toStage: dip ? ns : e.stage, orderNo: v.orderNo, orderDate: v.orderDate, note: v.note });
       await save("employees", { ...e, confirmDate: v.date, ...(dip ? { grade: 7, stage: ns, lastPromotionDate: v.date, lastPromotionOrderDate: v.orderDate } : {}) });
       toast(dip ? "تم التثبيت والترقية إلى الدرجة 7" : "تم تثبيت الموظف"); render(); }

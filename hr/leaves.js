@@ -190,7 +190,9 @@ function regSim(e, asOf = today(), extra = null, excludeId = null) {
   const sk = x => x.k === "late" ? x.d.slice(0, 7) + "-99" : x.d; // غياب التأخير يأخذ ما يتبقى من الشهري آخر الشهر فقط
   ev.sort((a, b) => sk(a).localeCompare(sk(b)));
   const sm = start.slice(0, 7), am = asOf.slice(0, 7), lastEv = ev.length ? ev[ev.length - 1].d.slice(0, 7) : sm, last = [am, lastEv, sm].sort().pop();
-  let A = Number(e.openRegular ?? e.carryLeave ?? 0), M = 0, credit = 0, hAcc = Math.max(0, Number(e.openHours) || 0), hDays = 0, hTot = 0, futA = 0, minA = A, out = null, i = 0;
+  let A = Number(e.openRegular ?? e.carryLeave ?? 0), M = 0, credit = 0, hAcc = 0, hDays = 0, hTot = 0, futA = 0, minA = A, out = null, i = 0;
+  // الساعات الزمنية المتمتع بها قبل العمل بالنظام دين على الموظف: كل 7 ساعات يوم يُطرح من الرصيد الافتتاحي، والكسر يُكمَل مع الزمنيات اللاحقة
+  hAcc = Math.max(0, Number(e.openHours) || 0); while (hAcc >= H - 1e-9) { hAcc -= H; hDays++; A -= 1; } minA = A;
   const draws = {}, dr = (id, f, x) => { (draws[id] ||= { m: 0, a: 0, short: 0, mon: {} })[f] += x; };
   for (let m = sm; m <= last; m = ymAdd(m, 1)) {
     const sd = +start.slice(8, 10) || 1;
@@ -303,8 +305,8 @@ function validate(r) {
     if (+P.hourlyMonthLimit && moH + Number(r.hours) > P.hourlyMonthLimit) err.push(`تجاوز سقف الإجازة الزمنية الشهري (${P.hourlyMonthLimit} ساعات). المستخدم هذا الشهر: ${moH} ساعة${lateMo ? `، منها ${lateMo} ساعة تأخر` : ""}.`);
     const hb = regSim(e, r.from, null, r.id), hs = regSim(e, r.from, { ...r }, r.id), hd = hs.draws[hs.xid] || { m: 0, a: 0 }, newAcc = hb.hourlyAcc + Number(r.hours), dd = Math.floor(newAcc / P.hoursPerDay);
     if (hs.minA < -1e-4 && hs.minA < hb.minA - 1e-4) err.push(`لا يتوفر رصيد يغطي الإجازة الزمنية (المتراكم ${num(hb.accum)} يوم، والشهري المتبقي ${dayHrs(hb.monthly)}).`);
-    info.push(open ? `تُسجَّل ساعة الخروج الآن وتبقى العودة مفتوحة، ويُقفلها موظف الإجازات بحضور الموظف عند عودته فتُثبَّت المدة. الساعات تُجمع، وكل ${P.hoursPerDay} ساعات يُستقطع يوم من المتراكم (وإن لم يتوفر فمن الشهري). المجمّع حالياً ${num(hb.hourlyAcc)} ساعة${+e.openHours && !hb.hourlyDays ? `، منها ${num(e.openHours)} ساعة سابقة من الرصيد الافتتاحي` : ""}.`
-      : `تُجمع الساعات، وكل ${P.hoursPerDay} ساعات يُستقطع يوم كامل من الرصيد المتراكم (${num(hb.accum)} يوم قبل الطلب)، وإن لم يتوفر فمن الشهري. المجمّع قبل هذا الطلب ${num(hb.hourlyAcc)} ساعة${+e.openHours && !hb.hourlyDays ? `، منها ${num(e.openHours)} ساعة سابقة من الرصيد الافتتاحي` : ""}.`);
+    info.push(open ? `تُسجَّل ساعة الخروج الآن وتبقى العودة مفتوحة، ويُقفلها موظف الإجازات بحضور الموظف عند عودته فتُثبَّت المدة. الساعات تُجمع، وكل ${P.hoursPerDay} ساعات يُستقطع يوم من المتراكم (وإن لم يتوفر فمن الشهري). المجمّع حالياً ${num(hb.hourlyAcc)} ساعة${(() => { const oR = (+e.openHours || 0) % P.hoursPerDay; return oR && hb.hourlyTotal + oR < P.hoursPerDay ? `، منها ${num(oR)} ساعة متبقية من دين الزمنيات قبل النظام` : ""; })()}.`
+      : `تُجمع الساعات، وكل ${P.hoursPerDay} ساعات يُستقطع يوم كامل من الرصيد المتراكم (${num(hb.accum)} يوم قبل الطلب)، وإن لم يتوفر فمن الشهري. المجمّع قبل هذا الطلب ${num(hb.hourlyAcc)} ساعة${(() => { const oR = (+e.openHours || 0) % P.hoursPerDay; return oR && hb.hourlyTotal + oR < P.hoursPerDay ? `، منها ${num(oR)} ساعة متبقية من دين الزمنيات قبل النظام` : ""; })()}.`);
     warn.push(`الإجازة الزمنية لا تُسقط التأخير، وبصمة الانصراف تبقى إلزامية بين ${cfg().outFrom || "14:15"} و${cfg().outTo || "15:00"}.`);
   } else {
     if (!r.from || !r.to) return { err: ["حدّد تاريخ البداية والنهاية"], warn, info };
@@ -1100,7 +1102,7 @@ function empLeavesTab(e) {
   const L = S.d.leaves.filter(l => l.empId === e.id).sort((a, c) => c.from.localeCompare(a.from));
   const sum = {}; L.filter(l => l.status === "approved").forEach(l => sum[l.type] = (sum[l.type] || 0) + (l.type === "hourly" ? Number(l.hours) : l.days));
   return `<div class="kpis">${leaveCards(e)}</div><div style="margin-bottom:10px">${Object.entries(sum).map(([k, x]) => pill(`${TYPES[k].n}: ${x}${k === "hourly" ? " ساعة" : " يوم"}`, "info")).join(" ")}</div>
-  <div class="toolbar no-print"><span class="muted small">تاريخ احتساب الرصيد: ${fmt(balStart(e))} · الرصيد الافتتاحي: ${num(e.openRegular ?? e.carryLeave ?? 0)} اعتيادية${+e.openHours ? ` و${num(e.openHours)} ساعة زمنية سابقة` : ""}، ${num(e.openSickFull || 0)}/${num(e.openSickHalf || 0)} مرضية</span><span class="grow"></span>${can("leaves") ? `<button class="btn" id="nlE">+ تسجيل إجازة</button>` : ""}</div>
+  <div class="toolbar no-print"><span class="muted small">تاريخ احتساب الرصيد: ${fmt(balStart(e))} · الرصيد الافتتاحي: ${num(e.openRegular ?? e.carryLeave ?? 0)} اعتيادية${+e.openHours ? ` · دين زمنيات قبل النظام ${num(e.openHours)} ساعة (استُقطع منها ${Math.floor(e.openHours / LV().hoursPerDay)} يوم، والباقي ${num(e.openHours % LV().hoursPerDay)} ساعة يُكمَل مع الزمنيات اللاحقة)` : ""}، ${num(e.openSickFull || 0)}/${num(e.openSickHalf || 0)} مرضية</span><span class="grow"></span>${can("leaves") ? `<button class="btn" id="nlE">+ تسجيل إجازة</button>` : ""}</div>
   ${sickCard(e)}<div class="card" style="padding:0">${leaveTable(L, false)}</div>`;
 }
 // قسم الإجازات في لوحة موظف الإجازات

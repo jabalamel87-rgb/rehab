@@ -391,3 +391,10 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .tpick{border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff}.tpick input{margin:6px 0}
 .tp-sel{display:flex;flex-wrap:wrap;gap:6px}.tp-sel button{border:0;background:var(--pri);color:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer}.tp-sel button b{opacity:.75;font-weight:400}
 .tp-list{max-height:220px;overflow:auto;border-top:1px solid var(--line)}.tp-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 6px;font:inherit;text-align:start;cursor:pointer}.tp-list button:active,.tp-list button:hover{background:#eef4f2}
+
+.fcards button{--fc:var(--pri);background:#fff;border:1px solid var(--line);border-radius:12px;align-items:flex-start;text-align:start;padding:8px 12px}
+.fcards button b{color:var(--fc);font-size:1.35rem;font-weight:800}.fcards button span{color:var(--mut);font-weight:600}
+.fcards .fc-allow{--fc:var(--acc)}.fcards .fc-promo{--fc:var(--info)}.fcards .fc-trn{--fc:#7b5aa6}.fcards .fc-contract{--fc:#b5832a}.fcards .fc-retire{--fc:var(--mut)}
+.fcards button.on{background:#fff;border-color:var(--fc);box-shadow:0 0 0 1px var(--fc)}.fcards button.on b{color:var(--fc)}.fcards button.on span{color:var(--ink)}
+
+.actrow .btn.sec{border:0;color:#fff;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}.actrow .ab-th{background:#c49a52}.actrow .ab-nd{background:#4a948c}.actrow .ab-ex{background:#6a8fb8}

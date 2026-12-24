@@ -502,14 +502,35 @@ function bindLeaveRows(v) {
 }
 
 /* ---------- نموذج الطلب / التسجيل ---------- */
+/* ---------- شاشة اختيار نوع الإجازة لموظف الإجازات (طلب سيف 2026-12-24) ---------- */
+function pickLeaveType(pre = {}) {
+  const P = LV(), G = [
+    ["المرضية والطارئة", "var(--bad)", "", [["sick", "🩺", "استمارة / حالة مفاجئة"], ["longsick", "🏥", "بقرار لجنة طبية"], ["emergency", "🚨", `${P.emergencyPerYear} أيام سنوياً`]]],
+    ["الأمومة والأسرة", "#b5832a", "fem", [["prenatal", "🤰", `${P.maternityBefore} يوماً`], ["postnatal", "🤱", `${P.maternityAfter} يوماً`], ["childcare", "👶", "أمومة خاصة"], ["iddah", "🕊️", "بشهادة الوفاة"]]],
+    ["بكتاب جهة عليا", "var(--info)", "", [["hajj", "🕋", "مرة واحدة"], ["study", "🎓", "بموافقة الوزارة"], ["unpaid", "📄", "قصيرة / زوج / طويلة"], ["long5", "⏳", `${P.long5Years} سنوات ${P.long5Pay}`], ["carer", "🤝", P.carerYears == 2 ? "سنتان" : P.carerYears + " سنوات"]]],
+    ["نيابةً عن الموظف (عند تعذّر تقديمه)", "#9aa5a2", "proxy", [["regular", "🌴", "من الرصيد الشهري"], ["hourly", "⏱️", "بالساعات"], ["abroad", "✈️", "من المتراكم"]]]];
+  const short = { longsick: "مرضية طويلة", emergency: "طارئة", childcare: "رعاية طفل", long5: "طويلة الأمد", carer: "المعيّن المتفرّغ", hourly: "زمنية", abroad: "خارج العراق" };
+  return modal({ title: "تسجيل إجازة — اختر النوع",
+    body: `<div class="form" style="grid-template-columns:1fr;margin-bottom:12px"><div><label>الموظف</label><select name="empId">${empOptions(pre.empId)}</select></div></div>` +
+      G.map(([h, c, k, L]) => `<div class="lp-g ${k ? "lp-" + k : ""}" style="--c:${c}"><div class="lp-h"><span class="lp-dot"></span>${h}</div><div class="lp-grid">${L.filter(([t]) => TYPES[t]).map(([t, i, sub]) =>
+        `<button type="button" class="lp-b" data-lt="${t}"><i>${i}</i><span>${esc(short[t] || TYPES[t].n)}<small>${esc(sub)}</small></span></button>`).join("")}</div></div>`).join(""),
+    onMount: el => {
+      const sel = $("[name=empId]", el), upd = () => { const e = emp(sel.value); $(".lp-fem", el).classList.toggle("hide", !!e && !isF(e)); };
+      sel.onchange = upd; upd();
+      $$("[data-lt]", el).forEach(b => b.onclick = () => { const qb = S.qBack; S.qBack = null;
+        editLeave({ ...pre, empId: sel.value || pre.empId, type: b.dataset.lt, picked: true, _qb: qb }); $("[data-x]", el).click(); });
+    } });
+}
 function editLeave(pre = {}) {
+  if (!pre.type && !pre.self && ["admin", "hr"].includes(S.me.role) && can("leaves")) return pickLeaveType(pre);
   const isEmp = !!pre.self || !["admin", "hr"].includes(S.me.role) || !can("leaves"); const byHR = !isEmp;
   const typeList = Object.entries(TYPES).filter(([k, t]) => !t.old && (byHR || SELF_TYPES.includes(k)));
   modal({
     title: byHR ? (pre.type === "sick" ? "تسجيل حالة مرضية (سحب استمارة أو حالة مفاجئة)" : "تسجيل إجازة") : "طلب إجازة جديد",
     body: `<div class="form">
       ${byHR ? `<div class="full"><label>الموظف <span class="req">*</span></label><select name="empId">${empOptions(pre.empId)}</select></div>` : ""}
-      <div><label>نوع الإجازة</label><select name="type">${opts(typeList.map(([k, t]) => [k, t.n]), pre.type || "regular")}</select></div>
+      ${byHR && pre.picked ? `<div class="full lp-sel"><input type="hidden" name="type" value="${esc(pre.type)}"><span>نوع الإجازة: <b>${esc(TYPES[pre.type].n)}</b></span><button type="button" class="btn sec sm" id="lpChg">تغيير</button></div>`
+        : `<div><label>نوع الإجازة</label><select name="type">${opts(typeList.map(([k, t]) => [k, t.n]), pre.type || "regular")}</select></div>`}
       ${byHR ? "" : `<div class="full hint">للإجازات الأخرى (المرضية، الطارئة، الأمومة، الحج، الدراسية، بدون راتب…) راجع موظف الإجازات بالمستمسكات، وسيصلك إشعار عند تسجيلها.</div>`}
       <div id="wPath" class="full"><label>نوع الحالة المرضية</label><select name="path">${opts([["referral", "إحالة أثناء الدوام (سحب استمارة مرضية)"], ["sudden", "حالة مفاجئة (عملية / تدهور صحي) — بانتظار التقرير"]], "referral")}</select></div>
       <div><label id="lFrom">من تاريخ</label><input type="date" name="from" value="${pre.from || ""}"></div>
@@ -533,6 +554,10 @@ function editLeave(pre = {}) {
     ok: byHR ? "تسجيل" : "تقديم الطلب",
     onMount: el => {
       const g = n => $(`[name="${n}"]`, el), show = (id, on) => $("#" + id, el).classList.toggle("hide", !on);
+      if (pre.picked) {   // الإغلاق أو «تغيير» يعود إلى شاشة اختيار النوع
+        const back = () => setTimeout(() => { if (pre._qb) S.qBack = pre._qb; pickLeaveType({ empId: g("empId").value || pre.empId }); });
+        $$("[data-x]", el).forEach(b => b.addEventListener("click", back)); el.addEventListener("mousedown", e => { if (e.target === el) back(); });
+        $("#lpChg", el).onclick = () => $("[data-x]", el).click(); }
       const upd = () => {
         const t = g("type").value, sk = t === "sick", eId = byHR ? g("empId").value : S.me.empId, e = emp(eId);
         ["wPath", "wDest", "wDestN"].forEach(i => show(i, sk)); show("wSTime", sk && g("path").value === "referral");

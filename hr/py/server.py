@@ -359,6 +359,28 @@ def doc_cap_err(con, it, batch_prev):
     return None
 
 
+HIGH_DEGS = {"phd", "master", "hdip"}
+
+
+def promo_course_err(con, it):
+    """شرط الترقية (سيف 2026-12-24): دورة تدريبية تخصصية بعد آخر ترقية، ويُعفى حملة الشهادات العليا."""
+    if it.get("kind") != "ترقية" or not it.get("empId"):
+        return None
+    er = con.execute("SELECT data FROM records WHERE coll='employees' AND id=?", (it["empId"],)).fetchone()
+    if not er:
+        return None
+    e = json.loads(er["data"])
+    deg = e.get("degree") or {"phd": "phd", "master": "master"}.get(e.get("apptCert") or "", "")
+    if deg in HIGH_DEGS:
+        return None
+    base = str(e.get("lastPromotionDate") or e.get("hireDate") or "")
+    for r in con.execute("SELECT data FROM records WHERE coll='documents' AND emp_id=?", (it["empId"],)):
+        d = json.loads(r["data"])
+        if d.get("kind") == "دورة تدريبية" and "تخصصية" in (d.get("subtype") or "") and str(d.get("date") or "") >= base:
+            return None
+    return f"{e.get('name') or ''}: لا تُمنح الترقية قبل اشتراك الموظف في دورة تدريبية تخصصية بعد آخر ترقية (حملة الشهادات العليا مستثنون)."
+
+
 def att_rule_err(con, u, coll, od, it, batch):
     role, s, t = u["role"], _rec(con, "settings", "main") or {}, now()[:10]
     if role not in ("admin", "hr"):
@@ -1805,6 +1827,12 @@ class H(BaseHTTPRequestHandler):
                             if _e:
                                 return self.err(_e)
                             _prev.append(_it)
+                if coll == "promotions" and role in ("admin", "hr"):
+                    for _it in items:
+                        if isinstance(_it, dict) and not (_it.get("id") and _rec(con, coll, str(_it["id"]))):   # ترقية جديدة فقط
+                            _e = promo_course_err(con, _it)
+                            if _e:
+                                return self.err(_e)
                 for it in items:
                     if not isinstance(it, dict):
                         continue

@@ -45,6 +45,7 @@ WRITE = {
     "incoming":   {"admin", "hr"},   # سجل الكتب الواردة (موظف الوارد)
 }
 COLLECTIONS = list(WRITE.keys())
+RESET_KEEP = ["departments", "settings", "closures", "parties", "reminders"]   # ما يبقى بعد «تصفير النظام»
 # مفاتيح الإعدادات التي يعدّلها موظف الموارد البشرية بحسب قسمه (ضوابط القسم)
 RULE_KEYS = {"leaves": {"leave"},
              "promotions": {"retirementAge", "stagesPerGrade", "promoYears", "allowMonths", "contractWarnDays", "salaryScale", "allowances", "carryCapMonths"}}
@@ -1841,6 +1842,40 @@ class H(BaseHTTPRequestHandler):
             if role != "admin":
                 return self.err("غير مسموح", 403)
             return self.send_json({"name": do_backup("manual")})
+
+        if p == "/api/system/reset":
+            # تصفير النظام (طلب سيف 2026-12-24): يُحذف الموظفون وسجلاتهم وكل الحسابات عدا مدير النظام،
+            # وتبقى الضوابط والأقسام والشعب والعطل وجهات المخاطبة والمواعيد الدورية. تُحفظ نسخة احتياطية قبل الحذف.
+            if role != "admin":
+                return self.err("غير مسموح", 403)
+            if str(data.get("confirm") or "").strip() != "تصفير":
+                return self.err("اكتب كلمة «تصفير» للتأكيد")
+            try:
+                do_backup("before-reset")
+            except Exception as ex:
+                print("backup:", ex)
+            qm = ",".join("?" * len(RESET_KEEP))
+            with lock, db() as con:
+                n = con.execute(f"SELECT COUNT(*) FROM records WHERE coll NOT IN ({qm})", RESET_KEEP).fetchone()[0]
+                con.execute(f"DELETE FROM records WHERE coll NOT IN ({qm})", RESET_KEEP)
+                for r in con.execute("SELECT coll,id,data FROM records WHERE coll IN ('departments','settings')").fetchall():
+                    d, ch = json.loads(r["data"]), False
+                    for x in [d] + (d.get("divisions") or [] if r["coll"] == "settings" else []):
+                        if isinstance(x, dict) and x.get("headEmpId"):
+                            x["headEmpId"] = ""; ch = True
+                    if ch:
+                        con.execute("UPDATE records SET data=? WHERE coll=? AND id=?", (json.dumps(d, ensure_ascii=False), r["coll"], r["id"]))
+                nu = con.execute("SELECT COUNT(*) FROM users WHERE role!='admin'").fetchone()[0]
+                con.execute("DELETE FROM users WHERE role!='admin'")
+                con.execute("UPDATE users SET emp_id=NULL")
+                con.execute("DELETE FROM audit")
+                audit(con, uname, "تصفير النظام", f"حُذف {n} سجل و{nu} حساب")
+            try:
+                if os.path.isdir(ARCH_DIR):
+                    shutil.rmtree(ARCH_DIR, ignore_errors=True)
+            except Exception as ex:
+                print("archive:", ex)
+            return self.send_json({"deleted": n, "users": nu})
 
         if p == "/api/demo/clear":
             if role != "admin":

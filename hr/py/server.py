@@ -707,6 +707,9 @@ def save_notify(con, u, coll, od, it):
                 notify(con, staff_with(con, "leaves"), f"طلب إجازة جديد: {en}", "hrleave", lid, when, lt, skip=me)
         elif not od and u["role"] in ("admin", "hr") and it.get("status") in ("pending_paper", "open_hourly") and it.get("empId") != u["emp_id"]:
             notify(con, users_of_emp(con, it.get("empId")), "سُجّلت لك إجازة بانتظار الاستمارة الموقّعة" if it["status"] == "pending_paper" else "سُجّل لك خروج زمني", "myleave", lid, when, lt, skip=me)
+            sup = it.get("sup") or {}
+            if sup.get("status") == "pending":   # طلب سجّله موظف الموارد البشرية نيابةً عن الموظف: يُشعَر المسؤول المباشر أيضاً (طلب سيف 2026-12-25)
+                notify(con, users_of_emp(con, sup["empId"]) if sup.get("empId") else managers(con), f"طلب إجازة جديد بانتظار موافقتك: {en}", "sup", lid, when, lt, skip=me)
         elif od and it.get("status") != od.get("status"):
             if u["role"] in SELF_ROLES and it.get("status") == "cancelled":
                 notify(con, staff_with(con, "leaves"), f"سحب {en} طلب إجازته", "hrleave", lid, when, lt, skip=me)

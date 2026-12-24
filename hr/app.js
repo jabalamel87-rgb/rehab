@@ -390,7 +390,7 @@ function render() { setTimeout(() => keepTabs(), 0);
   bellSync();
   $("#menu").onclick = () => { $("#side").classList.add("open"); const s = document.createElement("div"); s.className = "scrim"; s.onclick = () => { $("#side").classList.remove("open"); s.remove(); }; document.body.appendChild(s); };
   const v = $("#view");
-  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, oversight: pgOversight, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
+  ({ home: ["employee", "head"].includes(S.me.role) ? pgMyHome : S.me.role === "hr" ? pgClerkHome : S.me.role === "admin" ? pgAdminHome : pgHome, unit: pgUnitLeaves, me: pgMyHome, employees: pgEmployees, emp: () => pgEmp(v, param), attendance: pgAttendance, leaves: pgLeaves, promotions: pgPromotions, oversight: pgOversight, documents: pgDocuments, reports: pgReports, settings: pgSettings, myleaves: pgMyLeaves, myatt: pgMyAtt })[pg](v, param);
   v.onclick = e => {
     const t = e.target.closest("[data-tab]"); if (t) { const [k, val] = t.dataset.tab.split(":"), sl = t.parentElement.scrollLeft; S.sub[k] = val; render(); keepTabs(k, sl); return; }
     const g = e.target.closest("[data-go]"); if (g && !e.target.closest("button,a,input,select")) location.hash = g.dataset.go;
@@ -524,6 +524,55 @@ function openProfile() {
   });
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.go) location.hash = e.data.go; });
+
+/* ---------- لوحة مدير الموارد البشرية: أقسام مرتبة بنمط لوحة الموظف (طلب سيف 2026-12-24) ---------- */
+function pgAdminHome(v) {
+  const t = today(), act = activeEmps(), wd = isWorkday(t);
+  const sec = (title, ic, color, kpis, body, actions) => `<div class="card" style="border-top:4px solid ${color}"><h3>${icon(ic)} ${title}<span class="sp"></span>${actions || ""}</h3><div class="kpis" style="margin-bottom:${body ? 14 : 0}px">${kpis}</div>${body || ""}</div>`;
+  const present = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, t)?.status)).length, lvT = act.filter(e => leaveOn(e.id, t)), du = act.filter(e => dutiesOn(e.id, t).length).length;
+  // 1. اليوم في المركز
+  const today1 = sec("اليوم في المركز", "home", "var(--pri)",
+    kpi("الموظفون المستمرون", num(act.length), "", "var(--pri)", "#/employees") +
+    kpi("الحاضرون اليوم", num(present), wd ? `نسبة ${act.length ? Math.round(present / act.length * 100) : 0}%` : "يوم عطلة", "var(--ok)", "#/attendance") +
+    kpi("المجازون اليوم", num(lvT.length), "", "var(--info)", "#/leaves") + kpi("في واجب رسمي", num(du), "", "var(--acc)", "#/attendance"),
+    lvT.length ? `<details class="hm-more"><summary>المجازون اليوم (${lvT.length})</summary>${table(["الموظف", "النوع", "إلى"], lvT.map(e => { const l = leaveOn(e.id, t); return `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e)}</td><td>${pill(tn(l), "info")}</td><td>${fmt(l.to)}</td></tr>`; }), "")}</details>` : "");
+  // 2. الرقابة: ما تأخّر عند موظفي الموارد البشرية
+  const L = ovLate(), oc = k => L.filter(x => x.k === k).length;
+  const ov = sec("ما تأخّر عند الموظفين", "eye", L.length ? "var(--bad)" : "var(--ok)",
+    Object.entries(OVK).map(([k, n]) => kpi(n, num(oc(k)), "", oc(k) ? "var(--bad)" : "var(--ok)", "#/oversight").replace('<div class="kpi"', `<div class="kpi" data-ovk="${k}"`)).join(""),
+    L.length ? "" : `<div class="lmsg ok">لا متأخرات، كل شيء في موعده 👍</div>`, `<a class="btn sm sec" href="#/oversight">عرض الكل</a>`);
+  // 3. الإجازات
+  const lv = sec("الإجازات", "leave", "var(--info)", leaveClerkKpis().html, "", `<a class="btn sm sec" href="#/leaves">عرض الكل</a>`);
+  // 4. العلاوات والترقيات
+  const perm = act.filter(e => e.employmentType === "ملاك دائم" && e.grade).map(e => ({ e, d: dues(e) }));
+  const dueA = perm.filter(x => x.d.allow && x.d.allow <= t).length, dueP = perm.filter(x => x.d.promo && x.d.promo <= t).length;
+  const soon = perm.filter(x => (x.d.allow && x.d.allow > t && daysBetween(t, x.d.allow) <= 30) || (x.d.promo && x.d.promo > t && daysBetween(t, x.d.promo) <= 30)).length;
+  const ctr = act.filter(e => e.contractEnd && daysBetween(t, e.contractEnd) <= 60).length, trn = act.filter(e => isTrainee(e) && daysBetween(t, trainEnd(e)) <= 30).length;
+  const ret = act.filter(e => { const r = dues(e).retire; return r && daysBetween(t, r) <= 365; }).length;
+  const pr = sec("العلاوات والترقيات", "up", "var(--acc)",
+    kpi("علاوات مستحقة الآن", num(dueA), "", dueA ? "var(--bad)" : "var(--ok)", "#/promotions") + kpi("ترقيات مستحقة الآن", num(dueP), "", dueP ? "var(--bad)" : "var(--ok)", "#/promotions") +
+    kpi("تستحق خلال 30 يوماً", num(soon), "", "var(--warn)", "#/promotions") + kpi("عقود تنتهي خلال 60 يوماً", num(ctr), "", ctr ? "var(--bad)" : "var(--ok)", "#/promotions") +
+    kpi("متدربون بانتظار التثبيت", num(trn), "", "var(--info)", "#/promotions") + kpi("يتقاعدون خلال سنة", num(ret), "", "var(--mut)", "#/promotions"),
+    "", `<a class="btn sm sec" href="#/promotions">عرض الكل</a>`);
+  // 5. الدوام والبصمة
+  const bio = S.d.attendance.filter(a => a.source?.startsWith("بصمة")).map(a => a.date).sort().at(-1);
+  const rec = act.filter(e => attOn(e.id, t)).length, late = act.filter(e => attOn(e.id, t)?.status === "متأخر").length, inq = inqCandidates().length, inqA = inqItems("answered").length;
+  const at = sec("الدوام والبصمة", "clock", "var(--pri2)",
+    kpi("آخر يوم مستورد من البصمة", bio ? fmt(bio) : "لا يوجد", bio && wd && bio < lastWorkdays(2)[1] ? pill("يحتاج استيراداً", "bad") : "", bio ? "var(--ok)" : "var(--bad)", "#/attendance") +
+    kpi("سُجِّل دوامهم اليوم", `${rec} / ${act.length}`, wd ? "" : "يوم عطلة", "var(--pri)", "#/attendance") + kpi("متأخرون اليوم", num(late), "", "var(--warn)", "#/attendance") +
+    kpi("مخالفات بصمة بلا استفسار", num(inq), "", inq ? "var(--bad)" : "var(--ok)", "#/attendance") + kpi("استفسارات بانتظار القرار", num(inqA), "", "var(--info)", "#/attendance"),
+    "", `<a class="btn sm sec" href="#/attendance">عرض الكل</a>`);
+  // 6. الإحصاءات: مطوية في الأسفل
+  const wds = []; let d = t; while (wds.length < 12) { if (isWorkday(d)) wds.unshift(d); d = addDays(d, -1); }
+  const series = wds.map(x => { const n = act.length || 1; const p = act.filter(e => ["حاضر", "متأخر"].includes(attOn(e.id, x)?.status)).length; return { label: x.slice(8) + "/" + x.slice(5, 7), sub: DAYS[parse(x).getDay()], value: Math.round(p / n * 100) }; });
+  const st = `<details class="card hm-more"><summary>${icon("chart")} إحصاءات الملاك والحضور</summary>
+    <h3 class="small">نسبة الحضور — آخر 12 يوم دوام</h3>${barChart(series, { fmtV: v => v + "%", max: 100 })}
+    <div class="grid g2"><div><h3 class="small">حسب الفئة الوظيفية</h3>${donut(countBy(act, e => e.category))}</div><div><h3 class="small">حسب الوحدة</h3>${hbars(countBy(act, e => e.deptId ? deptName(e.deptId) : "بلا وحدة"))}</div></div></details>`;
+  v.innerHTML = `<div class="card" style="background:var(--pri-soft);border-color:#c5e0dc"><b>أهلاً ${esc(S.me.name || S.me.username)}</b> — ${esc(roleLabel(S.me))}. <span class="muted">نظرة على عمل الموارد البشرية كله، واضغط أي بطاقة لتفاصيلها.</span></div>
+  ${!wd ? `<div class="card" style="background:var(--acc-soft);border-color:#ecd9b0"><b>اليوم ${isWeekend(t) ? "عطلة نهاية الأسبوع" : "عطلة: " + esc(closureOn(t).reason)}</b> — لا يُحتسب فيه دوام أو غياب.</div>` : ""}
+  ${supCard()}${today1}${ov}${lv}${pr}${at}${st}`;
+  $$("[data-ovk]", v).forEach(x => x.addEventListener("click", () => { S.sub.ovl = x.dataset.ovk; }, true));
+}
 
 /* ---------- الرئيسية ---------- */
 function pgHome(v) {

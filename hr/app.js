@@ -212,7 +212,7 @@ function payOf(e) {
   if (e.alwMarital && +A.marital) rows.push(["المخصصات الزوجية", +A.marital]);
   if (kids && +A.child) rows.push([`مخصصات الأطفال (${kids} × ${Number(A.child).toLocaleString("en-US")})`, kids * A.child]);
   const famNote = !e.alwMarital && /^متزوج/.test(e.marital || "") ? "الموظف متزوج ولم يُؤشَّر استحقاقه المخصصات الزوجية في ملفه (تُمنح لأحد الزوجين)." : "";
-  const ded = (e.deductions || []).filter(x => x && x.n && +x.a > 0).map(x => [x.n, +x.a]), total = rows.reduce((s, r) => s + r[1], 0), dedT = ded.reduce((s, r) => s + r[1], 0);
+  const ded = (Array.isArray(e.deductions) ? e.deductions : +e.deductions > 0 ? [{ n: "استقطاعات", a: +e.deductions }] : []).filter(x => x && x.n && +x.a > 0).map(x => [x.n, +x.a]), total = rows.reduce((s, r) => s + r[1], 0), dedT = ded.reduce((s, r) => s + r[1], 0);
   return { nom, rows, total, ded, dedT, net: total - dedT, noCert: !k, famNote };
 }
 // بطاقة مختصرة: الراتب الكلي بخط كبير والاسمي تحته، والنقر يعرض التفاصيل
@@ -227,7 +227,7 @@ function showPay(id) {
     onMount: el => { const b = $("#edd", el); if (b) b.onclick = () => { el.closest(".modal-bg").remove(); editDeductions(e); }; } });
 }
 function editDeductions(e) {
-  const L = [...(e.deductions || []).filter(x => x && x.n), ...Array(3).fill({ n: "", a: "" })];
+  const L = [...(Array.isArray(e.deductions) ? e.deductions : +e.deductions > 0 ? [{ n: "استقطاعات", a: +e.deductions }] : []).filter(x => x && x.n), ...Array(3).fill({ n: "", a: "" })];
   const row = x => `<div style="display:grid;grid-template-columns:2fr 1fr;gap:8px"><input data-dn placeholder="البند (مثال: التوقيفات التقاعدية، ضريبة الدخل، قرض…)" value="${esc(x.n)}"><input type="number" min="0" data-da placeholder="المبلغ" value="${esc(x.a)}"></div>`;
   modal({ title: "الاستقطاعات — " + esc(e.name),
     body: `<div class="form" style="grid-template-columns:1fr"><div class="hint">يُدخلها موظف التخطيط المالي بالدينار شهرياً، وتُطرح من الراتب الكلي ليظهر صافي الراتب. اترك البند فارغاً لحذفه.</div><div id="dl" style="display:grid;gap:8px">${L.map(row).join("")}</div><div><button class="btn sm sec" id="dadd">+ بند</button></div></div>`,
@@ -1887,7 +1887,7 @@ function pgReports(v) {
 /* ---------- الإعدادات ---------- */
 async function pgSettings(v) {
   const tab = curTab("st", "gen"); const c = cfg();
-  v.innerHTML = tabs("st", [["gen", "الإعدادات العامة"], ["dept", "الشعب والوحدات"], ["cl", "العطل والتعطيل"], ["users", "المستخدمون"], ["bk", "النسخ الاحتياطي"], ["log", "سجل العمليات"]]) + `<div id="sb"><div class="empty">جارٍ التحميل...</div></div>`;
+  v.innerHTML = tabs("st", [["gen", "الإعدادات العامة"], ["dept", "الشعب والوحدات"], ["cl", "العطل والتعطيل"], ["users", "المستخدمون"], ["bk", "النسخ الاحتياطي"], ...(window.HR ? [] : [["cloud", "تطبيق الموظفين"]]), ["log", "سجل العمليات"]]) + `<div id="sb"><div class="empty">جارٍ التحميل...</div></div>`;
   const b = $("#sb");
   if (tab === "gen") {
     b.innerHTML = `<div class="card"><div class="form">
@@ -1965,6 +1965,26 @@ async function pgSettings(v) {
     $$("[data-ac]", b).forEach(x => x.onclick = guard(async () => { await api("PUT", "/api/users/" + x.dataset.ac, { active: x.dataset.v === "1" }); render(); }));
     $$("[data-pw]", b).forEach(x => x.onclick = () => modal({ title: "تعيين كلمة مرور جديدة", size: "sm", body: `<label class="small"><b>كلمة المرور الجديدة</b></label><input name="password" value="${Math.floor(100000 + Math.random() * 900000)}"><p class="hint">سيُطلب من المستخدم تغييرها عند الدخول.</p>`, onOk: async el => { await api("PUT", "/api/users/" + x.dataset.pw, formVals(el)); toast("تم التعيين"); } }));
     $$("[data-du]", b).forEach(x => x.onclick = () => confirmBox("حذف المستخدم؟", async () => { await api("DELETE", "/api/users/" + x.dataset.du); render(); }, "حذف"));
+  } else if (tab === "cloud") {   // دوامي الهجين: الربط مع تطبيق الموظفين على الإنترنت (في حاسوب المركز فقط)
+    const c = await api("GET", "/api/cloud"), ago = s => { const m = Math.round((Date.now() / 1000 - s) / 60); return !s ? "لم تتم بعد" : m < 1 ? "قبل أقل من دقيقة" : m < 60 ? `قبل ${m} دقيقة` : `قبل ${Math.round(m / 60)} ساعة`; };
+    const st = !c.on ? pill("غير مفعّل", "") : c.ok === false ? pill("متوقف", "bad") : c.ok ? pill("متصل", "ok") : pill("جارٍ الاتصال…", "warn");
+    const stale = c.on && c.last && Date.now() / 1000 - c.last > 900;
+    b.innerHTML = `<p class="hint" style="margin-top:0">حاسوب المركز هو الأصل. يُرسل منه إلى تطبيق الموظفين على الإنترنت ملخص كل موظف (رصيده وإجازاته وإشعاراته)، ويسحب طلباتهم ويعالجها هنا بالضوابط نفسها. الطلبات المقدّمة والحاسوب مطفأ تُحفظ وتُعالج عند تشغيله. <b>الأرشيف وصوره لا تُرسل إلى الإنترنت.</b></p>
+    ${stale || c.ok === false ? `<div class="lmsg err">✖ المزامنة متوقفة${c.err ? ": " + esc(c.err) : ""}. تأكد من اتصال الحاسوب بالإنترنت.</div>` : ""}
+    <div class="kpis">${kpi("الحالة", st, c.on ? "آخر مزامنة: " + ago(c.last) : "فعّله لتعمل طلبات الموظفين من هواتفهم في أي وقت", "var(--pri)")}${c.on ? kpi("حسابات الإنترنت", c.accounts, c.pending ? `${c.pending} بانتظار الإنشاء` : "مرتبطة بحسابات هذا النظام", "var(--info)") + kpi("طلبات بعد الدوام منذ التشغيل", c.nightOk + c.nightBad, `${c.nightOk} قُبلت · ${c.nightBad} رُفضت`, "var(--acc)") : ""}</div>
+    <div class="toolbar" style="margin-top:10px">${!c.on ? `<button class="btn" id="cs">تفعيل الربط</button>` : `<button class="btn" id="cn">مزامنة الآن</button><button class="btn sec" id="cm">إنشاء حسابات الإنترنت الناقصة</button><button class="btn sec" id="co">إيقاف الربط</button>`}</div>
+    <p class="hint">الحساب الجديد الذي يُنشأ هنا (أو كلمة المرور الجديدة) يُنشأ على الإنترنت بالكلمة نفسها تلقائياً. اسم الدخول في التطبيق هو اسم المستخدم نفسه.</p>`;
+    const again = () => setTimeout(render, 1500);
+    $("#cs") && ($("#cs").onclick = () => modal({ title: "تفعيل الربط مع تطبيق الموظفين", size: "sm",
+      body: `<p style="margin-top:0">أدخل حساب <b>مدير النظام في نسخة الإنترنت</b> مرة واحدة. يُنشأ به حساب خاص بالمزامنة، ولا تُحفظ كلمة مروره.</p><p class="hint">قبل التفعيل يجب نشر قواعد Firestore الجديدة. بعده تتوقف نسخة الإنترنت الكاملة، ويصبح هذا الحاسوب هو الأصل.</p><div class="form" style="grid-template-columns:1fr"><div><label>اسم المستخدم</label><input name="username" value="admin" dir="ltr"></div><div><label>كلمة المرور</label><input name="password" type="password" dir="ltr"></div></div>`,
+      ok: "تفعيل", onOk: async el => { const r = await api("POST", "/api/cloud/setup", formVals(el)); toast(`تم التفعيل. رُبط ${r.linked} حساب موجود.`); again(); } }));
+    $("#cn") && ($("#cn").onclick = guard(async () => { await api("POST", "/api/cloud/now"); toast("بدأت المزامنة"); again(); }));
+    $("#co") && ($("#co").onclick = () => confirmBox("إيقاف الربط؟ لن تُعالج طلبات الموظفين من هواتفهم حتى تشغّله مجدداً.", async () => { await api("POST", "/api/cloud/off"); render(); }, "إيقاف"));
+    $("#cm") && ($("#cm").onclick = guard(async () => { const r = await api("POST", "/api/cloud/missing");
+      if (!r.made.length) return toast("لكل المستخدمين حسابات على الإنترنت");
+      const done = r.made.map(x => ({ e: { name: x.name || x.username, empNo: x.username }, un: x.username, pw: x.password }));
+      modal({ title: `أُنشئ ${done.length} حساب`, body: `<p style="margin-top:0"><b>احفظ كلمات المرور الآن</b>؛ لن تظهر مرة أخرى. هذه كلمات مرور التطبيق على الإنترنت فقط (كلمة مرور النظام هنا لا تتغير)، ويُطلب تغييرها أول دخول.${r.left ? ` بقي ${r.left} حساب: أعد الضغط بعد ساعة (حد Firebase).` : ""}</p><div class="toolbar"><button class="btn" id="cmp">طباعة بطاقات الدخول</button></div>${table(["الاسم", "اسم المستخدم", "كلمة المرور"], done.map(d => `<tr><td>${esc(d.e.name)}</td><td dir="ltr" style="text-align:right">${esc(d.un)}</td><td dir="ltr" style="text-align:right"><b>${esc(d.pw)}</b></td></tr>`))}`,
+        onMount: el => { $("#cmp", el).onclick = () => bkCards(done); } }); render(); }));
   } else if (tab === "bk") {
     const B = await api("GET", "/api/backups"); const demo = Object.values(S.d).some(a => Array.isArray(a) && a.some(x => x.demo));
     b.innerHTML = `<div class="card"><h3>النسخ الاحتياطي</h3><p>البيانات محفوظة على الإنترنت (Firebase) وتتزامن بين كل الأجهزة. يُنصح بتنزيل نسخة احتياطية إلى هذا الجهاز دورياً (أسبوعياً مثلاً) وحفظها على فلاش أو قرص خارجي.</p>

@@ -529,7 +529,7 @@ function editLeave(pre = {}) {
     title: byHR ? (pre.type === "sick" ? "تسجيل حالة مرضية (سحب استمارة أو حالة مفاجئة)" : "تسجيل إجازة") : "طلب إجازة جديد",
     body: `<div class="form">
       ${byHR ? `<div class="full"><label>الموظف <span class="req">*</span></label><select name="empId">${empOptions(pre.empId)}</select></div>` : ""}
-      ${byHR && pre.picked ? `<div class="full lp-sel"><input type="hidden" name="type" value="${esc(pre.type)}"><span>نوع الإجازة: <b>${esc(TYPES[pre.type].n)}</b></span><button type="button" class="btn sec sm" id="lpChg">تغيير</button></div>`
+      ${byHR && (pre.picked || pre.type === "sick") ? `<div class="full lp-sel"><input type="hidden" name="type" value="${esc(pre.type)}"><span>نوع الإجازة: <b>${esc(TYPES[pre.type].n)}</b></span>${pre.picked ? `<button type="button" class="btn sec sm" id="lpChg">تغيير</button>` : ""}</div>`
         : `<div><label>نوع الإجازة</label><select name="type">${opts(typeList.map(([k, t]) => [k, t.n]), pre.type || "regular")}</select></div>`}
       ${byHR ? "" : `<div class="full hint">للإجازات الأخرى (المرضية، الطارئة، الأمومة، الحج، الدراسية، بدون راتب…) راجع موظف الإجازات بالمستمسكات، وسيصلك إشعار عند تسجيلها.</div>`}
       <div id="wPath" class="full"><label>نوع الحالة المرضية</label><select name="path">${opts([["referral", "إحالة أثناء الدوام (سحب استمارة مرضية)"], ["sudden", "حالة مفاجئة (عملية / تدهور صحي) — بانتظار التقرير"]], "referral")}</select></div>

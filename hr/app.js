@@ -268,6 +268,7 @@ function dues(e) {
   const sumAfter = (kind, base) => docs.filter(d => d.kind === kind && d.date >= base && !canc.has(d.id)).reduce((s, d) => s + Number(d.months || 0), 0);
   const mx = (a, b) => (b && b > a ? b : a); // كتاب الشكر السابق لتاريخ صدور أمر العلاوة/الترقية لا يُحتسب (منع صارم)
   if (e.birthDate) out.retire = addMonths(e.birthDate, 12 * Number(c.retirementAge || 60));
+  else if (e.retireAt) out.retire = e.retireAt;   // تطبيق الموظفين: تاريخ الميلاد لا يُرسل إلى الإنترنت
   if (e.contractEnd) out.contract = e.contractEnd;
   if (e.employmentType === "ملاك دائم" && e.grade) {
     const baseA = e.lastAllowanceDate || e.hireDate;
@@ -777,7 +778,7 @@ function pgEmp(v, id) {
   let body = "";
   if (tab === "info") {
     const kv = (l, x) => `<div><span>${l}</span><b>${x || "—"}</b></div>`;
-    body = secCardE(e) + `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>
+    body = secCardE(e) + (e._priv ? `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}</div><p class="hint">تاريخ الميلاد والهاتف والعنوان والبطاقة الوطنية واسم الأم والحالة الزوجية وعدد الأطفال والملاحظات محفوظة في حاسوب المركز فقط ولا تُرسل إلى الإنترنت. لتصحيحها راجع الموارد البشرية.</p></div>` : `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>`) + `
     <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle) + (titleHint(e) ? `<div class="small" style="color:var(--warn)">${esc(titleHint(e))}</div>` : ""))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType) + (isTrainee(e) ? " " + pill("متدرب", "warn") : ""))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${e.confirmDate ? kv("تاريخ التثبيت", fmt(e.confirmDate)) : ""}${e.grade && e.stage ? kv("الراتب الاسمي", money(salaryOf(e.grade, e.stage))) : ""}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
     ${e.notes ? `<p class="muted"><b>ملاحظات:</b> ${esc(e.notes)}</p>` : ""}</div>`;
   } else if (tab === "leaves") {
@@ -1969,10 +1970,10 @@ async function pgSettings(v) {
     const c = await api("GET", "/api/cloud"), ago = s => { const m = Math.round((Date.now() / 1000 - s) / 60); return !s ? "لم تتم بعد" : m < 1 ? "قبل أقل من دقيقة" : m < 60 ? `قبل ${m} دقيقة` : `قبل ${Math.round(m / 60)} ساعة`; };
     const st = !c.on ? pill("غير مفعّل", "") : c.ok === false ? pill("متوقف", "bad") : c.ok ? pill("متصل", "ok") : pill("جارٍ الاتصال…", "warn");
     const stale = c.on && c.last && Date.now() / 1000 - c.last > 900;
-    b.innerHTML = `<p class="hint" style="margin-top:0">حاسوب المركز هو الأصل. يُرسل منه إلى تطبيق الموظفين على الإنترنت ملخص كل موظف (رصيده وإجازاته وإشعاراته)، ويسحب طلباتهم ويعالجها هنا بالضوابط نفسها. الطلبات المقدّمة والحاسوب مطفأ تُحفظ وتُعالج عند تشغيله. <b>الأرشيف وصوره لا تُرسل إلى الإنترنت.</b></p>
+    b.innerHTML = `<p class="hint" style="margin-top:0">حاسوب المركز هو الأصل. يُرسل منه إلى تطبيق الموظفين على الإنترنت ملخص كل موظف (رصيده وإجازاته وإشعاراته)، ويسحب طلباتهم ويعالجها هنا بالضوابط نفسها. الطلبات المقدّمة والحاسوب مطفأ تُحفظ وتُعالج عند تشغيله. <b>الأرشيف وصوره، وسجلا الصادر والوارد، وتاريخ الميلاد والهاتف والعنوان والبطاقة الوطنية واسم الأم والحالة الزوجية وعدد الأطفال والملاحظات، لا تُرسل إلى الإنترنت.</b> ومسؤول الشعبة يرى عن موظفيه الاسم والعنوان الوظيفي وإجازاتهم فقط، والزميل يرى أن زميله مجاز دون نوع إجازته.</p>
     ${stale || c.ok === false ? `<div class="lmsg err">✖ المزامنة متوقفة${c.err ? ": " + esc(c.err) : ""}. تأكد من اتصال الحاسوب بالإنترنت.</div>` : ""}
     <div class="kpis">${kpi("الحالة", st, c.on ? "آخر مزامنة: " + ago(c.last) : "فعّله لتعمل طلبات الموظفين من هواتفهم في أي وقت", "var(--pri)")}${c.on ? kpi("حسابات الإنترنت", c.accounts, c.pending ? `${c.pending} بانتظار الإنشاء` : "مرتبطة بحسابات هذا النظام", "var(--info)") + kpi("طلبات بعد الدوام منذ التشغيل", c.nightOk + c.nightBad, `${c.nightOk} قُبلت · ${c.nightBad} رُفضت`, "var(--acc)") : ""}</div>
-    <div class="toolbar" style="margin-top:10px">${!c.on ? `<button class="btn" id="cs">تفعيل الربط</button>` : `<button class="btn" id="cn">مزامنة الآن</button><button class="btn sec" id="cm">إنشاء حسابات الإنترنت الناقصة</button><button class="btn sec" id="co">إيقاف الربط</button>`}</div>
+    <div class="toolbar" style="margin-top:10px">${!c.on ? `<button class="btn" id="cs">تفعيل الربط</button>` : `<button class="btn" id="cn">مزامنة الآن</button><button class="btn sec" id="cm">إنشاء حسابات الإنترنت الناقصة</button><button class="btn sec" id="cp">حذف بيانات نسخة الإنترنت القديمة</button><button class="btn sec" id="co">إيقاف الربط</button>`}</div>
     <p class="hint">الحساب الجديد الذي يُنشأ هنا (أو كلمة المرور الجديدة) يُنشأ على الإنترنت بالكلمة نفسها تلقائياً. اسم الدخول في التطبيق هو اسم المستخدم نفسه.</p>`;
     const again = () => setTimeout(render, 1500);
     $("#cs") && ($("#cs").onclick = () => modal({ title: "تفعيل الربط مع تطبيق الموظفين", size: "sm",
@@ -1980,6 +1981,9 @@ async function pgSettings(v) {
       ok: "تفعيل", onOk: async el => { const r = await api("POST", "/api/cloud/setup", formVals(el)); toast(`تم التفعيل. رُبط ${r.linked} حساب موجود.`); again(); } }));
     $("#cn") && ($("#cn").onclick = guard(async () => { await api("POST", "/api/cloud/now"); toast("بدأت المزامنة"); again(); }));
     $("#co") && ($("#co").onclick = () => confirmBox("إيقاف الربط؟ لن تُعالج طلبات الموظفين من هواتفهم حتى تشغّله مجدداً.", async () => { await api("POST", "/api/cloud/off"); render(); }, "إيقاف"));
+    $("#cp") && ($("#cp").onclick = () => modal({ title: "حذف بيانات نسخة الإنترنت القديمة", size: "sm",
+      body: `<p style="margin-top:0">يحذف من Firebase ما أُدخل سابقاً في نسخة الإنترنت الكاملة: سجل التغييرات، ونسخ القاعدة، وملفات الأرشيف، وبيانات الحسابات غير المرتبطة. لا يمس بيانات هذا الحاسوب ولا تطبيق الموظفين.</p><p class="hint">لا يمكن التراجع. خذ نسخة احتياطية من نسخة الإنترنت قبله إن كنت تحتاج شيئاً منها.</p><div class="form" style="grid-template-columns:1fr"><div><label>حساب مدير النظام في نسخة الإنترنت</label><input name="username" value="admin" dir="ltr"></div><div><label>كلمة المرور</label><input name="password" type="password" dir="ltr"></div></div>`,
+      ok: "حذف نهائي", onOk: async el => { const r = await api("POST", "/api/cloud/purge", formVals(el)); const n = r.n; toast(`حُذف: ${n.hr_log} سجل تغيير، ${n.hr_snap} جزء من نسخ القاعدة، ${n.hr_files} ملف أرشيف، ${n.hr_pub} بيانات حساب قديم`); render(); } }));
     $("#cm") && ($("#cm").onclick = guard(async () => { const r = await api("POST", "/api/cloud/missing");
       if (!r.made.length) return toast("لكل المستخدمين حسابات على الإنترنت");
       const done = r.made.map(x => ({ e: { name: x.name || x.username, empNo: x.username }, un: x.username, pw: x.password }));

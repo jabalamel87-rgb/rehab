@@ -110,6 +110,8 @@ service cloud.firestore {
     function hrUser() { return signed() && exists(hrMemPath()) && hrMem().active == true; }
     function hrFull() { return hrUser() && hrMem().role in ['admin', 'hr', 'manager']; }
     function hrAdmin() { return hrUser() && hrMem().role == 'admin'; }
+    // «دوامي الهجين»: حاسوب المركز يدخل بحساب المزامنة فينشر بيانات الموظفين ويعالج طلباتهم
+    function hrSync() { return hrUser() && hrMem().role == 'sync'; }
     function hrMetaPath() { return /databases/$(database)/documents/hr_meta/state; }
     function hrNotSetUp() { return signed() && !exists(hrMetaPath()); }
 
@@ -135,38 +137,48 @@ service cloud.firestore {
     match /hr_snap/{id} { allow read, create, delete: if hrFull(); }
     match /hr_files/{id} { allow read, create, delete: if hrFull(); }
     match /hr_meta/lease { allow read, write: if hrFull(); }
+    // وضع النظام وآخر إشارة من حاسوب المركز (ليعرف التطبيق هل النظام متصل الآن)
+    match /hr_meta/mode { allow get: if signed(); allow write: if hrSync() || hrAdmin(); }
 
     // ربط حساب الدخول بمستخدم النظام ودوره (يديره مدير الموارد البشرية فقط)
     match /hr_members/{a} {
       allow get: if signed() && (request.auth.uid == a || hrFull());
-      allow list: if hrFull();
-      allow create: if (hrNotSetUp() && request.auth.uid == a && request.resource.data.role == 'admin') || hrAdmin();
-      allow update: if hrAdmin() && a != request.auth.uid;
+      allow list: if hrFull() || hrSync();
+      allow create: if (hrNotSetUp() && request.auth.uid == a && request.resource.data.role == 'admin') || hrAdmin() || hrSync();
+      allow update: if (hrAdmin() || hrSync()) && a != request.auth.uid;
     }
     // اسم المستخدم ← بريد الدخول الداخلي (لا يكشف أي بيانات)
     match /hr_logins/{un} {
       allow get: if true;
-      allow create, update: if hrNotSetUp() || hrAdmin();
-      allow delete: if hrAdmin();
+      allow create, update: if hrNotSetUp() || hrAdmin() || hrSync();
+      allow delete: if hrAdmin() || hrSync();
     }
     // بيانات كل موظف (الخدمة الذاتية): لا يقرؤها إلا صاحبها وأجهزة الموارد البشرية
     match /hr_pub/{uid} {
-      allow get: if hrFull() || (hrUser() && hrMem().uid == uid);
-      allow list, write: if hrFull();
+      allow get: if hrFull() || hrSync() || (hrUser() && hrMem().uid == uid);
+      allow list, write: if hrFull() || hrSync();
     }
     // طلبات الموظفين: يعالجها الجهاز المناوب
     match /hr_inbox/{id} {
       allow create: if hrUser()
-        && request.resource.data.keys().hasOnly(['by', 't', 'm', 'p', 'b', 'at'])
+        && request.resource.data.keys().hasOnly(['by', 't', 'm', 'p', 'b', 'at', 'q', 'sup', 'nm'])
+        && (!('sup' in request.resource.data) || (request.resource.data.sup is list && request.resource.data.sup.size() <= 5))
+        && (!('nm' in request.resource.data) || (request.resource.data.nm is string && request.resource.data.nm.size() <= 120))
         && request.resource.data.by == request.auth.uid
         && request.resource.data.t == 'api'
         && request.resource.data.p is string && request.resource.data.p.size() <= 200
         && request.resource.data.b is string && request.resource.data.b.size() <= 200000
         && request.resource.data.at is int;
-      allow get: if hrFull() || (signed() && resource.data.by == request.auth.uid);
-      allow delete: if hrFull() || (signed() && resource.data.by == request.auth.uid
+      allow get, list: if hrFull() || hrSync() || (signed() && resource.data.by == request.auth.uid)
+        || (signed() && request.auth.uid in resource.data.get('sup', []));
+      allow delete: if hrFull() || hrSync() || (signed() && resource.data.by == request.auth.uid
         && (!('claim' in resource.data) || ('res' in resource.data)));
-      allow list, update: if hrFull();
+      allow update: if hrFull() || hrSync()
+        // موافقة المسؤول المباشر ليلاً (والحاسوب مطفأ) على طلب لم يُعالج بعد: تُثبَّت عند معالجته
+        || (signed() && request.auth.uid in resource.data.get('sup', []) && !('claim' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ns'])
+            && request.resource.data.ns.keys().hasOnly(['by', 'ok', 'at', 'note'])
+            && request.resource.data.ns.by == request.auth.uid && request.resource.data.ns.ok is bool);
     }
   }
 }

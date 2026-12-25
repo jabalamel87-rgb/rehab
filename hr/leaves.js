@@ -100,8 +100,11 @@ const stPill = s => pill(...(ST[s] || [s, ""]));
 /* موافقة المسؤول المباشر */
 const supName = sp => sp.empId ? (emp(sp.empId)?.name || "المسؤول المباشر") : "مدير المركز";
 const supPill = l => { const sp = l.sup; if (!sp || l.status !== "pending_paper" && sp.status === "pending") return "";
-  return sp.status === "approved" ? pill("وافق المسؤول المباشر", "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر", "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
-const supMine = l => ["pending_paper", "open_hourly"].includes(l.status) && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || l.sup.empId === S.me.empId);
+  const w = sp.at ? " · " + supAt(sp.at) : "";
+  return sp.status === "approved" ? pill("وافق المسؤول المباشر" + w, "ok") : sp.status === "rejected" ? pill("رفضه المسؤول المباشر" + w, "bad") : pill("بانتظار موافقة المسؤول المباشر", "warn"); };
+// وقت موافقة المسؤول المباشر مختصراً: 25/12 9:40 ص
+const supAt = at => { const m = String(at || "").match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/); if (!m) return ""; const h = +m[4]; return `${+m[3]}/${+m[2]} ${h % 12 || 12}:${m[5]} ${h < 12 ? "ص" : "م"}`; };
+const supMine = l => ["pending_paper", "open_hourly"].includes(l.status) && l.sup?.status === "pending" && l.empId !== S.me.empId && (S.me.role === "manager" || S.me.ctr || l.sup.empId === S.me.empId);
 const supProxy = l => S.me.role === "manager" && !!l.sup?.empId && l.sup.empId !== S.me.empId;   // موافقة المدير بدلًا عن مسؤول الشعبة
 function supCard() {
   const L = S.d.leaves.filter(supMine).sort((a, c) => a.from.localeCompare(c.from));
@@ -754,7 +757,7 @@ function showLeave(id) {
       ${row("وقت العودة في نظام المرضى", rt ? `<b>${esc(rt.at.slice(11, 16))}</b> — سجّله ${esc(rt.by || "—")} <span class="small muted">(للمقارنة فقط؛ القرار لموظف الإجازات)</span>` : "")}${row("الراتب", esc(l.pay))}${row("الحالة المرضية", l.sickCase ? `${l.sickCase.path === "referral" ? "إحالة أثناء الدوام" : "حالة مفاجئة"} — ${l.sickCase.dest === "in" ? "داخل المركز" : "خارج المركز"} ${esc(l.sickCase.destName || "")}` : "")}
       ${row("كتاب الجهة الصحية", l.letter ? `${esc(l.letter.inst)} المرقم (${esc(l.letter.no)}) في ${fmt(l.letter.date)}` : "")}
       ${row("تاريخ الولادة/الميلاد", l.birth ? fmt(l.birth) + (l.twins ? " (توأم)" : "") : "")}${row("اللجنة الطبية/الموافقة", esc(l.committee))}${row("التقرير/المستند", esc(l.report))}
-      ${l.sup ? row("موافقة المسؤول المباشر", l.sup.status === "pending" ? `بانتظار موافقة <b>${esc(supName(l.sup))}</b> في النظام` : `${l.sup.status === "approved" ? "✔ وافق" : "✖ رفض"} <b>${esc(l.sup.by || supName(l.sup))}</b> في ${esc((l.sup.at || "").slice(0, 16))}${l.sup.note ? ` — «${esc(l.sup.note)}»` : ""}`) : ""}
+      ${l.sup ? row("موافقة المسؤول المباشر", l.sup.status === "pending" ? `بانتظار موافقة <b>${esc(supName(l.sup))}</b> في النظام` : `${l.sup.status === "approved" ? "✔ وافق" : "✖ رفض"} <b>${esc(l.sup.by || supName(l.sup))}</b> في ${esc(fmt((l.sup.at || "").slice(0, 10)))} الساعة ${esc(supAt(l.sup.at).split(" ").slice(1).join(" "))}${l.sup.night ? " (بعد الدوام)" : ""}${l.sup.note ? ` — «${esc(l.sup.note)}»` : ""}`) : ""}
       ${row("البديل", esc(l.sub))}${row("العنوان/الهاتف", esc(l.addr))}${row("السبب", esc(l.reason))}${row("السند القانوني", esc(TYPES[l.type]?.law))}
       ${l.type === "regular" && !DEAD.includes(l.status) ? row("رصيد الاعتيادية", `قبل الإجازة: <b>${+(bA.regular + l.days).toFixed(2)}</b> — بعدها: <b>${bA.regular}</b> يوم <span class="small muted">(للنقل إلى الاستمارة)</span> · المتبقي: شهري ${bA.monthly} + متراكم ${bA.accum}`) : ""}
       ${l.lateAbs ? row("سبب الطلب", "احتساب الغياب الناتج عن التأخير إجازة اعتيادية (من الرصيد الشهري)") : ""}

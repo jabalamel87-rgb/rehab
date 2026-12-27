@@ -1630,6 +1630,81 @@ function grantPromotion(e) {
       await save("employees", { ...e, grade: g - 1, stage: v.stage || 1, lastPromotionDate: v.date, lastAllowanceDate: v.date, lastPromotionOrderDate: v.orderDate, lastAllowanceOrderDate: v.orderDate, jobTitle: v.jobTitle || e.jobTitle }); toast("تم تسجيل الترقية"); render(); }
   });
 }
+/* المنح الجماعي (طلب سيف 2026-12-27): تسجيل أمر الجهة الأعلى بعلاوة أو ترقية لعدة موظفين دفعة واحدة.
+   تاريخ كل موظف تاريخه هو، والمتراكم يُمنح كله، والضوابط نفسها في المنح الفردي. */
+function bulkGrant(kind0) {
+  let K = kind0 === "promo" ? "promo" : "allow", until = (() => { const t = today(), d = new Date(t.slice(0, 7) + "-01"); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); })();
+  const sel = new Set(), edt = {}, ttl = {}, t0 = today();
+  const rows = () => {
+    const out = [];
+    activeEmps().filter(e => e.employmentType === "ملاك دائم" && e.grade).forEach(e => { const d = dues(e), st = Number(e.stage || 1);
+      if (K === "allow") {
+        if (!d.allow || d.allow > until || d.maxStage) return;
+        const CH = d.allowChain || [d.allow], n = Math.max(1, CH.filter(x => x <= until).length);
+        out.push({ e, id: e.id, n, CH, dt: CH[n - 1], g: e.grade, from: st, to: st + n, sal: salaryOf(e.grade, st + n) - salaryOf(e.grade, st), cr: d.allowCredit });
+      } else {
+        if (!d.promo || d.trainee || Number(e.grade) <= 1 || d.ceil || d.promo > until) return;
+        const g = Number(e.grade), ns = stageFor(g - 1, salaryOf(g, st)), x = promoCourseErr(e);
+        out.push({ e, id: e.id, dt: d.promo, g, from: st, ng: g - 1, ns, nt: titleFor(e, g - 1) || e.jobTitle || "", sal: salaryOf(g - 1, ns) - salaryOf(g, st), x: x ? (HIGH_DEG(e) || COURSE_OPT(e) ? "" : "ينقصه دورة تدريبية تخصصية بعد آخر ترقية") : "", opt: COURSE_OPT(e) && !promoCourse(e) });
+      } });
+    return out.sort((a, b) => !!a.x - !!b.x || a.dt.localeCompare(b.dt) || (a.e.name || "").localeCompare(b.e.name || "", "ar"));
+  };
+  const seed = () => { sel.clear(); rows().forEach(r => { if (!r.x && r.dt <= t0) sel.add(r.id); }); };
+  modal({
+    title: "منح جماعي", size: "xl",
+    body: `<div class="seg" id="bgk" style="grid-template-columns:1fr 1fr;max-width:320px">${[["allow", "علاوة سنوية"], ["promo", "ترقية"]].map(([k, l]) => `<button type="button" data-bgk="${k}">${l}</button>`).join("")}</div>
+    <div class="toolbar" style="margin:8px 0"><label class="small muted" style="display:flex;align-items:center;gap:6px">المستحقون حتى <input type="date" id="bgu" value="${until}"></label><input type="search" id="bgq" placeholder="ابحث بالاسم أو الرقم الوظيفي" style="flex:1;min-width:180px"><button type="button" class="btn sec" id="bga">تحديد الكل</button></div>
+    <div class="card" style="padding:0;max-height:340px;overflow:auto" id="bgl"></div>
+    <div class="sect" style="margin-top:12px">بيانات الأمر الصادر من الجهة الأعلى (واحدة للجميع)</div>
+    <div class="form"><div><label>رقم الأمر</label><input name="orderNo"></div><div><label>تاريخ صدور الأمر</label><input type="date" name="orderDate" value="${today()}"><div class="hint">كتب الشكر الصادرة قبل هذا التاريخ لا يترتب عليها قِدَم.</div></div><div><label>ملاحظات</label><input name="note"></div></div>
+    <div class="hint" id="bgh"></div><p id="bgs" style="margin:8px 0 0"></p>`,
+    ok: "تنفيذ", okClass: "acc",
+    onMount: el => {
+      const okb = $("[data-ok]", el);
+      const draw = () => {
+        const L = rows(), q = $("#bgq", el).value.trim().toLowerCase();
+        $$("[data-bgk]", el).forEach(b => b.classList.toggle("on", b.dataset.bgk === K));
+        $("#bgh", el).textContent = K === "allow" ? "تاريخ استحقاق كل موظف يبقى تاريخه هو، ويمكن تعديله من خانته. والعلاوات المتراكمة تُمنح كلها بالأمر نفسه." : "المرحلة والعنوان الجديد يقترحهما النظام من سلّم الرواتب وجدول العناوين كما في الترقية الفردية، ويمكن تعديل العنوان من خانته.";
+        $("#bgl", el).innerHTML = L.length ? L.map(r => { const on = sel.has(r.id), vis = !q || (r.e.name + " " + (r.e.empNo || "")).toLowerCase().includes(q);
+          const dt = `<input type="date" data-bgd="${r.id}" value="${edt[r.id] || r.dt}" ${r.x ? "disabled" : ""} style="width:auto;padding:2px 6px;font-size:12.5px">`;
+          const sub = r.x ? `${pill("لا يُشمل", "bad")} ${esc(r.x)}` : K === "allow"
+            ? `${r.n > 1 ? pill(r.n === 2 ? "علاوتان متراكمتان" : allowN(r.n) + " متراكمة", "warn") + " " + esc(r.CH.slice(0, r.n - 1).map(fmt).join("، ")) + "، " : ""}${r.n > 1 ? "آخرها " : "مستحقة "}${dt}${r.dt > t0 ? " " + pill(`بعد ${daysBetween(t0, r.dt)} يوم`, "info") : ""}${r.cr ? " " + pill(`قِدَم ${r.cr} شهر`, "info") : ""}`
+            : `${esc(r.e.jobTitle || "")} ← <input data-bgt="${r.id}" value="${esc(ttl[r.id] ?? r.nt)}" style="width:auto;min-width:150px;padding:2px 6px;font-size:12.5px"> · مستحقة ${dt}${r.dt > t0 ? " " + pill(`بعد ${daysBetween(t0, r.dt)} يوم`, "info") : ""}${r.opt ? " " + pill("الدورة اختيارية", "info") : ""}`;
+          const gx = r.x ? "—" : K === "allow" ? `${r.g}/${r.from} ← <b>${r.g}/${r.to}</b>` : `${r.g}/${r.from} ← <b>${r.ng}/${r.ns}</b>`;
+          return `<div class="tk-row bg-row${r.x ? " bg-dis" : ""}" style="${vis ? "" : "display:none"}"><input type="checkbox" data-bgc="${r.id}" ${on ? "checked" : ""} ${r.x ? "disabled" : ""}><div class="grow"><b>${esc(r.e.name)}</b>${r.e.empNo ? ` <span class="muted small">(${esc(r.e.empNo)})</span>` : ""}<div class="small muted tk-sub">${sub}</div></div><div class="small" style="text-align:left;white-space:nowrap">${gx}${r.x ? "" : `<div class="muted">${r.sal > 0 ? "+" : ""}${money(r.sal)}</div>`}</div></div>`; }).join("")
+          : `<div class="empty">لا يوجد مستحق حتى ${fmt(until)}</div>`;
+        const ok = L.filter(r => !r.x), n = ok.filter(r => sel.has(r.id)).length, ex = L.length - ok.length;
+        $("#bgs", el).innerHTML = `محدد <b>${n}</b> من ${ok.length} مستحق${ex ? ` · لا يُشمل ${ex}` : ""}`;
+        $("#bga", el).textContent = ok.length && ok.every(r => sel.has(r.id)) ? "إلغاء التحديد" : `تحديد الكل (${ok.length})`;
+        if (okb) okb.textContent = n ? `تنفيذ ${K === "allow" ? "العلاوة" : "الترقية"} ${n === 1 ? "لموظف واحد" : n === 2 ? "لموظفَين" : `لـ ${n} ${n > 10 ? "موظفاً" : "موظفين"}`}` : "تنفيذ";
+        $$("[data-bgc]", el).forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.bgc) : sel.delete(c.dataset.bgc); draw(); });
+        $$("[data-bgd]", el).forEach(i => i.onchange = () => { edt[i.dataset.bgd] = i.value; });
+        $$("[data-bgt]", el).forEach(i => i.oninput = () => { ttl[i.dataset.bgt] = i.value; });
+        el._bg = L;
+      };
+      $$("[data-bgk]", el).forEach(b => b.onclick = () => { K = b.dataset.bgk; Object.keys(edt).forEach(k => delete edt[k]); seed(); draw(); });
+      $("#bgu", el).onchange = ev => { until = ev.target.value || today(); draw(); };
+      $("#bgq", el).oninput = () => draw();
+      $("#bga", el).onclick = () => { const ok = rows().filter(r => !r.x), all = ok.every(r => sel.has(r.id)); ok.forEach(r => all ? sel.delete(r.id) : sel.add(r.id)); draw(); };
+      seed(); draw();
+    },
+    onOk: async el => { const v = formVals(el);
+      if (!v.orderDate) throw new Error("حدد تاريخ صدور الأمر");
+      const L = (el._bg || []).filter(r => !r.x && sel.has(r.id)); if (!L.length) throw new Error("لم تحدد أي موظف");
+      const P = [], E = [], g = "bg" + Date.now().toString(36);
+      for (const r of L) { const e = r.e, d = dues(e), dt = edt[r.id] || r.dt; if (!dt) throw new Error("حدد تاريخ " + e.name);
+        if (K === "allow") { const dates = r.n > 1 ? [...r.CH.slice(0, r.n - 1), dt] : [dt];
+          dates.forEach((x, i) => P.push({ empId: e.id, kind: "علاوة سنوية", date: x, fromGrade: e.grade, fromStage: r.from + i, toGrade: e.grade, toStage: r.from + i + 1, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(e.grade, r.from + i + 1), groupId: g, note: v.note + (r.n > 1 ? ` (علاوة ${i + 1} من ${r.n} متراكمة)` : "") }));
+          const left = (d.carry || 0) - (d.carryUsed || 0);
+          E.push({ ...e, stage: r.to, lastAllowanceDate: dt, lastAllowanceOrderDate: v.orderDate, allowCarry: left > 0 ? { ...e.allowCarry, days: left } : null });
+        } else { const jt = (ttl[r.id] ?? r.nt).trim() || e.jobTitle;
+          P.push({ empId: e.id, kind: "ترقية", date: dt, fromGrade: r.g, fromStage: e.stage, toGrade: r.ng, toStage: r.ns, orderNo: v.orderNo, orderDate: v.orderDate, salary: salaryOf(r.ng, r.ns), groupId: g, note: v.note });
+          E.push({ ...e, grade: r.ng, stage: r.ns, lastPromotionDate: dt, lastAllowanceDate: dt, lastPromotionOrderDate: v.orderDate, lastAllowanceOrderDate: v.orderDate, jobTitle: jt }); } }
+      await saveBulk("promotions", P); await saveBulk("employees", E);
+      const ex = (el._bg || []).filter(r => r.x).length;
+      toast(`تم تسجيل ${K === "allow" ? "العلاوة" : "الترقية"} لـ ${E.length} موظف${P.length > E.length ? ` (${P.length} علاوة مع المتراكمة)` : ""}${ex ? ` · لم يُشمل ${ex}` : ""}`); render(); }
+  });
+}
 function confirmTrainee(e) {
   const TI = {}, end = trainEnd(e, TI), dip = certOf(e) === "dipl" && Number(e.grade) === 8, ns = dip ? stageFor(7, salaryOf(8, e.stage)) : 0;
   modal({
@@ -1667,7 +1742,7 @@ function taskRow(x) {
   const btn = act && can("promotions") ? `<button class="btn sm ${P[1]}" data-act="${act}" data-id="${x.e.id}">${P[0]}</button>` : `<a class="btn sm sec" href="#/emp/${x.e.id}">${P[0]}</a>`;
   return `<div class="tk-row" data-tq="${esc((x.e.name + " " + (x.e.empNo || "")).toLowerCase())}"><div class="grow" data-q="${x.e.id}">${person(x.e, x.e.jobTitle || "")}<div class="small muted tk-sub">${pill(P[3], P[1] === "acc" ? "acc" : P[1] === "" ? "info" : "")} ${pill(s, c)} ${esc(x.sub)}</div></div>${btn}</div>`;
 }
-const docBtns = () => canDocs() ? `<button class="btn sec ab-th" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn sec ab-nd" data-do="newdoc">+ كتاب / أمر</button>` : "";
+const docBtns = () => (can("promotions") ? `<button class="btn acc" data-do="bulkgrant">منح جماعي</button>` : "") + (canDocs() ? `<button class="btn sec ab-th" data-do="bulkthanks">كتاب شكر جماعي</button><button class="btn sec ab-nd" data-do="newdoc">+ كتاب / أمر</button>` : "");
 function pgPromotions(v) {
   if (["trn", "contract", "retire"].includes(S.sub.pr)) { S.sub.prK = S.sub.pr; S.sub.pr = "due"; }   // التبويبات القديمة صارت أزرار تصفية
   const tab = curTab("pr", "due"); const t = today();
@@ -2096,7 +2171,7 @@ document.addEventListener("focusin", ev => { const i = ev.target; if (i?.name !=
 
 // أزرار عامة تعمل في أي صفحة
 document.addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-do]"); if (!b) return;
-  ({ newdoc: () => editDoc(b.dataset.emp ? { empId: b.dataset.emp } : {}), bulkthanks: () => bulkThanks() })[b.dataset.do]?.(); });
+  ({ newdoc: () => editDoc(b.dataset.emp ? { empId: b.dataset.emp } : {}), bulkthanks: () => bulkThanks(), bulkgrant: () => bulkGrant(S.sub.prK === "promo" ? "promo" : "allow") })[b.dataset.do]?.(); });
 // نافذة الموظف السريعة: خلاصته وأزرار قسمك، بلا انتقال إلى ملفه
 document.addEventListener("click", ev => { const q = ev.target.closest && ev.target.closest("[data-q]"); if (!q || ev.target.closest("button,a,[data-pay]")) return; quickEmp(q.dataset.q, q.dataset.qc); });
 function quickEmp(id, ctx) {

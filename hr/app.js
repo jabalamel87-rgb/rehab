@@ -288,7 +288,16 @@ function dues(e) {
     out.ceil = ceilOf(e) && Number(e.grade) <= ceilOf(e) ? ceilOf(e) : 0;
     if (isTrainee(e)) { out.trainee = true; out.confirm = trainEnd(e); if (certOf(e) === "dipl" && Number(e.grade) === 8) { out.promo = out.confirm; out.promoYears = 1; } }
     else if (baseP && Number(e.grade) > 1 && !out.ceil) {
-      const cr = sumAfter("كتاب شكر", mx(baseP, e.lastPromotionOrderDate)), dl = sumAfter("عقوبة", baseP);
+      // منع صارم (سيف 2026-12-29): 3 كتب شكر حداً أعلى في كل سنة وظيفية تبدأ من تاريخ آخر ترقية (كتاب وزارة المالية ق802/66/29559 في 2018/12/24)، و12 في الترقية،
+      // والكتاب يُحتسب إن صدر قبل الموعد بعد تقديمه بما سبقه من كتب
+      const dl = sumAfter("عقوبة", baseP), from = mx(baseP, e.lastPromotionOrderDate), perY = {}, used = [];
+      let cr = 0;
+      docs.filter(d => d.kind === "كتاب شكر" && Number(d.months) > 0 && d.date >= from && !canc.has(d.id)).sort((a, b) => a.date.localeCompare(b.date)).forEach(d => {
+        if (used.length >= PROMO_THANKS_MAX || d.date >= addMonths(baseP, yrs * 12 - cr + dl)) return;
+        let y = 0; while (d.date >= addMonths(baseP, 12 * (y + 1))) y++;
+        if ((perY[y] || 0) >= ALLOW_THANKS_MAX) return;
+        perY[y] = (perY[y] || 0) + 1; used.push(d.id); cr += Number(d.months || 0); });
+      out.promoThanks = used;
       // المدوّر يُحتسب للترفيع كاملاً بلا حد
       const cyP = S.d.promotions.filter(p => p.empId === e.id && p.kind === "تعديل راتب" && p.date >= baseP).reduce((s, p) => s + (Number(p.carryDays) || 0), 0);
       out.promo = addDays(addMonths(baseP, yrs * 12 - cr + dl), -cyP); out.promoCarry = cyP; out.promoYears = yrs; out.promoCredit = cr; out.promoDelay = dl;

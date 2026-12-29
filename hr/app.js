@@ -305,6 +305,11 @@ function dues(e) {
   }
   return out;
 }
+// العلاوة المستحقة غير الممنوحة (اقتراح سيف 2026-12-29): الرقم الكبير = العلاوة القادمة فعلاً، وتحته المستحقة وتاريخها والمدة
+const allowOv = d => { const t = today(); if (!d.allow || d.allow > t) return null; return { nx: (d.allowChain || []).find(x => x > t), n: d.allowDueN || 1, first: d.allow }; };
+const allowOvPill = o => o ? pill(`${o.n > 1 ? (o.n === 2 ? "علاوتان مستحقتان" : allowN(o.n) + " مستحقة") : "مستحقة"} منذ ${fmt(o.first)} · ${daysBetween(o.first, today())} يوم`, "bad") : "";
+const allowLbl = d => { const o = allowOv(d); return o && o.nx ? "العلاوة القادمة" : dueLbl(d.allow, "العلاوة"); };
+const allowVal = d => d.maxStage ? "استنفد المراحل" : !d.allow ? "—" : fmt(allowOv(d)?.nx || d.allow);
 // موعد مضى ولم يُمنح: «المستحقة» لا «القادمة» (ملاحظة سيف 2026-12-29)
 const dueLbl = (x, k) => `${k} ${x && x <= today() ? "المستحقة" : "القادمة"}`;
 function dueState(s, soon = 60) { if (!s) return ["—", ""]; const d = daysBetween(today(), s); if (d <= 0) return ["مستحق منذ " + fmt(s), "bad"]; if (d <= soon) return [`بعد ${d} يوم`, "warn"]; return [fmt(s), "ok"]; }
@@ -806,7 +811,7 @@ function pgEmp(v, id) {
     const ovd = x => x && x <= today() ? [daysBetween(x, today()) ? `لم تُمنح بعد · منذ ${daysBetween(x, today())} يوم` : "مستحقة اليوم", "bad"] : dueState(x);
     const [as, ac] = ovd(d.allow), [ps, pc] = ovd(d.promo);
     body = `<div class="kpis">${kpi("الدرجة / المرحلة", e.grade ? `${e.grade} / ${e.stage || "—"}` : "—", (e.grade && e.stage ? "راتب اسمي " + money(salaryOf(e.grade, e.stage)) + " · " : "") + esc(e.employmentType || "") + (d.trainee ? " · " + pill("متدرب حتى " + fmt(d.confirm), "warn") : ""))}
-      ${kpi(dueLbl(d.allow, "العلاوة"), d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allow ? `${ac !== "ok" ? pill(as, ac) : ""} ${d.allowCredit ? `· قِدَم ${d.allowCredit} شهر` : ""}${d.allowDelay ? ` · تأخير ${d.allowDelay} شهر` : ""}${d.carry ? (d.carryUsed ? ` · مدوّر ${carryTxt(d.carryUsed)}` : ` · ${pill("المدوّر " + carryTxt(d.carry) + " مُرحَّل للعلاوة التالية", "warn")}`) : ""}` : "", "var(--acc)")}
+      ${kpi(allowLbl(d), allowVal(d), d.allow ? `${allowOv(d) ? allowOvPill(allowOv(d)) : ac !== "ok" ? pill(as, ac) : ""} ${!allowOv(d) && d.allowCredit ? `· قِدَم ${d.allowCredit} شهر` : ""}${d.allowDelay ? ` · تأخير ${d.allowDelay} شهر` : ""}${d.carry ? (d.carryUsed ? ` · مدوّر ${carryTxt(d.carryUsed)}` : ` · ${pill("المدوّر " + carryTxt(d.carry) + " مُرحَّل للعلاوة التالية", "warn")}`) : ""}` : "", "var(--acc)")}
       ${kpi(dueLbl(d.promo, "الترقية"), d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", d.promo ? `${pc !== "ok" ? pill(ps, pc) + " · " : ""}${titleFor(e, Number(e.grade) - 1) ? "إلى «" + esc(titleFor(e, Number(e.grade) - 1)) + "» · " : ""}${d.trainee ? "بعد إكمال السنة التدريبية" : `مدة الدرجة ${d.promoYears} سنوات`}` : d.ceil ? `يستمر بالعلاوات حتى المرحلة ${maxStageOf(e)}` : "", "var(--info)")}
       ${payKpi(e)}${kpi("الإحالة على التقاعد", d.retire ? fmt(d.retire) : "—", `بعمر ${cfg().retirementAge} سنة`, "var(--mut)")}</div>
       <div class="toolbar no-print"><span class="grow"></span>${can("promotions") && d.trainee ? `<button class="btn" data-act="confirm" data-id="${e.id}">تثبيت</button>` : ""}${can("promotions") && e.grade && !d.maxStage ? `<button class="btn acc" id="ga">منح علاوة</button>` : ""}${can("promotions") && e.grade > 1 && !d.ceil && !d.trainee ? `<button class="btn" id="gp">ترقية</button>` : ""}${can("promotions") ? `<button class="btn sec" id="gs">تعديل راتب</button>` : ""}</div>
@@ -2115,7 +2120,7 @@ function pgMyHome(v) {
   const mine = S.d.leaves.filter(l => l.empId === e.id).sort((x, y) => y.from.localeCompare(x.from)).slice(0, 5);
   v.innerHTML = `<div class="card">${person(e)}</div>
   <div class="kpis">${kpi("دوام اليوم", !isWorkday(t) ? "عطلة" : leaveOn(e.id, t) ? "مجاز" : a ? a.status : "لم يُسجَّل", a?.in ? `${a.in} – ${a.out || "…"}` : "", "var(--pri)")}
-  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${payKpi(e)}${d.allow ? kpi(dueLbl(d.allow, "العلاوة"), fmt(d.allow), "تقديري", "var(--acc)") : ""}${d.promo ? kpi(dueLbl(d.promo, "الترقية"), fmt(d.promo), titleFor(e, Number(e.grade) - 1) ? "تقديري · إلى «" + esc(titleFor(e, Number(e.grade) - 1)) + "»" : "تقديري", "var(--acc)") : ""}</div>
+  ${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "", "var(--info)") : ""}${payKpi(e)}${d.allow ? kpi(allowLbl(d), allowVal(d), allowOv(d) ? allowOvPill(allowOv(d)) : "تقديري", "var(--acc)") : ""}${d.promo ? kpi(dueLbl(d.promo, "الترقية"), fmt(d.promo), titleFor(e, Number(e.grade) - 1) ? "تقديري · إلى «" + esc(titleFor(e, Number(e.grade) - 1)) + "»" : "تقديري", "var(--acc)") : ""}</div>
   ${S.me.role === "head" ? supCard() : ""}${myInquiriesCard(e)}<div class="kpis">${leaveCards(e)}</div>
   <div class="card"><h3>آخر طلبات الإجازة<span class="sp"></span><button class="btn sm" id="nl">+ طلب إجازة</button></h3>${leaveTable(mine, false)}</div>
   <div class="card"><h3>سجل العلاوات والترقيات</h3>${d.retire ? `<p class="hint">الإحالة على التقاعد: ${fmt(d.retire)} (بعمر ${cfg().retirementAge} سنة)</p>` : ""}${promoTable(S.d.promotions.filter(x => x.empId === e.id).sort((a, b) => b.date.localeCompare(a.date)), false)}</div>
@@ -2205,7 +2210,7 @@ function quickEmp(id, ctx) {
           const [v, s, c] = lo ? ["مجاز", esc(tn(lo)) + " حتى " + fmt(lo.to), "var(--acc)"] : at ? [esc(at.status || "مسجّل"), [at.in && "حضور " + at.in, at.out && "انصراف " + at.out].filter(Boolean).join(" · ") || "من سجل الدوام", at.status === "غائب" ? "var(--bad)" : at.status === "متأخر" ? "var(--warn)" : "var(--ok)"]
             : du ? ["واجب رسمي", esc(du.place || du.reason || ""), "var(--info)"] : !isWorkday(t) ? ["عطلة", "", "var(--mut)"] : ["لم يُسجَّل بعد", "لا بصمة ولا إجازة لليوم", "var(--mut)"];
           return kpi("حالته اليوم", v, s, c); })() + kpi("الطارئة المتبقية", num(B.emergencyLeft), "هذه السنة", "var(--mut)"); })() : `${e.grade ? kpi("الدرجة / المرحلة", `${e.grade} / ${e.stage || "—"}`, "اسمي " + money(salaryOf(e.grade, e.stage)), "var(--info)") : kpi("الوحدة", esc(deptName(e.deptId) || "—"), esc(e.employmentType || ""), "var(--info)")}${payKpi(e) || kpi("الرقم الوظيفي", esc(e.empNo || "—"), "", "var(--pri)")}
-    ${e.grade ? kpi(dueLbl(d.allow, "العلاوة"), d.maxStage ? "استنفد المراحل" : d.allow ? fmt(d.allow) : "—", d.allowCredit ? `قِدَم ${d.allowCredit} شهر` : "", "var(--acc)") : ""}${e.grade ? kpi(dueLbl(d.promo, "الترقية"), d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", nt ? `إلى «${esc(nt)}»` : "", "var(--info)") : ""}`}</div>
+    ${e.grade ? kpi(allowLbl(d), allowVal(d), allowOv(d) ? allowOvPill(allowOv(d)) : d.allowCredit ? `قِدَم ${d.allowCredit} شهر` : "", "var(--acc)") : ""}${e.grade ? kpi(dueLbl(d.promo, "الترقية"), d.promo ? fmt(d.promo) : d.ceil ? "يسكن عند الدرجة " + d.ceil : "—", nt ? `إلى «${esc(nt)}»` : "", "var(--info)") : ""}`}</div>
     ${bt.length ? `<div class="sheet-btns">${bt.join("")}</div>` : ""}<div class="toolbar" style="margin:12px 0 0"><span class="grow"></span><a class="btn sm sec" href="#/emp/${e.id}" data-close data-full>فتح الملف الكامل ‹</a></div></div>`;
   const close = () => el.remove();
   el.addEventListener("click", ev => { if (ev.target === el || ev.target.closest("[data-close]")) close(); });

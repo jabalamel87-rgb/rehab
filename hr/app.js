@@ -1722,6 +1722,26 @@ function bulkGrant(kind0) {
       toast(`تم تسجيل ${K === "allow" ? "العلاوة" : "الترقية"} لـ ${E.length} موظف${P.length > E.length ? ` (${P.length} علاوة مع المتراكمة)` : ""}${ex ? ` · لم يُشمل ${ex}` : ""}`); render(); }
   });
 }
+/* تقرير التحقق (طلب سيف 2026-12-29): لكل موظف ملاك مواعيده المحسوبة والكتب المحتسبة وغير المحتسبة،
+   ليراجعه موظف الترفيعات مقابل حساباته اليدوية */
+function verifyReport() {
+  const t = today(), canc = cancelledIds(), F = x => x ? fmt(x) : "";
+  const rows = activeEmps().filter(e => e.employmentType === "ملاك دائم" && e.grade).sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar")).map(e => {
+    const d = dues(e), AP = allowPoints(e, t), o = allowOv(d);
+    const TH = S.d.documents.filter(x => x.empId === e.id && x.kind === "كتاب شكر" && Number(x.months) > 0 && !canc.has(x.id)).sort((a, b) => a.date.localeCompare(b.date));
+    const bp = [e.lastPromotionDate || e.hireDate, e.lastPromotionOrderDate].filter(Boolean).sort().at(-1) || "";
+    const pUsed = new Set(d.promoThanks || []), pAfter = TH.filter(x => x.date >= bp);
+    const aUsed = (AP[0]?.th || []).map(x => F(x.date)).join("، ");
+    const note = [d.trainee ? "متدرب" : "", d.maxStage ? "استنفد المراحل" : "", d.ceil ? "يسكن عند الدرجة " + d.ceil : "", d.promo && promoCourseErr(e) ? "ينقصه دورة تدريبية" : "", !e.lastAllowanceDate ? "تاريخ آخر علاوة فارغ (حُسب من التعيين)" : "", !e.lastPromotionDate ? "تاريخ آخر ترقية فارغ (حُسب من التعيين)" : ""].filter(Boolean).join(" · ");
+    return [e.empNo, e.name, e.grade, e.stage, F(e.lastAllowanceDate), F(e.lastAllowanceOrderDate), F(e.lastPromotionDate), F(e.lastPromotionOrderDate),
+      o ? F(o.first) : "", o ? o.n : "", o ? daysBetween(o.first, t) : "", d.maxStage ? "" : F(o?.nx || d.allow), d.allowCredit || 0, aUsed,
+      F(d.promo), d.promoCredit || 0, pAfter.filter(x => pUsed.has(x.id)).map(x => F(x.date)).join("، "), pAfter.filter(x => !pUsed.has(x.id)).map(x => F(x.date)).join("، "),
+      d.promoDelay || 0, note];
+  });
+  csv("تقرير التحقق " + t, ["الرقم الوظيفي", "الاسم", "الدرجة", "المرحلة", "تاريخ آخر علاوة", "تاريخ أمر آخر علاوة", "تاريخ آخر ترقية", "تاريخ أمر آخر ترقية",
+    "علاوة مستحقة منذ", "عدد المستحقة", "أيام منذ الاستحقاق", "العلاوة القادمة", "قِدَم العلاوة (شهر)", "كتب العلاوة المحتسبة",
+    "الترقية القادمة", "قِدَم الترقية (شهر)", "كتب الترقية المحتسبة", "كتب بعد آخر ترقية غير محتسبة", "تأخير بالعقوبات (شهر)", "ملاحظات"], rows);
+}
 function confirmTrainee(e) {
   const TI = {}, end = trainEnd(e, TI), dip = certOf(e) === "dipl" && Number(e.grade) === 8, ns = dip ? stageFor(7, salaryOf(8, e.stage)) : 0;
   modal({
@@ -1767,7 +1787,7 @@ function pgPromotions(v) {
   if (tab === "due") {
     const win = S.sub.prWin || "30", K = S.sub.prK || "all", all = promoTasks(win);
     const cnt = k => all.filter(x => k === "all" ? x.k !== "retire" : x.k === k).length, L = all.filter(x => K === "all" ? x.k !== "retire" : x.k === K);
-    body = `<div class="actrow">${docBtns()}<button class="btn sec ab-ex" id="ex">تصدير</button></div>
+    body = `<div class="actrow">${docBtns()}<button class="btn sec ab-ex" id="ex">تصدير</button>${can("promotions") || S.me.role === "admin" ? `<button class="btn sec ab-ex" id="vr">تقرير التحقق</button>` : ""}</div>
     <div class="fcards">${[["all", "الكل"], ["allow", "العلاوات"], ["promo", "الترقيات"], ["trn", "المتدربون"], ["contract", "العقود"], ["retire", "التقاعد"]].map(([k, l]) => `<button data-prk="${k}" class="fc-${k} ${K === k ? "on" : ""}"><b>${cnt(k)}</b><span>${l}</span></button>`).join("")}</div>
     <div class="seg">${[["0", "الآن"], ["30", "30 يوماً"], ["60", "60 يوماً"], ["180", "6 أشهر"], ["all", "الكل"]].map(([k, l]) => `<button data-prw="${k}" class="${win === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <input type="search" id="prq" placeholder="ابحث باسم الموظف أو رقمه الوظيفي" style="margin-bottom:8px">
@@ -1777,6 +1797,7 @@ function pgPromotions(v) {
       $$("[data-prk]", v).forEach(b => b.onclick = () => { S.sub.prK = b.dataset.prk; render(); });
       $$("[data-prw]", v).forEach(b => b.onclick = () => { S.sub.prWin = b.dataset.prw; render(); });
       $("#prq", v).oninput = ev => { const q = ev.target.value.trim().toLowerCase(); $$(".tk-row", v).forEach(r => r.style.display = !q || r.dataset.tq.includes(q) ? "" : "none"); };
+      $("#vr", v) && ($("#vr", v).onclick = () => verifyReport());
       $("#ex", v).onclick = () => csv("الاستحقاقات", ["الرقم الوظيفي", "الاسم", "النوع", "التاريخ", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "التفاصيل"], L.map(x => [x.e.empNo, x.e.name, PK[x.k][3], x.dt, x.e.grade, x.e.stage, x.e.lastAllowanceDate, x.e.lastPromotionDate, x.sub]));
     });
   } else if (tab === "docs") {

@@ -1099,6 +1099,9 @@ function parsePunches(text, order) {
   const lines = text.split(/\r?\n/).map(l => l.replace(/\u0000/g, "")).filter(l => l.trim());
   const out = []; let bad = 0; if (!lines.length) return { out, bad };
   const delim = [";", "\t", ","].map(c => [c, (lines[0].match(new RegExp(c === "\t" ? "\t" : "\\" + c, "g")) || []).length]).sort((x, y) => y[1] - x[1])[0];
+  // تقرير «Emp's Attandence Records» من جهاز المركز (iFace950 / برنامجه): عناوين وأسماء أقسام قبل سطر الأعمدة، فيُبحث عن سطر الأعمدة في أول الملف
+  const hi = lines.slice(0, 40).findIndex(l => /ac-?no|enroll|user ?id|رقم البصمة|الرقم الوظيفي/i.test(l) && /date|time|التاريخ|الوقت/i.test(l));
+  if (hi > 0) { lines.splice(0, hi); delim[0] = "\t"; delim[1] = (lines[0].match(/\t/g) || []).length || delim[1]; if (!delim[1]) delim[0] = [";", ","].find(c => lines[0].includes(c)) || delim[0], delim[1] = 1; }
   const hasHeader = /[A-Za-z؀-ۿ]{2,}/.test(lines[0]) && !parseDT(lines[0], order);
   if (hasHeader && delim[1] > 0) {
     const sp = l => l.split(delim[0]).map(x => x.trim().replace(/^"|"$/g, ""));
@@ -1108,7 +1111,16 @@ function parsePunches(text, order) {
     const iDT = find(/date\W*time|check ?time|punch ?time|att.*time|^time$/, /التاريخ والوقت|وقت البصمة/);
     const iD = find(/^date$/, /^التاريخ$/), iT = find(/^time$/, /^الوقت$/);
     if (iId < 0 || (iDT < 0 && iD < 0)) throw new Error("لم أتعرّف على أعمدة الملف (رقم الموظف والتاريخ/الوقت). أرسل لي نموذجاً من الملف لأضيف صيغته.");
-    lines.slice(1).forEach(l => { const c = sp(l); const raw = iD >= 0 && iT >= 0 && iD !== iT ? `${c[iD]} ${c[iT]}` : c[iDT >= 0 ? iDT : iD]; const p = parseDT(raw, order); if (p?.time && c[iId]) out.push({ id: normId(c[iId]), ...p }); else bad++; });
+    lines.slice(1).forEach(l => { const c = sp(l);
+      if (!/\d/.test(c[iId] || "")) return;   // سطر عنوان قسم أو تذييل صفحة
+      // خانة الوقت قد تحوي كل بصمات اليوم «08:27 13:34»، أو ملاحظة مثل «استراحة خفارة»
+      if (iD >= 0 && iT >= 0 && iD !== iT) { const day = parseDT(c[iD], order), T = String(c[iT] || "").match(/\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|ص|م)?/gi) || [];
+        if (day && T.length) T.forEach(x => { const p = parseDT(`${c[iD]} ${x}`, order); if (p?.time) out.push({ id: normId(c[iId]), ...p }); });
+        else if (!day) bad++;   // خانة وقت فارغة = لم يبصم، وتُعالج في «تسجيل غائب»
+        return; }
+      const raw = c[iDT >= 0 ? iDT : iD], T = String(raw || "").match(/\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|ص|م)?/gi) || [];
+      const day = parseDT(raw, order); if (day && T.length > 1) T.forEach(x => { const p = parseDT(`${day.date.split("-").join("-")} ${x}`, order); if (p?.time) out.push({ id: normId(c[iId]), ...p }); });
+      else { const p = parseDT(raw, order); if (p?.time && c[iId]) out.push({ id: normId(c[iId]), ...p }); else bad++; } });
   } else {
     lines.forEach(l => { // صيغة attlog.dat:  رقم  التاريخ الوقت  ...
       const m = l.match(/^\s*(\S+)[\s,;]+(\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}[ T]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)/i);

@@ -447,3 +447,11 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 
 /* المنح الجماعي */
 .bg-row input[type=checkbox]{width:18px;height:18px;flex:none}.bg-dis{background:#fafbfb}.bg-dis b{color:#8a9592}
+/* الدوام والبصمة المبسّط (2026-12-29) */
+.at-head{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:10px}.at-head .tabs{flex:1;margin-bottom:0}
+.more-m{position:relative}.more-m .mm{display:none;position:absolute;top:calc(100% + 4px);inset-inline-end:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 22px #0002;padding:6px;z-index:30;min-width:220px}
+.more-m .mm.open{display:block}.more-m .mm button{display:block;width:100%;text-align:start;background:none;border:0;padding:9px 10px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer;color:var(--ink)}.more-m .mm button:hover{background:var(--bg)}
+.at-fc{grid-template-columns:repeat(5,1fr)}@media(max-width:640px){.at-fc{grid-template-columns:repeat(3,1fr)}}
+.at-date input[type=date]{width:auto}.at-st{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;max-width:45%;text-align:end}.at-t{direction:ltr;unicode-bidi:isolate;font-weight:700;font-size:.85rem;color:var(--ink)}
+.at-drop{display:block;border:2px dashed #b9c8c4;border-radius:14px;padding:22px;text-align:center;color:var(--mut);cursor:pointer}.at-drop input{display:none}.at-drop b{display:block;color:var(--pri);font-size:1.05rem;margin-bottom:4px}.at-drop:hover{border-color:var(--pri)}
+.at-opt summary{cursor:pointer;font-weight:700;color:var(--mut);margin-top:10px}

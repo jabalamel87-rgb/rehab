@@ -455,3 +455,7 @@ body:has(.botnav) #as-fab{translate:0 -70px}
 .at-date input[type=date]{width:auto}.at-st{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;max-width:45%;text-align:end}.at-t{direction:ltr;unicode-bidi:isolate;font-weight:700;font-size:.85rem;color:var(--ink)}
 .at-drop{display:block;border:2px dashed #b9c8c4;border-radius:14px;padding:22px;text-align:center;color:var(--mut);cursor:pointer}.at-drop input{display:none}.at-drop b{display:block;color:var(--pri);font-size:1.05rem;margin-bottom:4px}.at-drop:hover{border-color:var(--pri)}
 .at-opt summary{cursor:pointer;font-weight:700;color:var(--mut);margin-top:10px}
+/* الموظفون المبسّط (2026-12-29) */
+.emp-fc{grid-template-columns:repeat(4,1fr)}@media(max-width:640px){.emp-fc{grid-template-columns:repeat(2,1fr)}}
+.emp-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}.emp-chips button{background:#fff;border:1px solid var(--pri);color:var(--pri);border-radius:20px;padding:2px 12px;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.note-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-top:10px}

@@ -1109,12 +1109,13 @@ function parsePunches(text, order) {
     const find = (...rx) => { for (const r of rx) { const i = H.findIndex(h => r.test(h)); if (i >= 0) return i; } return -1; };
     const iId = find(/ac-?no/, /enroll|user ?id|person ?id|emp.*(no|id|code)|badge|pin/, /^no\.?$/, /^id$/, /رقم البصمة|الرقم الوظيفي|^الرقم$|رقم/);
     const iDT = find(/date\W*time|check ?time|punch ?time|att.*time|^time$/, /التاريخ والوقت|وقت البصمة/);
-    const iD = find(/^date$/, /^التاريخ$/), iT = find(/^time$/, /^الوقت$/);
+    const iD = find(/^date$/, /^التاريخ$/), iT = find(/^time$/, /^الوقت$/), iNm = find(/^name$/, /^الاسم$/);
     if (iId < 0 || (iDT < 0 && iD < 0)) throw new Error("لم أتعرّف على أعمدة الملف (رقم الموظف والتاريخ/الوقت). أرسل لي نموذجاً من الملف لأضيف صيغته.");
     lines.slice(1).forEach(l => { const c = sp(l);
       if (!/\d/.test(c[iId] || "")) return;   // سطر عنوان قسم أو تذييل صفحة
       // خانة الوقت قد تحوي كل بصمات اليوم «08:27 13:34»، أو ملاحظة مثل «استراحة خفارة»
       if (iD >= 0 && iT >= 0 && iD !== iT) { const day = parseDT(c[iD], order), T = String(c[iT] || "").match(/\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|ص|م)?/gi) || [];
+        if (iNm >= 0 && c[iNm]) (out.names = out.names || {})[normId(c[iId])] = String(c[iNm]).trim();
         if (day && T.length) T.forEach(x => { const p = parseDT(`${c[iD]} ${x}`, order); if (p?.time) out.push({ id: normId(c[iId]), ...p }); });
         else if (!day) bad++;   // خانة وقت فارغة = لم يبصم، وتُعالج في «تسجيل غائب»
         return; }
@@ -1129,9 +1130,15 @@ function parsePunches(text, order) {
   }
   return { out, bad };
 }
+// اقتراح الموظف من الاسم في ملف الجهاز (الجهاز يكتب الاسم مختصراً، مثل «علي ساجد»): يُقترح فقط إن طابق موظفاً واحداً
+const bioNorm = s => String(s || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[^\u0621-\u064Aa-z0-9 ]/gi, "").replace(/\s+/g, " ").trim();
+function bioGuess(nm) { const q = bioNorm(nm); if (q.split(" ").length < 2) return "";
+  const L = S.d.employees.filter(e => !e.bioId && (e.status || "مستمر") === "مستمر" && (bioNorm(e.name) + " ").startsWith(q + " ")); return L.length === 1 ? L[0].id : ""; }
 function bioMap() { const m = {}; S.d.employees.forEach(e => { if (e.bioId) m[normId(e.bioId)] = e; }); S.d.employees.forEach(e => { const k = normId(e.empNo); if (k && !m[k]) m[k] = e; }); return m; }
 function buildImport(punches, opt) {
-  const map = bioMap(), unknown = {}, groups = {};
+  const map = bioMap(), unknown = {}, groups = {}, ids = new Set(punches.map(p => p.id));
+  // «تسجيل غائب» لمن رُبط رقم بصمته فقط (أو رقمه الوظيفي موجود في الملف): غير المربوط لا يُعدّ غائباً (ملاحظة سيف 2026-12-29: سُجّل الجميع غائبين)
+  const linked = e => !!e.bioId || ids.has(normId(e.empNo));
   punches.forEach(p => { const e = map[p.id]; if (!e) { unknown[p.id] = (unknown[p.id] || 0) + 1; return; } const k = e.id + "|" + p.date; (groups[k] = groups[k] || []).push(p.time); });
   const dates = [...new Set(punches.map(p => p.date))].sort();
   const mid = (toMin(cfg().workStart) + toMin(cfg().workEnd)) / 2;
@@ -1156,13 +1163,14 @@ function buildImport(punches, opt) {
     const t = today(), withData = new Set(dates);
     dates.filter(d => d <= t && isWorkday(d) && withData.has(d)).forEach(d => activeEmps().forEach(e => {
       if (recs.some(r => r.empId === e.id && r.date === d) || leaveOn(e.id, d)) return;
+      if (!linked(e)) { skipped.unlinked = (skipped.unlinked || 0) + 1; return; }
       const id = `a-${e.id}-${d}`, old = S.d.attendance.find(a => a.id === id);
       if (old && (old.source !== "بصمة" || old.in || old.out) && !opt.overwrite) return;
       if (dutyFull(e.id, d)) return recs.push({ ...(old || {}), id, empId: e.id, date: d, in: "", out: "", status: restOn(e.id, d) ? "استراحة" : "إيفاد / واجب رسمي", source: "بصمة", flag: "" });
       recs.push({ ...(old || {}), id, empId: e.id, date: d, in: "", out: "", status: "غائب", source: "بصمة", flag: "لا توجد بصمة" });
     }));
   }
-  return { recs, unknown, dates, skipped };
+  return { recs, unknown, dates, skipped, names: S.sub.impNames || {} };
 }
 function attImport(v) {
   const st = S.sub.imp || (S.sub.imp = { order: "auto", overwrite: false, absent: true });
@@ -1178,8 +1186,9 @@ function attImport(v) {
    <p class="hint">يُطابَق الموظف حسب <b>رقم البصمة</b> في ملفه، وإن كان فارغاً فحسب <b>الرقم الوظيفي</b>. أول بصمة في اليوم = حضور، وآخر بصمة = انصراف.</p></div><div id="bp"></div>`;
   const run = guard(async () => {
     const files = [...$("#bf").files]; if (!files.length) return;
-    let all = [], bad = 0;
-    for (const f of files) { const k = typeof xlKind === "function" ? await xlKind(f) : "text", txt = k === "text" ? decodeBytes(await f.arrayBuffer()) : xlRowsToText((await xlRows(f)).filter(r => r.some(x => String(x).trim()))); const r = parsePunches(txt, st.order); all = all.concat(r.out); bad += r.bad; }
+    let all = [], bad = 0; const nms = {};
+    for (const f of files) { const k = typeof xlKind === "function" ? await xlKind(f) : "text", txt = k === "text" ? decodeBytes(await f.arrayBuffer()) : xlRowsToText((await xlRows(f)).filter(r => r.some(x => String(x).trim()))); const r = parsePunches(txt, st.order); Object.assign(nms, r.out.names || {}); all = all.concat(r.out); bad += r.bad; }
+    S.sub.impNames = nms;
     if (!all.length) throw new Error("لم أجد أي بصمة مقروءة في الملف. تأكد من اختيار ملف سجل الحضور.");
     S.sub.impPunches = all; S.sub.impBad = bad; preview();
   });
@@ -1191,8 +1200,9 @@ function attImport(v) {
      ${kpi("سجلات دوام ستُحفظ", num(r.recs.length), `منها غياب: ${r.recs.filter(x => x.status === "غائب").length}`, "var(--ok)")}${kpi("متأخرون", num(r.recs.filter(x => x.status === "متأخر").length), `بصمة ناقصة: ${r.recs.filter(x => effFlag(x) && x.status !== "غائب").length}`, "var(--warn)")}
      ${kpi("أرقام غير معروفة", num(unk.length), "تحتاج ربطاً بموظف", unk.length ? "var(--bad)" : "var(--ok)")}</div>
      ${r.skipped.off || r.skipped.leave || r.skipped.manual ? `<p class="hint">تم تجاهل: ${r.skipped.off ? `${r.skipped.off} بصمة في أيام عطل · ` : ""}${r.skipped.leave ? `${r.skipped.leave} لموظفين مجازين · ` : ""}${r.skipped.manual ? `${r.skipped.manual} يوم مسجّل يدوياً مسبقاً` : ""}</p>` : ""}
+     ${r.skipped.unlinked ? `<div class="lmsg warn">لم يُسجَّل «غائب» لـ ${r.skipped.unlinked} موظف لأن رقم بصمته غير مربوط بعد. اربط الأرقام أدناه ثم أعد المعاينة.</div>` : ""}
      ${unk.length ? `<div class="card" style="border-color:#f0c8c2"><h3>أرقام في الجهاز غير مربوطة بأي موظف</h3><p class="hint">اختر الموظف المقابل لكل رقم — سيُحفظ في ملفه كـ«رقم البصمة» ويُطابَق تلقائياً في المرات القادمة.</p>
-       ${table(["رقم البصمة", "عدد البصمات", "الموظف"], unk.map(([id, n]) => `<tr><td><b>${esc(id)}</b></td><td>${n}</td><td><select data-bio="${esc(id)}">${empOptions("", S.d.employees.filter(e => !e.bioId))}</select></td></tr>`))}
+       ${table(["رقم البصمة", "الاسم في الجهاز", "عدد البصمات", "الموظف"], unk.map(([id, n]) => `<tr><td><b>${esc(id)}</b></td><td>${esc(r.names[id] || "")}</td><td>${n}</td><td><select data-bio="${esc(id)}">${empOptions(bioGuess(r.names[id]), S.d.employees.filter(e => !e.bioId))}</select></td></tr>`))}
        <div class="toolbar" style="margin:10px 0 0"><button class="btn sec" id="lk">حفظ الربط وإعادة المعاينة</button></div></div>` : ""}
      <div class="card"><h3>معاينة<span class="sp"></span><button class="btn" id="ok" ${r.recs.length ? "" : "disabled"}>اعتماد الاستيراد (${r.recs.length} سجل)</button></h3>
      ${table(["التاريخ", "الموظف", "الحضور", "الانصراف", "الحالة", "ملاحظة"], Object.keys(by).sort().reverse().flatMap(d => by[d].sort((a, b) => (emp(a.empId)?.empNo || "").localeCompare(emp(b.empId)?.empNo || "")).map(x => `<tr><td>${fmt(d)}</td><td>${esc(emp(x.empId)?.name)}</td><td>${x.in || "—"}</td><td>${x.out || "—"}</td><td>${pill(x.status, x.status === "غائب" ? "bad" : x.status === "متأخر" ? "warn" : "ok")}</td><td>${effFlag(x) ? pill(x.flag, "") : ""}${dutiesOn(x.empId, x.date).length ? pill("واجب رسمي", "info") : ""}${earlyMins(x) ? pill("خروج مبكر " + earlyMins(x) + " د", "warn") : ""}</td></tr>`)).slice(0, 400))}</div>`;

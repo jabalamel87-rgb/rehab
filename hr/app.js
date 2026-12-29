@@ -307,7 +307,7 @@ function dues(e) {
 }
 // العلاوة المستحقة غير الممنوحة (اقتراح سيف 2026-12-29): الرقم الكبير = العلاوة القادمة فعلاً، وتحته المستحقة وتاريخها والمدة
 const allowOv = d => { const t = today(); if (!d.allow || d.allow > t) return null; return { nx: (d.allowChain || []).find(x => x > t), n: d.allowDueN || 1, first: d.allow }; };
-const allowOvPill = o => o ? pill(`${o.n > 1 ? (o.n === 2 ? "علاوتان مستحقتان" : allowN(o.n) + " مستحقة") : "مستحقة"} منذ ${fmt(o.first)} · ${daysBetween(o.first, today())} يوم`, "bad") : "";
+const allowOvPill = o => o ? pill(`${o.n > 1 ? (o.n === 2 ? "علاوتان مستحقتان" : allowN(o.n) + " مستحقة") : "علاوة مستحقة"} منذ ${fmt(o.first)} · ${daysBetween(o.first, today())} يوم`, "bad") : "";
 const allowLbl = d => { const o = allowOv(d); return o && o.nx ? "العلاوة القادمة" : dueLbl(d.allow, "العلاوة"); };
 const allowVal = d => d.maxStage ? "استنفد المراحل" : !d.allow ? "—" : fmt(allowOv(d)?.nx || d.allow);
 // موعد مضى ولم يُمنح: «المستحقة» لا «القادمة» (ملاحظة سيف 2026-12-29)

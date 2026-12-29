@@ -759,26 +759,36 @@ function editEmployee(rec = {}) {
   });
 }
 function pgEmployees(v) {
+  // تبسيط سيف 2026-12-29: بطاقات الحالة، والبحث ظاهر، والفلاتر خلف «تصفية»، وسطر لكل موظف
   const f = S.sub.ef || (S.sub.ef = { q: "", dept: "", cat: "", st: "مستمر", type: "" });
-  const list = S.d.employees.filter(e =>
+  const OUT = ["متقاعد", "مستقيل", "متوفى"], stOf = e => { const s = e.status || "مستمر"; return OUT.includes(s) ? "out" : s; };
+  if (f.st && !["مستمر", "مجاز طويلة", "منقول", "out"].includes(f.st)) f.st = OUT.includes(f.st) ? "out" : "";
+  const base = S.d.employees.filter(e =>
     (!f.q || (e.name + " " + (e.empNo || "") + " " + (e.jobTitle || "") + " " + (e.phone || "")).includes(f.q)) &&
-    (!f.dept || e.deptId === f.dept) && (!f.cat || e.category === f.cat) && (!f.type || e.employmentType === f.type) && (!f.st || (e.status || "مستمر") === f.st)
-  ).sort((a, b) => (a.empNo || "").localeCompare(b.empNo || ""));
-  const stC = { "مستمر": "ok", "منقول": "info", "متقاعد": "acc", "مستقيل": "bad" };
-  v.innerHTML = `<div class="toolbar">
-    <input type="search" id="q" placeholder="بحث بالاسم أو الرقم الوظيفي أو العنوان..." value="${esc(f.q)}">
-    <select id="fd">${opts(S.d.departments.map(d => [d.id, d.name]), f.dept, "كل الأقسام")}</select>
-    <select id="fc">${opts(cfg().categories, f.cat, "كل الفئات")}</select>
-    <select id="ft">${opts(cfg().employmentTypes, f.type, "كل أنواع التعيين")}</select>
-    <select id="fs">${opts(["مستمر", "مجاز طويلة", "منقول", "متقاعد", "مستقيل", "متوفى"], f.st, "كل الحالات")}</select>
-    <span class="grow"></span>
-    <button class="btn sec" id="exp">تصدير Excel</button>
-    ${can("employees") ? `<button class="btn sec" id="imp">استيراد من Excel</button><button class="btn" id="add">+ موظف جديد</button>` : ""}</div>
-  <div class="card" style="padding:0">${table(["الموظف", "الرقم الوظيفي", "الوحدة", "الفئة", "نوع التعيين", "الدرجة/المرحلة", "الهاتف", "الحالة"],
-    list.map(e => `<tr data-go="#/emp/${e.id}" style="cursor:pointer"><td>${person(e, e.jobTitle)}</td><td>${esc(e.empNo)}</td><td>${esc(deptName(e.deptId))}</td><td>${esc(e.category)}</td><td>${esc(e.employmentType)}</td><td>${e.grade ? `${e.grade} / ${e.stage || "—"}` : "—"}</td><td dir="ltr" style="text-align:right">${esc(e.phone)}</td><td>${pill(e.status || "مستمر", stC[e.status || "مستمر"])}</td></tr>`), "لا يوجد موظفون مطابقون")}</div>
+    (!f.dept || e.deptId === f.dept) && (!f.cat || e.category === f.cat) && (!f.type || e.employmentType === f.type));
+  const list = base.filter(e => !f.st || stOf(e) === f.st).sort((a, b) => (a.empNo || "").localeCompare(b.empNo || ""));
+  const stC = { "مستمر": "ok", "منقول": "info", "متقاعد": "acc", "مستقيل": "bad", "مجاز طويلة": "info" };
+  const SC = [["مستمر", "مستمر", "var(--ok)"], ["مجاز طويلة", "مجاز طويلة", "var(--info)"], ["منقول", "منقول", "var(--acc)"], ["out", "خارج الملاك", "var(--mut)"]];
+  const act = [["dept", f.dept && deptName(f.dept)], ["cat", f.cat], ["type", f.type]].filter(x => x[1]), open = S.sub.efOpen;
+  v.innerHTML = `<div class="fcards emp-fc">${SC.map(([k, l, c]) => `<button data-est="${k}" class="${f.st === k ? "on" : ""}" style="--fc:${c}"><b>${num(base.filter(e => stOf(e) === k).length)}</b><span>${l}</span></button>`).join("")}</div>
+  <div class="toolbar"><input type="search" id="q" placeholder="ابحث بالاسم أو الرقم الوظيفي أو العنوان..." value="${esc(f.q)}" style="flex:1;min-width:160px">
+    <button class="btn ${open || act.length ? "" : "sec"}" id="eflt">تصفية${act.length ? ` (${act.length})` : ""} ▾</button>
+    <div class="more-m"><button class="btn sec" id="emore">المزيد ▾</button><div class="mm"><button id="exp">تصدير Excel</button>${can("employees") ? `<button id="imp">استيراد من Excel</button>` : ""}</div></div>
+    ${can("employees") ? `<button class="btn" id="add">+ موظف</button>` : ""}</div>
+  ${open ? `<div class="card form" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:10px"><div><label>القسم</label><select id="fd">${opts(S.d.departments.map(d => [d.id, d.name]), f.dept, "كل الأقسام")}</select></div>
+    <div><label>الفئة</label><select id="fc">${opts(cfg().categories, f.cat, "كل الفئات")}</select></div><div><label>نوع التعيين</label><select id="ft">${opts(cfg().employmentTypes, f.type, "كل الأنواع")}</select></div></div>` : ""}
+  ${act.length ? `<div class="emp-chips">${act.map(([k, l]) => `<button data-clr="${k}">${esc(l)} ✕</button>`).join("")}</div>` : ""}
+  <div class="card" style="padding:0">${list.map(e => { const s = e.status || "مستمر";
+    return `<div class="tk-row" data-go="#/emp/${e.id}" style="cursor:pointer"><div class="grow">${person(e, [e.empNo, e.jobTitle, deptName(e.deptId)].filter(x => x && x !== "—").join(" · "))}</div>
+    <div class="at-st">${e.grade ? `<span class="small muted">${e.grade}/${e.stage || "—"}</span>` : ""}${s !== "مستمر" ? pill(s, stC[s] || "") : e.employmentType && e.employmentType !== "ملاك دائم" ? pill(e.employmentType, "acc") : ""}</div></div>`; }).join("") || `<div class="empty">لا يوجد موظفون مطابقون</div>`}</div>
   <div class="muted small">عدد النتائج: ${num(list.length)}</div>`;
-  const upd = (k, el) => { f[k] = el.value; render(); if (k === "q") { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
-  $("#q").oninput = e => upd("q", e.target); $("#fd").onchange = e => upd("dept", e.target); $("#fc").onchange = e => upd("cat", e.target); $("#ft").onchange = e => upd("type", e.target); $("#fs").onchange = e => upd("st", e.target);
+  const upd = (k, val) => { f[k] = val; render(); if (k === "q") { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+  $("#q").oninput = e => upd("q", e.target.value);
+  $$("[data-est]", v).forEach(b => b.onclick = () => upd("st", f.st === b.dataset.est ? "" : b.dataset.est));
+  $("#eflt").onclick = () => { S.sub.efOpen = !open; render(); };
+  $("#fd") && ($("#fd").onchange = e => upd("dept", e.target.value)); $("#fc") && ($("#fc").onchange = e => upd("cat", e.target.value)); $("#ft") && ($("#ft").onchange = e => upd("type", e.target.value));
+  $$("[data-clr]", v).forEach(b => b.onclick = () => upd(b.dataset.clr, ""));
+  const m = $("#emore"); m.onclick = ev => { ev.stopPropagation(); m.nextElementSibling.classList.toggle("open"); }; document.addEventListener("click", () => m.nextElementSibling?.classList.remove("open"), { once: true });
   $("#add") && ($("#add").onclick = () => editEmployee());
   $("#imp") && ($("#imp").onclick = () => empImport());
   $("#exp").onclick = () => csv("الموظفون", ["الرقم الوظيفي", "الاسم", "الجنس", "تاريخ الميلاد", "الهاتف", "العنوان الوظيفي", "الوحدة", "الفئة", "التحصيل", "نوع التعيين", "تاريخ التعيين", "الدرجة", "المرحلة", "آخر علاوة", "آخر ترقية", "الحالة"],
@@ -793,10 +803,12 @@ function pgEmp(v, id) {
   const age = e.birthDate ? Math.floor(daysBetween(e.birthDate, t) / 365.25) : null;
   let body = "";
   if (tab === "info") {
-    const kv = (l, x) => `<div><span>${l}</span><b>${x || "—"}</b></div>`;
+    // الحقول الفارغة مخفية خلف «إظهارها» (تبسيط سيف 2026-12-29)
+    let hid = 0; const all = S.sub.empAll, kv = (l, x) => { const t = String(x ?? "").replace(/<[^>]*>/g, "").trim(); if (!t || t === "—" || /^—\s/.test(t)) { if (!all) { hid++; return ""; } } return `<div><span>${l}</span><b>${x || "—"}</b></div>`; };
     body = secCardE(e) + (e._priv ? `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}</div><p class="hint">تاريخ الميلاد والهاتف والعنوان والبطاقة الوطنية واسم الأم والحالة الزوجية وعدد الأطفال والملاحظات محفوظة في حاسوب المركز فقط ولا تُرسل إلى الإنترنت. لتصحيحها راجع الموارد البشرية.</p></div>` : `<div class="card"><h3>البيانات الشخصية</h3><div class="kv">${kv("الاسم", esc(e.name))}${kv("الرقم الوظيفي", esc(e.empNo))}${kv("الجنس", esc(e.gender))}${kv("تاريخ الميلاد", fmt(e.birthDate) + (age != null ? ` (${age} سنة)` : ""))}${kv("اسم الأم", esc(e.motherName))}${kv("الحالة الزوجية", esc(e.marital))}${kv("عدد الأطفال", esc(e.children))}${kv("الهاتف", `<span dir="ltr">${esc(e.phone)}</span>`)}${kv("العنوان", esc(e.address))}${kv("البطاقة الوطنية", esc(e.nationalId))}</div></div>`) + `
     <div class="card"><h3>البيانات الوظيفية</h3><div class="kv">${kv("العنوان الوظيفي", esc(e.jobTitle) + (titleHint(e) ? `<div class="small" style="color:var(--warn)">${esc(titleHint(e))}</div>` : ""))}${kv("الشعبة", esc(divName(e)))}${kv("الوحدة", esc(deptName(e.deptId)))}${kv("الفئة", esc(e.category))}${kv("التحصيل الدراسي", esc(e.qualification))}${kv("الاختصاص", esc(e.specialty))}${kv("نوع التعيين", esc(e.employmentType) + (isTrainee(e) ? " " + pill("متدرب", "warn") : ""))}${kv("تاريخ التعيين", fmt(e.hireDate) + (yrs != null ? ` (${yrs} سنة خدمة)` : ""))}${e.confirmDate ? kv("تاريخ التثبيت", fmt(e.confirmDate)) : ""}${e.grade && e.stage ? kv("الراتب الاسمي", money(salaryOf(e.grade, e.stage))) : ""}${kv("المباشرة في المركز", fmt(e.centerJoinDate))}${e.contractEnd ? kv("انتهاء العقد", fmt(e.contractEnd)) : ""}${kv("الحالة", esc(e.status || "مستمر"))}</div>
     ${e.notes ? `<p class="muted"><b>ملاحظات:</b> ${esc(e.notes)}</p>` : ""}</div>`;
+    if (hid || all) body += `<div class="note-row no-print"><span class="muted small">${all ? "تُعرض كل الحقول" : `${hid} حقول فارغة مخفية`}</span><button class="btn sm sec" id="eall">${all ? "إخفاء الفارغة" : "إظهارها"}</button></div>`;
   } else if (tab === "leaves") {
     body = empLeavesTab(e);
   } else if (tab === "att") {
@@ -818,11 +830,12 @@ function pgEmp(v, id) {
       ${promoTable(P, false)}`;
   }
   v.innerHTML = `<div class="print-only" style="text-align:center"><h2>${esc(cfg().centerName)}</h2><p>${esc(cfg().authority)} — استمارة معلومات موظف</p></div>
-  <div class="card"><div class="toolbar" style="margin:0"><div style="transform:scale(1.15);transform-origin:right">${person(e)}</div><span class="grow"></span>
-   <a class="btn sec no-print" href="#/employees">رجوع</a><button class="btn sec no-print" onclick="window.print()">طباعة</button>
-   ${S.me.role === "admin" ? `<button class="btn sec no-print" id="acct">حساب الدخول</button>` : ""}
-   ${canEditEmp() ? `<button class="btn no-print" id="ed">تعديل البيانات</button>` : ""}${S.me.role === "admin" ? `<button class="btn bad no-print" id="dl">حذف</button>` : ""}</div></div>
-  ${tabs("emp", [["info", "البيانات"], ["leaves", "الإجازات"], ["att", "الدوام"], ["docs", "الكتب والعقوبات"], ["promo", "العلاوات والترقيات"]].concat(can("employees") && typeof empArchiveTab === "function" ? [["arch", "🗄️ الأرشيف"]] : []))}${body}`;
+  <div class="card"><div class="toolbar" style="margin:0;flex-wrap:nowrap"><a class="btn sm sec no-print" href="#/employees" title="رجوع">→</a><div style="min-width:0">${person(e, [e.empNo, e.jobTitle].filter(Boolean).join(" · "))}</div><span class="grow"></span>
+   <div class="more-m no-print"><button class="btn sec" id="emm" title="المزيد">⋯</button><div class="mm"><button onclick="window.print()">طباعة</button>${S.me.role === "admin" ? `<button id="acct">حساب الدخول</button><button id="dl" style="color:var(--bad)">حذف</button>` : ""}</div></div>
+   ${canEditEmp() ? `<button class="btn no-print" id="ed">تعديل</button>` : ""}</div></div>
+  ${tabs("emp", [["info", "البيانات"], ["leaves", "الإجازات"], ["att", "الدوام"], ["docs", "الكتب"], ["promo", "العلاوات"]].concat(can("employees") && typeof empArchiveTab === "function" ? [["arch", "الأرشيف"]] : []))}${body}`;
+  const mm = $("#emm"); if (mm) { mm.onclick = ev => { ev.stopPropagation(); mm.nextElementSibling.classList.toggle("open"); }; document.addEventListener("click", () => mm.nextElementSibling?.classList.remove("open"), { once: true }); }
+  $("#eall") && ($("#eall").onclick = () => { S.sub.empAll = !S.sub.empAll; render(); });
   if (tab === "arch" && typeof bindEmpArchive === "function") bindEmpArchive(v);
   $("#ed") && ($("#ed").onclick = () => editEmployee({ ...e }));
   $("#dl") && ($("#dl").onclick = () => confirmBox(`حذف الموظف <b>${esc(e.name)}</b> نهائياً؟ يُفضّل تغيير حالته إلى (منقول/متقاعد) بدلاً من الحذف للحفاظ على السجل.`, async () => { await del("employees", e.id); toast("تم الحذف"); location.hash = "#/employees"; }, "حذف نهائي"));
